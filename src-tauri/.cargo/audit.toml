@@ -1,0 +1,9 @@
+# cargo audit configuration (read from the crate directory, CI runs `cargo audit` in src-tauri).
+# Ignore only advisories that cannot be fixed here, each with the reason and the way out.
+[advisories]
+ignore = [
+  # glib 0.18.5 is unsound (RUSTSEC-2024-0429, VariantStrIter). It comes with gtk 0.18, the last
+  # gtk3-rs release, through tao/wry (the Linux webview window) and muda (menus); tauri pins that
+  # stack, and gtk3-rs has no release on glib 0.20. Drop this once tauri moves to gtk4/glib 0.20.
+  "RUSTSEC-2024-0429",
+]
