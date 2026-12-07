@@ -171,7 +171,7 @@ Deleting goes to the system Trash (Recycle Bin on Windows), so it can be restore
 **Display:** three panels above the workout chart, a quarter, half and quarter of the width.
 - **Live:** the watt gauge with target and actual power, then power, cadence, speed and heart rate with small bars.
 - **Current segment:** the target in watts in the ring with % of FTP below it, plus target power, target cadence, segment time with progress bar and time remaining.
-- **Next segment:** watts, % of FTP, duration and, if set, target cadence.
+- **Next segment:** watts in the colour of the coming zone (the stripe beside it shows the same), % of FTP, duration and, if set, target cadence.
 
 The intensity control sits next to play/pause. The chart has a watt axis, dims finished segments and draws your live power, cadence and heart-rate lines (each can be switched off; remembered per rider). The clock and readouts scale up in full screen.
 
@@ -181,7 +181,7 @@ The intensity control sits next to play/pause. The chart has a watt axis, dims f
 
 Click the **compact view icon** in the top bar (left of your avatar, during a ride) or press **C** to keep zwoTrainer beside or above a video player. It opens as a **960 × 195** bar, then at the size and position you last used, and can shrink to **240 × 150**.
 
-- **Shows:** power gauge with target (a ramp shows its range), heart rate and cadence as large numbers, and the whole workout as a graph with **Now** and **Next** targets.
+- **Shows:** power gauge with target (a ramp shows its range), heart rate and cadence as large numbers, and the whole workout as a graph with **Current** and **Next** targets, both in their segment's zone colour.
 - **Layouts:** a wide bar (from 640 px wide) or a tall column (240–320 px wide). Switch with the layout button or **V**.
 - **Small windows** drop the graph first, then move play/pause into the title row, then hide heart rate and cadence. Long values shrink to fit.
 - **Unchanged:** shortcuts, controllers, trainer control, sounds and recording keep working. Virtual gear buttons appear in free-ride and all-out segments.

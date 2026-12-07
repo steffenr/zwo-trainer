@@ -786,7 +786,8 @@ class Ride {
     }
     this.q('s-target').style.color = zoneInk(tf, bounds());
     setText(this.q('s-tw'), gt != null ? `${gt} W` : allOut ? t('allOut') : t('free'));
-    this.q('s-tw').style.color = gt != null ? zoneInk(gt / F, bounds()) : '';
+    // the segment's own target, not the rounded watts: 239 W of 265 W is 90 % (green), the rounding must not push it a zone up
+    this.q('s-tw').style.color = tf != null ? zoneInk(tf, bounds()) : '';
     this.renderPacing(f);
     setText(this.q('s-cad'), cLo != null ? `${cLo === cHi ? cLo : `${cLo}–${cHi}`} rpm` : '–');
     this.q('s-cad').classList.toggle('range', cLo != null && cLo !== cHi);
@@ -843,6 +844,7 @@ class Ride {
     if (n) {
       const m = this.mult();
       const nf = n.p0 === null ? null : ((n.p0 + n.p1) / 2) * m;
+      const nInk = zoneInk(nf, bounds()); // nf is already a fraction of FTP
       const pa = n.p0 === null ? null : Math.round(n.p0 * 100 * m), pb = n.p0 === null ? null : Math.round(n.p1 * 100 * m);
       const wa = n.p0 === null ? null : Math.round(n.p0 * F * m), wb = n.p0 === null ? null : Math.round(n.p1 * F * m);
       // watts are the big number, % of FTP the line under it (an all-out effort keeps its word and shows the aim)
@@ -853,7 +855,7 @@ class Ride {
       const rpm = nLo == null ? null : `${nLo === nHi ? nLo : `${nLo}–${nHi}`} rpm`;
       zc = zoneColor(nf, bounds());
       title = nf == null ? t('freeRide') : zoneOf(nf, bounds()).name;
-      body = html`<div class="nc-txt"><b class="${n.p0 !== null && n.erg !== false && wa !== wb ? 'range' : ''}">${big}</b><span class="nc-v">${sub}</span><span class="nc-v">${fmtTime(n.duration)} min</span>${rpm && html`<span class="nc-v nc-rpm">${rpm}</span>`}</div>`;
+      body = html`<div class="nc-txt"><b class="${n.p0 !== null && n.erg !== false && wa !== wb ? 'range' : ''}" style="color: ${nInk}">${big}</b><span class="nc-v">${sub}</span><span class="nc-v">${fmtTime(n.duration)} min</span>${rpm && html`<span class="nc-v nc-rpm">${rpm}</span>`}</div>`;
     } else {
       // last segment: "Finish strong", or after a failed ramp test the result hint
       const note = this.cooling ? tHtml('pressStopResult') : tHtml('noMoreChanges');
@@ -887,8 +889,16 @@ class Ride {
       setText(this.q('cmp-cur-s'), /\d/.test(targetText) ? t('compactAt', { watts: targetText }) : targetText);
       setText(this.q('cmp-next'), n ? word(levelView(n, m, F)) : '–');
       setText(this.q('cmp-next-s'), n ? t('compactFor', { time: fmtTime(Math.round(n.duration)) }) : '');
+      // Current and Next values in the zone colour of their segment (same rule as the graph and the next card)
+      const curInk = zoneInk(this.targetFrac, bounds());
+      const nextInk = zoneInk(n && n.p0 !== null ? ((n.p0 + n.p1) / 2) * m : null, bounds());
+      if (this.cmpCards !== curInk + '|' + nextInk) {
+        this.cmpCards = curInk + '|' + nextInk;
+        this.q('cmp-cur').style.color = curInk;
+        this.q('cmp-next').style.color = nextInk;
+      }
     }
-    const ink = zoneInk(gt != null ? gt / F : null, bounds());
+    const ink = zoneInk(this.targetFrac, bounds());
     if (this.cmpInk !== ink) { this.cmpInk = ink; this.q('cmp-target').style.color = ink; }
     setText(this.q('cmp-hr'), hr ?? '–');
     setText(this.q('cmp-cad'), c != null ? Math.round(c) : '–');
