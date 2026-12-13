@@ -114,14 +114,14 @@ function inspect() {
   return out;
 }
 
-/** Runs in the page when the graph is shown: one polygon per segment, the position line inside the drawing, no text in the drawing, and the Current / Next cards where they belong. */
+/** Runs in the page when the graph is shown: one .cg-seg per segment (a zone-banded segment holds several clipped shapes), the position line inside the drawing, no text in the drawing, and the Current / Next cards where they belong. */
 async function graphProblems(page, scenario, layout) {
   return page.evaluate(async ([scenario, layout]) => {
     const out = [];
     const { ride } = await import('/js/core.js');
     const svg = document.querySelector('#cmp-graph svg');
     if (!svg) return ['no graph drawn'];
-    const n = svg.querySelectorAll('polygon').length;
+    const n = svg.querySelectorAll('.cg-seg').length;
     if (n !== ride.w.segments.length) out.push(`graph has ${n} bars for ${ride.w.segments.length} segments`);
     const sr = svg.getBoundingClientRect(), pr = svg.querySelector('.cg-pos').getBoundingClientRect();
     if (pr.left < sr.left - 1 || pr.right > sr.right + 1 || pr.top < sr.top - 1 || pr.bottom > sr.bottom + 1) out.push('position line outside the graph');
