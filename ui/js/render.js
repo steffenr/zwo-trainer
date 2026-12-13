@@ -28,12 +28,28 @@ export const zoneInk = (frac, bounds) => (frac === null || frac === undefined ? 
 /** Bands narrower than this share of a segment are merged into a neighbour (0.5 %). */
 export const MIN_BAND = 0.005;
 
+/** Give every span narrower than `min` to its narrower neighbour (ties: the right one), until none is left. */
+function mergeBands(spans, min) {
+  for (let changed = true; changed && spans.length > 1;) {
+    changed = false;
+    const k = spans.findIndex((s) => s.to - s.from < min);
+    if (k < 0) break;
+    const left = spans[k - 1], right = spans[k + 1];
+    if (left && (!right || left.to - left.from < right.to - right.from)) left.to = spans[k].to;
+    else right.from = spans[k].from;
+    spans.splice(k, 1);
+    changed = true;
+  }
+  return spans;
+}
+
 /**
  * Split a segment's target into the zones it passes through: contiguous [{ id, from, to, color }], fractions of
  * the segment, 0 → 1. Steady segments give one band, a linear ramp one per zone limit it crosses; a free ride
- * (`p0 === null`) is one FREE_COLOR band (id 0). Bands under MIN_BAND go to the narrower neighbour (ties: right).
+ * (`p0 === null`) is one FREE_COLOR band (id 0). Bands under MIN_BAND (or `minFrac`) go to the narrower neighbour
+ * (ties: right).
  */
-export function zoneBands(seg, bounds) {
+export function zoneBands(seg, bounds, minFrac = MIN_BAND) {
   const { p0, p1 } = seg;
   if (p0 === null || p0 === undefined) return [{ id: 0, from: 0, to: 1, color: FREE_COLOR }];
   const b0 = p0, b1 = p1 ?? p0;
@@ -45,16 +61,7 @@ export function zoneBands(seg, bounds) {
     }
   }
   cuts.sort((a, b) => a - b);
-  let spans = cuts.slice(1).map((to, i) => ({ from: cuts[i], to }));
-  for (let changed = true; changed && spans.length > 1;) {
-    changed = false;
-    let k = spans.findIndex((s) => s.to - s.from < MIN_BAND);
-    if (k < 0) break;
-    const left = spans[k - 1], right = spans[k + 1];
-    if (left && (!right || left.to - left.from < right.to - right.from)) { left.to = spans[k].to; spans.splice(k, 1); }
-    else if (right) { right.from = spans[k].from; spans.splice(k, 1); }
-    changed = true;
-  }
+  const spans = mergeBands(cuts.slice(1).map((to, i) => ({ from: cuts[i], to })), minFrac);
   const at = (f) => b0 + (b1 - b0) * f;
   return spans.map(({ from, to }) => {
     const p = at((from + to) / 2);
@@ -81,37 +88,45 @@ export const fmtDur = (s) => {
   return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`;
 };
 
+/** Mini profiles keep every top edge at least this many user units above the baseline. */
+const MIN_SLOPE_PX = 0.75;
+/** ... and drop bands narrower than this many user units (the mini profile is at least 200 units wide). */
+const MIN_BAND_ON_SCREEN = 1;
+
 /**
  * Small static profile from compact [dur, p0, p1] tuples. Returns an SVG string.
  * Each segment is drawn in its zone bands (see zoneBands), edges snapped to whole user units so neighbouring
  * bands meet without seams; a band thinner than a unit merges into the previous one.
  */
 export function miniProfile(profile, bounds, { width = 240, height = 40 } = {}) {
-  const total = profile.reduce((a, p) => a + p[0], 0) || 1;
-  const maxP = Math.max(1.2, ...profile.flatMap((p) => [p[1] ?? 0.6, p[2] ?? 0.6])) * 1.05;
-  const yAt = (p) => height - ((p ?? 0.55) / maxP) * height;
+  const durs = profile.map((p) => p[0]);
+  const total = durs.reduce((a, d) => a + d, 0) || 1;
+  const peaks = profile.map(([, p0, p1]) => Math.max(p0 ?? 0.6, p1 ?? 0.6));
+  const maxP = Math.max(1.2, ...peaks);
+  const yAt = (p) => height - (p / maxP) * height;
+  /** Bands narrower than a pixel at this width would only add colour noise to a 28 px row. */
+  const minShare = MIN_BAND_ON_SCREEN / width;
   let x = 0, out = '';
-  for (const [d, p0, p1] of profile) {
+  profile.forEach(([d, p0, p1], k) => {
     const w = (d / total) * width;
-    const a = p0 ?? 0.55, b = p1 ?? 0.55;
-    const bands = zoneBands({ p0, p1 }, bounds).map((band) => ({
-      color: band.color,
-      xa: Math.round(x + band.from * w),
-      xb: Math.round(x + band.to * w),
-      ya: yAt(a + (b - a) * band.from),
-      yb: yAt(a + (b - a) * band.to),
+    const y = (f) => yAt((p0 ?? 0.55) + ((p1 ?? 0.55) - (p0 ?? 0.55)) * f);
+    const bands = mergeBands(zoneBands({ p0, p1 }, bounds, minShare), minShare).map((band) => ({
+      color: band.color, xa: Math.round(x + band.from * w), xb: Math.round(x + band.to * w), ya: y(band.from), yb: y(band.to),
     }));
+    bands[bands.length - 1].xb = Math.round(x + w); // the last band reaches the segment's end
     const parts = [];
     for (const band of bands) {
-      const last = parts.at(-1);
-      if (!last || band.xb <= last.xb) { if (last) last.color = band.color; continue; }
+      const prev = parts[parts.length - 1];
+      // a band that rounds to no width (or ends where the previous one does) just recolours that edge
+      if (prev && band.xb <= Math.max(band.xa, prev.xb)) { prev.color = band.color; continue; }
       parts.push(band);
     }
-    const xEnd = Math.round(x + w);
-    if (parts.length > 1) parts.at(-1).xb = xEnd;
+    // a flat segment keeps a visible outline (below its peak) even in a 28 px row
+    const top = yAt(peaks[k]) + MIN_SLOPE_PX;
+    for (const p of parts) { p.ya = Math.min(p.ya, top); p.yb = Math.min(p.yb, top); }
     out += parts.map((p) => `<polygon points="${p.xa},${height} ${p.xa},${p.ya.toFixed(2)} ${p.xb},${p.yb.toFixed(2)} ${p.xb},${height}" fill="${p.color}"/>`).join('');
     x += w;
-  }
+  });
   return `<svg class="mini" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
 }
 
