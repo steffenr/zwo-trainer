@@ -25,6 +25,43 @@ export const zoneColor = (frac, bounds) => (frac === null ? FREE_COLOR : zoneOf(
 /** Readable text colour for a zone (CSS variable, differs between light and dark theme). */
 export const zoneInk = (frac, bounds) => (frac === null || frac === undefined ? 'var(--muted)' : `var(--z${zoneOf(frac, bounds).id}-ink)`);
 
+/** Bands narrower than this share of a segment are merged into a neighbour (0.5 %). */
+export const MIN_BAND = 0.005;
+
+/**
+ * Split a segment's target into the zones it passes through: contiguous [{ id, from, to, color }], fractions of
+ * the segment, 0 → 1. Steady segments give one band, a linear ramp one per zone limit it crosses; a free ride
+ * (`p0 === null`) is one FREE_COLOR band (id 0). Bands under MIN_BAND go to the narrower neighbour (ties: right).
+ */
+export function zoneBands(seg, bounds) {
+  const { p0, p1 } = seg;
+  if (p0 === null || p0 === undefined) return [{ id: 0, from: 0, to: 1, color: FREE_COLOR }];
+  const b0 = p0, b1 = p1 ?? p0;
+  const cuts = [0, 1];
+  if (b1 !== b0) {
+    for (const limit of bounds) {
+      const f = (limit / 100 - b0) / (b1 - b0);
+      if (f > 1e-9 && f < 1 - 1e-9) cuts.push(f);
+    }
+  }
+  cuts.sort((a, b) => a - b);
+  let spans = cuts.slice(1).map((to, i) => ({ from: cuts[i], to }));
+  for (let changed = true; changed && spans.length > 1;) {
+    changed = false;
+    let k = spans.findIndex((s) => s.to - s.from < MIN_BAND);
+    if (k < 0) break;
+    const left = spans[k - 1], right = spans[k + 1];
+    if (left && (!right || left.to - left.from < right.to - right.from)) { left.to = spans[k].to; spans.splice(k, 1); }
+    else if (right) { right.from = spans[k].from; spans.splice(k, 1); }
+    changed = true;
+  }
+  const at = (f) => b0 + (b1 - b0) * f;
+  return spans.map(({ from, to }) => {
+    const p = at((from + to) / 2);
+    return { id: zoneOf(p, bounds).id, from, to, color: zoneColor(p, bounds) };
+  });
+}
+
 const svgNS = 'http://www.w3.org/2000/svg';
 /** Create an SVG element with attributes (and append it to `parent`). */
 const el = (tag, attrs = {}, parent) => {
@@ -44,20 +81,58 @@ export const fmtDur = (s) => {
   return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`;
 };
 
-/** Small static profile from compact [dur, p0, p1] tuples. Returns an SVG string. */
+/**
+ * Small static profile from compact [dur, p0, p1] tuples. Returns an SVG string.
+ * Each segment is drawn in its zone bands (see zoneBands), edges snapped to whole user units so neighbouring
+ * bands meet without seams; a band thinner than a unit merges into the previous one.
+ */
 export function miniProfile(profile, bounds, { width = 240, height = 40 } = {}) {
   const total = profile.reduce((a, p) => a + p[0], 0) || 1;
   const maxP = Math.max(1.2, ...profile.flatMap((p) => [p[1] ?? 0.6, p[2] ?? 0.6])) * 1.05;
+  const yAt = (p) => height - ((p ?? 0.55) / maxP) * height;
   let x = 0, out = '';
   for (const [d, p0, p1] of profile) {
     const w = (d / total) * width;
     const a = p0 ?? 0.55, b = p1 ?? 0.55;
-    const y0 = height - (a / maxP) * height, y1 = height - (b / maxP) * height;
-    const c = p0 === null ? FREE_COLOR : zoneColor((a + b) / 2, bounds);
-    out += `<path d="M${x.toFixed(2)},${height}L${x.toFixed(2)},${y0.toFixed(2)}L${(x + w).toFixed(2)},${y1.toFixed(2)}L${(x + w).toFixed(2)},${height}Z" fill="${c}"/>`;
+    const bands = zoneBands({ p0, p1 }, bounds).map((band) => ({
+      color: band.color,
+      xa: Math.round(x + band.from * w),
+      xb: Math.round(x + band.to * w),
+      ya: yAt(a + (b - a) * band.from),
+      yb: yAt(a + (b - a) * band.to),
+    }));
+    const parts = [];
+    for (const band of bands) {
+      const last = parts.at(-1);
+      if (!last || band.xb <= last.xb) { if (last) last.color = band.color; continue; }
+      parts.push(band);
+    }
+    const xEnd = Math.round(x + w);
+    if (parts.length > 1) parts.at(-1).xb = xEnd;
+    out += parts.map((p) => `<polygon points="${p.xa},${height} ${p.xa},${p.ya.toFixed(2)} ${p.xb},${p.yb.toFixed(2)} ${p.xb},${height}" fill="${p.color}"/>`).join('');
     x += w;
   }
   return `<svg class="mini" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
+}
+
+/** Id for the next clipPath: diagrams (ride chart and preview) can share a document. */
+let clipSeq = 0;
+
+/**
+ * Paint one segment: the segment outline in its single zone colour, or — when its power passes through
+ * several zones — the outline filled with one clipped rect per zone band. `bandRect(band)` gives the rect
+ * attributes (x, y, width, height) for band { from, to }. Returns the outline element; multi-band fills
+ * follow it in `parent`.
+ */
+function paintSegment(parent, shape, bands, bandRect) {
+  const outline = el('path', { d: shape }, parent);
+  if (bands.length < 2) { outline.setAttribute('fill', bands[0].color); return outline; }
+  const id = `seg-clip-${++clipSeq}`;
+  const defs = el('defs', {}, parent);
+  el('path', { d: shape }, el('clipPath', { id }, defs));
+  outline.setAttribute('fill', 'none');
+  for (const band of bands) el('rect', { ...bandRect(band), fill: band.color, 'clip-path': `url(#${id})` }, parent);
+  return outline;
 }
 
 /**
@@ -127,9 +202,11 @@ export class Diagram {
     this.segEls = this.w.segments.map((s, i) => {
       const a = s.p0 ?? 0.5, b = s.p1 ?? 0.5;
       const x0 = x(s.start), x1 = x(s.start + s.duration);
-      const color = s.p0 === null ? FREE_COLOR : zoneColor((a + b) / 2, this.bounds);
       const g = el('g', { class: 'seg', 'data-i': i }, svg);
-      el('path', { d: `M${x0},${H} L${x0},${y(a)} L${x1},${y(b)} L${x1},${H} Z`, fill: color }, g);
+      paintSegment(g, `M${x0},${H} L${x0},${y(a)} L${x1},${y(b)} L${x1},${H} Z`, zoneBands(s, this.bounds), (band) => {
+        const bx = x(s.start + band.from * s.duration), bw = x(s.start + band.to * s.duration) - bx;
+        return { x: bx, y: 0, width: bw, height: H };
+      });
       if (s.p0 === null) {
         const f = document.createElement('span');
         f.style.left = pct(x0); f.style.width = pct(x1 - x0);
@@ -259,10 +336,16 @@ export class CompactGraph {
     const svg = el('svg', { width, height, viewBox: `0 0 ${width} ${height}`, class: 'cg-svg', 'aria-hidden': 'true' }, this.slot);
     const total = this.w.duration || 1, maxP = maxPOf(this.w.segments);
     const geo = { orientation: this.orientation, total, maxP, length: v ? height : width, breadth: v ? width : height };
-    this.segEls = this.w.segments.map((s) => el('polygon', {
-      points: segmentPoints(s, geo), class: 'cg-seg',
-      fill: s.p0 === null ? FREE_COLOR : zoneColor((s.p0 + s.p1) / 2, this.bounds),
-    }, svg));
+    this.segEls = this.w.segments.map((s) => {
+      const g = el('g', { class: 'cg-seg' }, svg);
+      paintSegment(g, segmentPoints(s, geo), zoneBands(s, this.bounds), (band) => {
+        // the band's slice along the time axis: y in the vertical layout, x in the horizontal one
+        const t0 = ((s.start + band.from * s.duration) / total) * (v ? height : width);
+        const t1 = ((s.start + band.to * s.duration) / total) * (v ? height : width);
+        return v ? { x: 0, y: t0, width, height: t1 - t0 } : { x: t0, y: 0, width: t1 - t0, height };
+      });
+      return g;
+    });
     const ftp = 1 / maxP;
     if (v) el('line', { class: 'cg-ftp', x1: ftp * width, x2: ftp * width, y1: 0, y2: height }, svg);
     else el('line', { class: 'cg-ftp', x1: 0, x2: width, y1: height - ftp * height, y2: height - ftp * height }, svg);
