@@ -175,6 +175,8 @@ Deleting goes to the system Trash (Recycle Bin on Windows), so it can be restore
 
 The intensity control sits next to play/pause. The chart has a watt axis, dims finished segments and draws your live power, cadence and heart-rate lines (each can be switched off; remembered per rider). The clock and readouts scale up in full screen.
 
+**Every bar is coloured by the zones it passes through:** a segment that stays inside one zone has its zone's colour, and one that changes zone (a warm-up from 45 % to 80 % FTP, an interval with steps, a long mixed ride) is drawn in bands, each changing exactly where its power crosses a zone limit. The library rows, the workout preview, the home page and the compact view's graph show the same bands.
+
 **Start:** the workout starts after about 2 seconds of pedalling, or press **Space** / ▶.
 
 ### Compact view for videos

@@ -39,7 +39,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/sync.js                profile sync scheduling: syncCfg, scheduleSync, runSync, focus / 5-minute checks
   js/updates.js             in-app updates: initUpdates, periodic check, update card, install progress
   js/compact.js             serialized compact/full ride presentation transitions (same Ride, native resize first), plus the pure logic of the compact view (no DOM, node-tested): `compactMode()` layout choice, `levelView`, `fitFontSize`, graph geometry (`segmentPoints`); and `fitTexts()` (shrink long values to fit)
-  js/render.js              zones, colours, mini profiles, Diagram (workout chart), CompactGraph (the compact view's graph, both orientations), Gauge (`{ compact: true }`: one arc + target tick), ProgressRing
+  js/render.js              zones, colours, zoneBands (a segment's zones over time), mini profiles, Diagram (workout chart), CompactGraph (the compact view's graph, both orientations), Gauge (`{ compact: true }`: one arc + target tick), ProgressRing
   js/markdown.js            tiny safe Markdown renderer (plan descriptions); escapes everything, links via open_link
   js/zwo.js                 helpers on parsed segments (no parser): powerAt, segmentAt, TSS, zone classification
   js/tests.js               FTP test protocols, evaluation, VO2max, test-workout detection
@@ -111,6 +111,7 @@ node scripts/check-css.mjs                           # every CSS file imported i
 node scripts/check-html.mjs                          # markup reaches the DOM only through mount()
 node --test scripts/compact-ride.test.mjs             # compact/full transition lifecycle, compactMode, graph geometry, fit sizing
 npx -y -p playwright node scripts/shots/compact-fit.mjs   # compact view: nothing overflows or clips at 11 sizes (--theme, --lang, --scenario; ~10 min for all)
+node --test scripts/zone-bands.test.mjs                # zoneBands: one fill per zone a segment passes through
 node --test scripts/battery.test.mjs                   # battery state, lowest level, badge
 node --test scripts/avatar.test.mjs                    # avatar initials ink (black / white) per fill colour
 node --test scripts/html.test.mjs                      # html`` escaping, raw/Safe nesting, tHtml, mount
