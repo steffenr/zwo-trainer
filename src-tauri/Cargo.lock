@@ -5902,7 +5902,7 @@ dependencies = [
 
 [[package]]
 name = "zwotrainer"
-version = "1.8.2"
+version = "1.8.3"
 dependencies = [
  "base64 0.23.1",
  "btleplug",
