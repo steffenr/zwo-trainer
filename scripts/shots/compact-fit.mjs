@@ -123,6 +123,9 @@ async function graphProblems(page, scenario, layout) {
     if (!svg) return ['no graph drawn'];
     const n = svg.querySelectorAll('.cg-seg').length;
     if (n !== ride.w.segments.length) out.push(`graph has ${n} bars for ${ride.w.segments.length} segments`);
+    // each bar's outline must draw a shape: an invalid path `d` keeps the element but paints nothing (#67)
+    const empty = [...svg.querySelectorAll('.cg-seg > path')].filter((p) => { const b = p.getBBox(); return !(b.width > 0 && b.height > 0); }).length;
+    if (empty) out.push(`${empty} graph bars have an empty outline`);
     const sr = svg.getBoundingClientRect(), pr = svg.querySelector('.cg-pos').getBoundingClientRect();
     if (pr.left < sr.left - 1 || pr.right > sr.right + 1 || pr.top < sr.top - 1 || pr.bottom > sr.bottom + 1) out.push('position line outside the graph');
     if (svg.querySelector('text')) out.push('the graph still draws text (Current and Next are cards)');

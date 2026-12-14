@@ -135,7 +135,8 @@ export function fitTexts(root) {
 export const maxPOf = (segments) => Math.max(1.2, ...segments.flatMap((s) => [s.p0 ?? 0, s.p1 ?? 0])) * 1.08;
 
 /**
- * Corner points of one segment's bar as an SVG polygon string. The bars use the whole drawing (Current and Next
+ * One segment's bar as a closed SVG path (`d`: M … L … Z; CompactGraph paints it as a <path> and clips the
+ * zone bands to it, so a bare polygon point list would draw nothing). The bars use the whole drawing (Current and Next
  * are cards beside the graph, not labels in it). Horizontal: time runs left to right over `length`, power grows
  * upwards in `breadth`. Vertical: time runs down over `length`, power grows to the right. Free segments (no p) are
  * drawn at 0.5.
@@ -146,5 +147,5 @@ export function segmentPoints(seg, { orientation, total, maxP, length, breadth }
   const pts = orientation === 'h'
     ? (() => { const y = (p) => breadth - (p / maxP) * breadth; return [[t0, breadth], [t0, y(a)], [t1, y(b)], [t1, breadth]]; })()
     : (() => { const x = (p) => (p / maxP) * breadth; return [[0, t0], [x(a), t0], [x(b), t1], [0, t1]]; })();
-  return pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  return `M${pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' L')} Z`;
 }
