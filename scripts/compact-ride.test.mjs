@@ -180,8 +180,10 @@ test('maxPOf and segmentPoints', () => {
   assert.ok(Math.abs(maxPOf([{ p0: 0.5, p1: 0.5 }]) - 1.296) < 1e-9);
   // the bars use the whole drawing: no gutter, no strip for labels (Current / Next are cards beside the graph)
   const h = { orientation: 'h', total: 60, maxP: 1.1, length: 200, breadth: 100 };
-  assert.equal(segmentPoints({ start: 10, duration: 10, p0: 0.55, p1: 1.1 }, h), '33.33,100.00 33.33,50.00 66.67,0.00 66.67,100.00');
+  // an SVG path `d` (CompactGraph paints it with a <path> and clips zone bands to it); a bare point list
+  // without M … Z is an invalid `d` and draws nothing (#67)
+  assert.equal(segmentPoints({ start: 10, duration: 10, p0: 0.55, p1: 1.1 }, h), 'M33.33,100.00 L33.33,50.00 L66.67,0.00 L66.67,100.00 Z');
   const v = { orientation: 'v', total: 60, maxP: 1.1, length: 120, breadth: 100 };
-  assert.equal(segmentPoints({ start: 30, duration: 30, p0: 1.1, p1: 0.55 }, v), '0.00,60.00 100.00,60.00 50.00,120.00 0.00,120.00');
-  assert.equal(segmentPoints({ start: 0, duration: 60, p0: null, p1: null }, v), '0.00,0.00 45.45,0.00 45.45,120.00 0.00,120.00'); // free block drawn at 0.5
+  assert.equal(segmentPoints({ start: 30, duration: 30, p0: 1.1, p1: 0.55 }, v), 'M0.00,60.00 L100.00,60.00 L50.00,120.00 L0.00,120.00 Z');
+  assert.equal(segmentPoints({ start: 0, duration: 60, p0: null, p1: null }, v), 'M0.00,0.00 L45.45,0.00 L45.45,120.00 L0.00,120.00 Z'); // free block drawn at 0.5
 });
