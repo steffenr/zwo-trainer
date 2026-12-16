@@ -127,7 +127,7 @@ During a workout the bar stays the same, except that the mode switch shows the w
 
 Browse every workout across all folders and ride anything. Free rides are saved to your history but never change plan progress.
 
-- **Sidebar:** *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, then **Plans** and **Collections**. A selected folder shows its description and a *Plan* / *Collection* badge.
+- **Sidebar:** *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, then **Plans** and **Collections**. Click a group heading to collapse its folders and click again to expand them; the groups start expanded and remember their state while the app runs. A selected folder shows its description and a *Plan* / *Collection* badge.
 - **Search** by title, name or file name.
 - **Length filter:** ≤ 30, 30–60, 60–90 or > 90 minutes.
 - **Intensity filter:** Z1 to Z5, several at once (see [Zones & intensity](#zones--intensity)).

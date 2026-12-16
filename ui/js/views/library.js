@@ -1,7 +1,8 @@
 // Workouts mode and the workout preview: the folder sidebar (all, favourites, recently ridden, single
-// workouts, plans, collections), search, length / intensity filters and sort over a paged list of workout
-// rows (filter state in `wf`, kept while the app runs), and openPreview(): the details dialog with chart,
-// zones, description and Ride / Start / Skip / Open plan.
+// workouts, plans, collections; the plans / collections headings collapse their folders, state in
+// `wf.collapsed`, kept while the app runs), search, length / intensity filters and sort over a paged list
+// of workout rows (filter state in `wf`), and openPreview(): the details dialog with chart, zones,
+// description and Ride / Start / Skip / Open plan.
 //
 // Import cycles with app.js (api, setMode, refreshView; app.js routes here) and with actions.js (bindActions,
 // moreMenu, markEntry, toggleFav here; its preview action and ⋯ menu use openPreview and `wf`), and through
@@ -10,10 +11,11 @@
 import { powerAt, estimateTss } from '../zwo.js';
 import { ZONES, FREE_COLOR, zoneOf, fmtTime, fmtDur, Diagram, motionOK } from '../render.js';
 import { t, pct } from '../i18n/index.js';
-import { html, tHtml, tText, mount } from '../html.js';
+import { html, tHtml, tText, mount, raw } from '../html.js';
 import { badge } from '../components/indicators.js';
 import { closeBtn } from '../components/dialog.js';
 import { segCtl, selectSeg, menuBtn } from '../components/buttons.js';
+import { IC } from '../components/icons.js';
 import {
   PLAT, $, $$, library, state, bounds, ftp, mode, planById, allWorkouts, workoutInfo, folderOf, planProgress,
   restartAnim, modal, openModal, closeModal, confirmDialog, rovingKey, lastRidden, lastRiddenText,
@@ -26,7 +28,7 @@ import { startRide } from '../ride/ride.js';
 export { wf, renderWorkouts, openPreview };
 
 // ------------------------------------------------------------------ workouts mode
-const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set() };
+const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set(), collapsed: new Set() };
 const DUR_FILTERS = [['all', 'anyLength'], ['30', '≤ 30 min'], ['60', '30–60 min'], ['90', '60–90 min'], ['90+', '> 90 min']];
 
 /** Workouts mode list after folder, search, duration, zone filters and sort. */
@@ -65,7 +67,10 @@ function renderWorkouts() {
   const folders = library.plans;
   const recentCount = lastRidden.size;
   const folderBtn = (id, label, count) => html`<button class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
-  const groups = [[tHtml('plans'), folders.filter(isPlan)], [tHtml('collections'), folders.filter((p) => !isPlan(p))]].filter(([, l]) => l.length);
+  const groups = [
+    ['plans', tHtml('plans'), folders.filter(isPlan)],
+    ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p))],
+  ].filter(([, , list]) => list.length);
   const SORTS = [['name', 'name'], ['short', 'sortShortest'], ['long', 'sortLongest'], ['tss', 'sortHardest'], ['zone', 'intensity'], ['recent', 'recentlyRidden']];
   mount(v, html`
     <div class="wk-layout">
@@ -74,8 +79,15 @@ function renderWorkouts() {
         ${folderBtn('@fav', html`★ ${tHtml('favorites')}`, favs().filter((f) => workoutInfo(f)).length)}
         ${recentCount > 0 && folderBtn('@recent', tHtml('recentlyRidden'), recentCount)}
         ${library.singles.length > 0 && folderBtn('@singles', tHtml('singleWorkouts'), library.singles.length)}
-        ${groups.map(([label, list]) => html`<div class="wk-sep">${label}</div>
-        ${list.map((p) => folderBtn(p.id, p.name, p.count))}`)}
+        ${groups.map(([key, label, list]) => {
+          const collapsed = wf.collapsed.has(key);
+          return html`<section class="wk-group" data-group="${key}">
+            <button type="button" class="wk-sep ${collapsed ? 'is-collapsed' : ''}" data-group-toggle="${key}" aria-expanded="${String(!collapsed)}" aria-controls="wk-group-${key}">
+              ${IC.chevron}<span>${label}</span>
+            </button>
+            <div class="wk-group-list" id="wk-group-${key}" ${collapsed && raw('hidden')}>${list.map((p) => folderBtn(p.id, p.name, p.count))}</div>
+          </section>`;
+        })}
       </aside>
       <section class="wk-main">
         <div class="wk-head" id="wk-head"></div>
@@ -116,6 +128,16 @@ function renderWorkouts() {
   };
   draw();
   $('.wk-side', v).onclick = (e) => {
+    const toggle = e.target.closest('[data-group-toggle]');
+    if (toggle) {
+      const key = toggle.dataset.groupToggle;
+      const collapsed = !wf.collapsed.has(key);
+      if (collapsed) wf.collapsed.add(key); else wf.collapsed.delete(key);
+      toggle.classList.toggle('is-collapsed', collapsed);
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      toggle.closest('.wk-group').querySelector('.wk-group-list').hidden = collapsed;
+      return;
+    }
     const b = e.target.closest('[data-folder]');
     if (!b) return;
     wf.folder = b.dataset.folder; wf.limit = 80;

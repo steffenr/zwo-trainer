@@ -90,7 +90,15 @@
   &:hover { background: var(--surface-2); }
   &.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 }
-.wk-sep { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; margin: 14px 10px 4px; }
+.wk-group { display: flex; flex-direction: column; gap: 2px; }
+.wk-group-list { display: flex; flex-direction: column; gap: 2px; }
+.wk-sep {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; margin: 14px 0 4px; padding: 4px 10px; border-radius: var(--r-sm);
+  font-family: var(--font); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 600; cursor: pointer;
+  & svg { flex: none; opacity: .65; transition: transform .15s; }
+  &.is-collapsed svg { transform: rotate(-90deg); }
+  &:hover { color: var(--text); background: var(--surface-2); }
+}
 .wk-tools {
   display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
   & input[type=search] { flex: 1; min-width: 200px; }
