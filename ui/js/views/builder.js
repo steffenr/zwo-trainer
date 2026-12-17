@@ -1,5 +1,5 @@
 // Lazy route. Like library.js, imports app and actions only for calls made after boot.
-import { $, $$, library, state, planById, folderOf, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, toast, mode } from '../core.js';
+import { $, $$, library, state, planById, folderOf, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
 import { api, loadLibrary } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
@@ -65,6 +65,22 @@ function proposal({ series, label: structure, w }, i) {
     <span class="link">${tHtml('bChoose')} →</span></button>`;
 }
 
+async function writeWorkout(root, document, source) {
+  try {
+    return await invoke('save_workout', { root, document, source });
+  } catch (e) {
+    const message = String(e);
+    if (source && message.startsWith('Workout changed.')) return { changed: true };
+    if (message.startsWith('Cannot create hard link.')) throw t('bHardLink');
+    const recovery = 'Original workout kept at ';
+    if (message.startsWith(recovery)) {
+      await choiceDialog(t('bRestoreFailed'), t('bRecoverAt', { path: message.slice(recovery.length) }), [['ok', t('ok'), 'primary']]);
+      return;
+    }
+    throw t('bRetry', { e: message });
+  }
+}
+
 export function renderBuilder(host, file) {
   host.className = 'builder';
   const id = state.id, draft = loadDraft(id);
@@ -81,6 +97,7 @@ export function renderBuilder(host, file) {
   }
 
   async function begin(document, source = null, resume = false) {
+    if (resume && source && isPlan(planById('My Workouts'))) source = null;
     if (!active()) return;
     if (!resume && draft !== null) {
       const previous = draft?.document.name ?? t('bDraftUnreadable');
@@ -104,23 +121,28 @@ export function renderBuilder(host, file) {
           await loadLibrary({ redraw: false });
           if (!active()) return;
         }
-        if ((!source || copy) && target === library.root) {
-          const used = new Set((planById('My Workouts')?.workouts || []).flatMap((w) => [w.title, w.name]).map((v) => v.toLowerCase()));
-          if (used.has(doc.name.toLowerCase())) {
-            let n = 2;
-            while (used.has(doc.name.toLowerCase() + ' (' + n + ')')) n++;
-            const name = doc.name + ' (' + n + ')';
-            if (!await confirmDialog(t('bExists'), name, t('bSaveAs')) || !active()) return;
+        const update = source && !copy && target === root;
+        let scan = await api.library();
+        if (!active()) return;
+        let saved;
+        if (update && !isPlan(scan.plans.find((p) => p.id === 'My Workouts'))) {
+          saved = await writeWorkout(target, doc, source);
+          if (!saved || !active()) return;
+          if (saved.changed) scan = await api.library();
+        }
+        if (!saved || saved.changed) {
+          if (!active()) return;
+          const used = new Set(allWorkouts(scan).flatMap((w) => [w.title, w.name]).map((v) => v.toLowerCase()));
+          let name = doc.name;
+          for (let n = 2; used.has(name.toLowerCase()); n++) name = doc.name + ' (' + n + ')';
+          if (update || name !== doc.name) {
+            const heading = t(update ? 'bChanged' : 'bExists');
+            const message = update ? t('bConflict', { name }) : name;
+            if (!await confirmDialog(heading, message, t('bSaveAs')) || !active()) return;
             doc.name = name;
           }
-        }
-        let saved;
-        try {
-          saved = await invoke('save_workout', { root: target, document: doc, source: copy ? null : source });
-        } catch (e) {
-          if (!String(e).startsWith('Workout changed.')) throw e;
-          if (!await confirmDialog(t('bChanged'), t('bConflict'), t('bSaveAs')) || !active()) return;
-          saved = await invoke('save_workout', { root: target, document: doc, source: null });
+          saved = await writeWorkout(target, doc, null);
+          if (!saved) return;
         }
         if (!active()) return;
         storeDraft(id, null);
@@ -133,8 +155,8 @@ export function renderBuilder(host, file) {
         history.replaceState(null, '', '#/');
         await loadLibrary();
         if (state.id !== id) return;
-        if (ride) await startRide(saved, null);
-        else toast(t('savedFile', { file: saved }));
+        if (ride) await startRide(saved.file, null, saved.workout);
+        else toast(t('savedFile', { file: saved.file }));
       },
     });
     window.scrollTo(0, 0);

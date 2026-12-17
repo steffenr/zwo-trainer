@@ -166,7 +166,13 @@ Use Ctrl (Command on Mac) with Z to undo, Shift+Z or Y to redo, C / V to copy / 
 
 Each rider has one local draft. Choose **Create workout → Resume editing** to recover your title, blocks, groups and messages. Starting another workout asks before replacing a draft, even if the app can’t read it. Cancelling the folder picker or a failed save keeps the draft available. If local storage is unavailable, you can still resume edits made during this session. **Save before closing the app** to keep those edits. Generator preferences follow the rider through profile sync. Drafts stay on this device. You can sync the workouts folder separately.
 
-**Save** writes a regular `.zwo` to **My Workouts** inside the selected workouts folder. Riders using this folder share the files. If the folder is missing, choose one when saving. **Save and ride** also opens the usual ride screen. Pedal or press Space to start. An ordinary ride does not advance a plan.
+**Save** writes a standard `.zwo` to **My Workouts** inside the selected workouts folder. Riders using this folder share the files. Repetitions become individual steps for other apps. The editor restores your groups, targets, cadence and messages when you reopen the file. The workout keeps its full title and punctuation even if the filename needs shortening or different characters.
+
+When saving a new workout or a copy, the editor checks for matching titles across the whole library, including plans and loose files. If the title is in use, confirm the suggested number, such as **Golden Zone: Sweet Spot 3x10min (2)**, or cancel to choose another name. Workouts in plans always open as copies.
+
+If the workouts folder is missing, choose one when saving. If you cancel or the save fails, your draft stays available. For a hard-link error, choose a writable local folder with hard-link support under **Settings → App**, then resume the draft and retry. If the editor can’t restore the original workout, save your edits as a copy and recover the original from the path shown in the dialog.
+
+**Save and ride** opens the ride screen with the exact workout you saved. Pedal or press Space to start. An ordinary ride does not advance a plan.
 
 Use **⋯ → Edit** on a builder workout to update it in place or **Save a copy** to keep both versions. Changing the title in place keeps the file path, favorites and ride history. When you resume a draft after restarting the app or changing the workouts folder, even temporarily, **Save** creates a copy. The same applies if the original now belongs to a plan. If the file changed externally, save a copy. Built-in FTP tests remain separate.
 

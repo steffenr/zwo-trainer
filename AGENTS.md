@@ -60,7 +60,7 @@ src-tauri/
   src/state.rs              Store: state.json (profiles) + secrets.json, atomic writes, migrations
   src/sync.rs               profile sync through a cloud-synced folder
   src/library.rs            workouts-folder scan, natural sort, mtime cache, path-traversal guard, plan vs collection, .md descriptions
-  src/builder.rs            validated single-workout writer, XML comment round-trip and revision check
+  src/builder.rs            validated single-workout writer, XML comment round-trip and revision check. Updates recheck the original in a recovery file. Publish and restore with hard links to avoid overwriting concurrent files. save_workout returns { file, workout } so Save and ride uses the parsed XML just published.
   src/zwo.rs                ZWO parser (authoritative), TSS estimate, zone classification
   src/fit.rs                FIT encoder (Generic + Garmin flavour)
   src/garmin.rs             Garmin SSO window → OAuth1 → OAuth2, upload

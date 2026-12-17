@@ -161,16 +161,16 @@ async fn load_workout(app: State<'_, App>, file: String) -> Res<library::LoadedW
 }
 
 #[tauri::command]
-async fn save_workout(app: State<'_, App>, root: String, document: builder::Document, source: Option<builder::Source>) -> Res<String> {
+async fn save_workout(app: State<'_, App>, root: String, document: builder::Document, source: Option<builder::Source>) -> Res<builder::Saved> {
     let dir = app.store.zwo_dir();
     if dir.display().to_string() != root || !dir.is_dir() {
         return Err("Workouts folder changed. Choose it again.".into());
     }
     let cache = app.cache.clone();
     tokio::task::spawn_blocking(move || {
-        let file = builder::save(&dir, document, source)?.file;
-        cache.invalidate(&dir.join(&file));
-        Ok(file)
+        let saved = builder::save(&dir, document, source)?;
+        cache.invalidate(&dir.join(&saved.file));
+        Ok(saved)
     }).await.map_err(|e| e.to_string())?
 }
 

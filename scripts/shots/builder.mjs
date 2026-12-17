@@ -108,7 +108,7 @@ async function checkMissingFolder(ui) {
   assert.equal(await name.inputValue(), 'Variation');
   await page.evaluate(() => { Object.assign(window.__shots, { folder: '/other', saveError: 'Disk full' }); });
   await click('Save');
-  assert.equal(await page.locator('#toast').innerText(), 'Could not save: Disk full');
+  assert.equal(await page.locator('#toast').innerText(), 'Could not save: Disk full — Check free space and folder permissions, then try again.');
   await page.evaluate(() => { Object.assign(window.__shots, { folder: null, saveError: null }); });
   await click('Back');
   await click(/Create workout/);
@@ -173,6 +173,21 @@ async function checkPlanCopy({ page, s, click, name }) {
   assert.match(await page.getByRole('dialog').innerText(), /Other XML details may be lost/);
   await click('Edit a copy');
   assert.equal(await name.inputValue(), 'Aerobic Foundation (copy)');
+  // A loose file has taken the next name since the editor opened.
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI__.core;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      const result = await invoke(cmd, args);
+      if (cmd !== 'scan_library') return result;
+      window.__TAURI__.core.invoke = invoke;
+      const loose = { ...result.plans[0].workouts[0], file: 'ride.zwo', name: 'Aerobic Foundation (2)', title: 'ride' };
+      return { ...result, singles: [...result.singles, loose] };
+    };
+  });
+  await name.fill('Aerobic Foundation');
+  await click('Save');
+  assert.ok(await page.getByRole('dialog').getByText('Aerobic Foundation (3)', { exact: true }).isVisible());
+  await click('Cancel');
   await name.fill('Shorter');
   await click('Save');
   await s.click('[data-mode=plans]');
@@ -444,6 +459,159 @@ async function checkMessages(browser, base) {
   await context.close();
 }
 
+async function checkCopyOnly(browser, base) {
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture: loadFixture(),
+    tweakRider: (p) => { p.settings.mode = 'workouts'; },
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, 'light');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const click = (name) => button(name).click();
+  const name = page.getByRole('textbox', { name: 'Name' });
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await name.fill('Original');
+  await click('+ Steady state');
+  await click('Save');
+  await click('More actions');
+  await click('Edit');
+  await name.fill('Revised');
+  // The folder becomes a plan while the editor is open.
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI__.core;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      const result = await invoke(cmd, args);
+      if (cmd === 'scan_library') result.plans.find((p) => p.id === 'My Workouts').kind = 'plan';
+      if (cmd === 'load_workout') result.editor = null;
+      return result;
+    };
+  });
+  await click('Save');
+  await page.getByRole('dialog').getByText(/Save a copy as “Revised”/).waitFor();
+  await click('Cancel');
+  await click('Back');
+  await click('Folder actions');
+  await s.click('[data-act=set-kind][data-kind=plan]');
+  await page.getByRole('heading', { name: 'My Workouts', level: 1 }).waitFor();
+  await s.click('[data-mode=workouts]');
+  await click('+ Create workout');
+  await click('Resume editing');
+  assert.equal(await button('Save a copy').count(), 0);
+  await click('Save');
+  await page.getByText('Revised', { exact: true }).waitFor();
+  assert.ok(await page.getByText('Original', { exact: true }).isVisible());
+  await button('More actions').first().click();
+  await click('Edit a copy');
+  await page.getByRole('dialog').getByText(/Other XML details may be lost/).waitFor();
+  await click('Edit a copy');
+  assert.match(await name.inputValue(), / \(copy\)$/);
+  assert.equal(await button('Save a copy').count(), 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  await context.close();
+}
+
+async function checkSaving(browser, base, language) {
+  const fixture = loadFixture();
+  if (language === 'fr') Object.assign(fixture.library, { plans: [], singles: [], exists: false });
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture,
+    viewport: [1400, 900], tweakRider: (p) => Object.assign(p.settings, { language, mode: 'workouts', ftp: 250 }),
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, 'light');
+  const act = (a) => s.click('[data-act="' + a + '"]');
+  const name = page.getByRole('textbox', { name: language === 'fr' ? 'Nom' : 'Name' });
+  const title = 'Golden Zone: Sweet Spot 3x10min';
+  const [copy, changed, retry, links, more] = {
+    en: ['Save a copy', 'Workout changed outside the editor', 'try again', 'hard links', 'More actions'],
+    de: ['Kopie speichern', 'Workout wurde außerhalb des Editors geändert', 'erneut', 'Hardlinks', 'Weitere Aktionen'],
+    fr: ['Enregistrer une copie', 'Séance modifiée en dehors de l’éditeur', 'réessayez', 'liens physiques', 'Plus d’actions'],
+  }[language];
+  await s.open('#/builder');
+  await act('blank');
+  await name.fill(title);
+  await s.click('[data-type=steady]');
+  await page.locator('[data-field=p0]').fill('90');
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI__.core;
+    let cancelPicker = true;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      if (cmd === 'pick_zwo_dir' && cancelPicker) { cancelPicker = false; return null; }
+      if (cmd === 'save_workout' && window.__shots.error) throw window.__shots.error;
+      return invoke(cmd, args);
+    };
+  });
+  if (language === 'fr') {
+    await act('saveRide');
+    assert.equal(await name.inputValue(), title);
+    assert.ok(await page.locator('#ride').isHidden());
+  }
+  for (const [error, detail] of [['Disk full', 'Disk full'], ['Cannot create hard link. Operation unsupported.', links]]) {
+    await page.evaluate((e) => { window.__shots.error = e; }, error);
+    await act('saveRide');
+    const text = await page.locator('#toast').innerText();
+    assert.ok(text.includes(detail) && text.includes(retry), text);
+    assert.ok(await page.locator('#ride').isHidden());
+    assert.equal(await page.evaluate(() => window.__shots.ride.target), null);
+  }
+  await page.evaluate(() => { delete window.__shots.error; });
+  await act('back');
+  await act('create-workout');
+  await act('resume');
+  assert.equal(await name.inputValue(), title);
+  await act('save');
+  await page.getByRole('button', { name: more }).click();
+  await act('build');
+  const dialog = page.getByRole('dialog');
+  const confirm = () => dialog.getByRole('button', { name: copy }).click();
+  await page.getByRole('button', { name: copy }).click();
+  await dialog.getByText(title + ' (2)').waitFor();
+  await confirm();
+  await page.getByText(title + ' (2)', { exact: true }).filter({ visible: true }).waitFor();
+  await page.locator('.wrow').filter({ has: page.getByText(title, { exact: true }) })
+    .getByRole('button', { name: more }).click();
+  await act('build');
+  assert.equal(await name.inputValue(), title);
+  const recovery = 'My Workouts/' + 'W'.repeat(100) + '.recovery';
+  await page.evaluate((path) => { window.__shots.error = 'Original workout kept at ' + path; }, recovery);
+  await act('saveRide');
+  await dialog.getByText(recovery, { exact: false }).waitFor();
+  assert.equal(await dialog.getByRole('heading').innerText(), {
+    en: 'Could not restore the original workout',
+    de: 'Das ursprüngliche Workout konnte nicht wiederhergestellt werden',
+    fr: 'Impossible de restaurer la séance d’origine',
+  }[language]);
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  assert.equal(await name.inputValue(), title);
+  await page.evaluate(() => { delete window.__shots.error; });
+  // Another app replaces the file as soon as the save succeeds.
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI__.core;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      if (cmd === 'save_workout' && args.source) throw 'Workout changed. Save a copy.';
+      const result = await invoke(cmd, args);
+      if (cmd === 'load_workout') Object.assign(result.workout.segments[0], { p0: 0.4, p1: 0.4 });
+      return result;
+    };
+  });
+  await act('saveRide');
+  await dialog.getByText(changed).waitFor();
+  await dialog.getByText(title + ' (3)', { exact: false }).waitFor();
+  await s.key('Escape');
+  assert.equal(await name.inputValue(), title);
+  assert.equal(await page.evaluate(() => window.__shots.ride.target), null);
+  await act('saveRide');
+  await confirm();
+  await page.getByRole('heading', { name: title + ' (3)' }).waitFor();
+  await page.locator('#btn-play').click();
+  await s.tick(1200);
+  assert.equal(await page.evaluate(() => window.__shots.ride.target), 225);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  await context.close();
+}
+
 async function checkSidebar(s) {
   const { page } = s;
   const side = page.locator('.wk-side');
@@ -498,7 +666,9 @@ try {
   await checkBuilder(browser, server.base, checkDrafts, { otherProfiles: [other] });
   await checkMessages(browser, server.base);
   await checkPowerUnits(browser, server.base);
+  await checkCopyOnly(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
+    await checkSaving(browser, server.base, language);
     const fixture = loadFixture();
     const template = fixture.library.plans[0].workouts[0].file;
     if (language === 'en') fixture.workouts[template].workout.segments[0].texts = [{ t: 0, msg: 'First\nSecond' }];

@@ -85,7 +85,7 @@ export function tauriMock(data) {
       folder.workouts = [info, ...folder.workouts.filter((w) => w.file !== file)];
       folder.count = folder.workouts.length;
       data.workouts[file] = { file, workout: { name, duration, segments }, editor: { document, source: { file, revision: now() } } };
-      return file;
+      return { file, workout: data.workouts[file].workout };
     },
     load_workout: async ({ file }) => {
       if (shots.loadDelay) await new Promise((resolve) => setTimeout(resolve, shots.loadDelay));

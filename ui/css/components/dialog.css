@@ -9,7 +9,7 @@ dialog {
 }
 .modal-body {
   padding: 24px;
-  & > p { color: var(--text-2); }
+  & > p { color: var(--text-2); overflow-wrap: anywhere; }
 }
 /* header: title left, ✕ (and tools) right */
 .pv-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }

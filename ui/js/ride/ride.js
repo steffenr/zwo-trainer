@@ -36,10 +36,11 @@ export { startRide, startTest };
 // ------------------------------------------------------------------ ride
 
 /** Load a workout (and test preparation if it is an FTP test) and open the ride screen. */
-async function startRide(file, planId) {
-  const { workout } = await api.workout(file);
+async function startRide(file, planId, savedWorkout) {
+  // Save and ride uses the parsed bytes just published, even if the file changed during the scan.
+  const workout = savedWorkout ?? (await api.workout(file)).workout;
   if (!workout.segments.length) return toast(t('noSegments'));
-  const info = workoutInfo(file);
+  const info = savedWorkout ? null : workoutInfo(file);
   if (info && isTestWorkout(info)) {
     const kind = classifyTest(info.profile, info.title);
     if (kind.kind === 'broken-ramp') {
@@ -51,7 +52,7 @@ async function startRide(file, planId) {
     setRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
     return;
   }
-  setRide(new Ride(workout, file, planId));
+  setRide(new Ride(workout, file, planId, null, info));
 }
 
 function startTest(id) {
@@ -79,7 +80,7 @@ const OVERLAY = [['power', 'colPower'], ['cadence', 'cadence'], ['hr', 'devHr']]
 class Ride {
   /** A ride: owns the clock, the target power, recording, auto-pause, controller input and the ride screen.
    * Lives from startRide() until close(); while it exists nothing else may re-render or block (see AGENTS.md). */
-  constructor(workout, file, planId, test = null) {
+  constructor(workout, file, planId, test = null, info = workoutInfo(file)) {
     this.test = test;
     this.lowCount = 0;
     this.w = workout;
@@ -90,7 +91,7 @@ class Ride {
     this.vs = { on: sh.mode === 'virtual', difficulty: sh.difficulty || 'medium', watts: null, sentAt: 0 };
     this.file = file;
     this.planId = planId;
-    this.info = workoutInfo(file);
+    this.info = info;
     this.t = 0;
     this.running = false;
     this.started = false;
