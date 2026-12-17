@@ -9,6 +9,7 @@ import { html, raw, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
 import { PLAT, $, state, planById, planProgress } from '../core.js';
 import { bindActions } from '../actions.js';
+import { planRecipe } from '../builder/plans.js';
 import { planWeeks, planMeta, descriptionBlock, progressBar, workoutRow } from './parts.js';
 
 export { renderPlan };
@@ -41,7 +42,7 @@ function renderPlan(id) {
   const actions = isActive ? html`<button class="btn ghost" data-act="pause-plan">${tHtml('leavePlan')}</button>`
     : pp.finished ? html`<button class="btn primary" data-act="restart-plan" data-plan="${plan.id}">${tHtml('startAgain')}</button>`
       : html`<button class="btn primary" data-act="start-plan" data-plan="${plan.id}">${tHtml(pp.started ? 'resumePlan' : 'startPlan')}</button>`;
-  const menu = html`${pp.started && html`<button data-act="reset-plan" data-plan="${plan.id}">${tHtml('resetProgressMenu')}</button>`}<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button><button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollectionLong')}</button><hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashPlanFolder', { trash: PLAT.trash })}</button>`;
+  const menu = html`${planRecipe(id) && html`<button data-act="create-plan" data-plan="${id}">${tHtml('plSimilar')}</button>`}${pp.started && html`<button data-act="reset-plan" data-plan="${plan.id}">${tHtml('resetProgressMenu')}</button>`}<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button><button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollectionLong')}</button><hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashPlanFolder', { trash: PLAT.trash })}</button>`;
 
   mount(v, html`
     <a class="back" href="#/">← ${tHtml('allPlans')}</a>

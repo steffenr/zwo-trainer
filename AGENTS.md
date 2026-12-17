@@ -8,7 +8,7 @@ A desktop app (Tauri 2) for riding Zwift `.zwo` workouts on a Bluetooth smart tr
 
 **Product principles** (don't break them):
 - **Lightweight and fast:** no bundler, no Node in the app (Node is only used by CI and the scripts in `scripts/`), no frontend framework, no runtime downloads (the exceptions: the optional, signed app update, and the Garmin OAuth consumer pair once per Garmin sign-in, see "Garmin"). App start and library scans of ~2,600 files must stay well under a second.
-- **Not in scope:** video courses, multiweek plan generation, music, social features or a complex frontend.
+- **Not in scope:** video courses, calendar scheduling, music, social features or a complex frontend.
 - **Clean, calm UX:** few controls, destructive actions behind "⋯" menus and confirmations, consistent top bar (see DESIGN.md).
 - **The rider's data is theirs:** local JSON files, optional sync through a folder the user chooses, no telemetry. Garmin passwords and MFA never pass through our code.
 
@@ -31,8 +31,10 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/connections.js         other platforms (svcCache, svcMode, uploadToService, manualImport), FIT export, Garmin import / upload, rideMeta
   js/views/                 one module per screen (mirrors css/views/), each exporting its render function(s) or dialog:
                             home (renderHome, renderEmpty), plan (renderPlan), library (renderWorkouts, wf filters, openPreview), tests (renderTests, applyFtp), history (renderHistory), settings (below)
+  js/views/planner.js       lazy #/planner route, four steps and publication. plan-preview.js renders the review, targets and shared Markdown.
+  js/builder/plans.js       device-local rider drafts and recipes keyed by rider, library root and folder
   js/views/builder.js       lazy #/builder route, preferences, local drafts, generation, save and ride
-  js/builder/               drafts.js (local storage and per-rider session snapshots), editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline single workouts, see docs/workout-builder.md)
+  js/builder/               drafts.js (local storage and per-rider session snapshots), editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline workouts and plans, see docs/workout-builder.md)
   js/views/parts.js         pieces several views share: isPlan, planMeta, showWeekDay, descriptionBlock, favs / isFav / starBtn, progressBar, weekDay, workoutRow, segmentText, zoneBreakdown
   js/views/settings.js      Settings dialog: openSettings, one markup function per tab, bindSettingsFields (FIELDS), settingsActions
   js/ride/ride.js           startRide / startTest, the Ride class (loop, drive / render, recording, keys, controllers, compact view)
@@ -60,6 +62,7 @@ src-tauri/
   src/state.rs              Store: state.json (profiles) + secrets.json, atomic writes, migrations
   src/sync.rs               profile sync through a cloud-synced folder
   src/library.rs            workouts-folder scan, natural sort, mtime cache, path-traversal guard, plan vs collection, .md descriptions
+  src/plan.rs               save_plan validates and stages standard indoor ZWOs and one Markdown overview, then publishes a new folder exclusively
   src/builder.rs            validated single-workout writer, XML comment round-trip and revision check. Updates recheck the original in a recovery file. Publish and restore with hard links to avoid overwriting concurrent files. save_workout returns { file, workout } so Save and ride uses the parsed XML just published.
   src/zwo.rs                ZWO parser (authoritative), TSS estimate, zone classification
   src/fit.rs                FIT encoder (Generic + Garmin flavour)
@@ -115,6 +118,9 @@ node scripts/check-html.mjs                          # markup reaches the DOM on
 node --test scripts/compact-ride.test.mjs             # compact/full transition lifecycle, compactMode, graph geometry, fit sizing
 npx -y -p playwright node scripts/shots/compact-fit.mjs   # compact view: nothing overflows or clips at 11 sizes (--theme, --lang, --scenario; ~10 min for all)
 node --test scripts/zone-bands.test.mjs                # zoneBands: one fill per zone a segment passes through
+node --test scripts/plan.test.mjs                      # plan lengths, goals, load, test placement and swaps
+npx -y -p playwright node scripts/shots/planner.mjs    # creation, recovery, isolation, activation and layouts
+npx -y -p playwright node scripts/shots/plan-ride.mjs  # scheduled tests, progress and trainer targets
 node --test scripts/builder.test.mjs                   # generator, grouping, metrics and import
 npx -y -p playwright node scripts/shots/builder.mjs     # offline en/de/fr workflow, drafts, templates, save recovery, Custom Workouts, simulated trainer target and timed cue
 npx -y -p playwright node scripts/shots/builder-chart.mjs  # chart preview, snapping, cancellation, draft, history and Details in both themes and all languages
@@ -163,7 +169,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 
 - **IPC:** the UI talks to Rust only through `window.__TAURI__.core.invoke` (wrapped in `ble.js` as `invoke`) and `event.listen` (`withGlobalTauri: true`). Every new capability is a `#[tauri::command]` in `lib.rs` and must be registered in `generate_handler!`.
 - **Security surface:** the CSP in `tauri.conf.json` is `default-src 'self'` (so no inline script, no eval) plus `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`; `style-src 'unsafe-inline'` is needed for the inline SVG styles. `capabilities/default.json` grants `core:default` to the `main` window only, so a second webview (the Garmin sign-in) has no IPC. Commands are the only way in and validate everything they get: library paths via `inside_root`, ride files via `ride_file`/`in_activities`, URLs via the allowlists in `open_url`/`open_link`. Keep it that way: no new plugin permissions, no new window without checking what it can reach.
-- **Commands** (current set): `open_link app_state save_profile create_profile rename_profile edit_profile delete_profile switch_profile sync_targets sync_config sync_now pick_sync_dir scan_library load_workout save_workout pick_zwo_dir save_activity reveal_in_library trash_in_library export_activity garmin_import pick_garmin_dir open_url garmin_status garmin_connect garmin_disconnect garmin_upload services_status service_connect service_disconnect service_upload service_manual keep_awake ride_window ride_window_bar ride_window_size ble_scan ble_connect ble_disconnect ble_current trainer_set_power trainer_free_ride trainer_resume ctrl_scan ctrl_connect ctrl_disconnect ctrl_list update_status update_prefs update_check update_install`.
+- **Commands** (current set): `open_link app_state save_profile create_profile rename_profile edit_profile delete_profile switch_profile sync_targets sync_config sync_now pick_sync_dir scan_library load_workout save_workout save_plan pick_zwo_dir save_activity reveal_in_library trash_in_library export_activity garmin_import pick_garmin_dir open_url garmin_status garmin_connect garmin_disconnect garmin_upload services_status service_connect service_disconnect service_upload service_manual keep_awake ride_window ride_window_bar ride_window_size ble_scan ble_connect ble_disconnect ble_current trainer_set_power trainer_free_ride trainer_resume ctrl_scan ctrl_connect ctrl_disconnect ctrl_list update_status update_prefs update_check update_install`.
 - **Events Rust → UI:**
   - `device-status {kind: trainer|hr|controller, connected, reconnecting, name, erg, ergDenied, count, ids}` (`ids`: connected controller ids; `ergDenied`: the trainer answered "control not permitted"; ERG stays on, it's only a warning)
   - `battery {kind: trainer|hr|controller, id, level}` (0–100; only devices with a readable Battery Level characteristic; the UI clears it when the device disconnects and shows it only in the devices popover)
@@ -265,6 +271,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 
 ## Things that are easy to get wrong
 
+- **Plan builder** supports offline 4–16 week generation only. Keep the engine lazy and personal inputs, review snapshots and seeds out of shared folders and profile sync. Only indoor sessions reach the ZWO writer. Use `sharedSession` for relative ramp exports and overview estimates. Use `plannedProtocol` in the library preview and ride to recover the current rider’s test. Preserve real weekdays, the protocol tag and the file/plan identity through evaluation. On publication, retain the recipe for the submitting rider and library and clear only the submitted draft. A rescan failure after publication must never trigger another write. See [verification and design references](docs/plan-builder.md).
 - **Builder:** edit single workouts offline. Keep the engine and its data off the startup path. Use the generator’s main-set label for English suggestion titles and preserve the rider’s editable name. The Rust writer only targets direct children of My Workouts. Preserve the source revision check, copy-only imports, and profile-local draft isolation. See [docs/workout-builder.md](docs/workout-builder.md) for the upstream snapshot and data refresh.
 - **Drafts:** keep the latest snapshot per rider in memory even when storage succeeds. Persist only the document. Ignore any stored source on restart and confirm replacement even when storage is unreadable. Detach the source when changing folders, even if the builder is closed. Resume as a copy if the library is missing or the source belongs to a plan. Consume the file route once so redrawing Settings cannot reopen a workout.
 - **Builder power:** merge generator preferences into `settings.builder` to preserve the rider’s `powerUnit` (default `percent`). Unit changes only redraw the inputs. Keep `p0` and `p1` as FTP fractions and round only for display.

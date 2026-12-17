@@ -128,6 +128,12 @@ test('20 min: 95 % of the tagged 20 minutes, CP from best 5 min + 20 min', () =>
   assert.deepEqual(r.details.at(-1), ['Critical Power (5 + 20 min)', '257 W']);
 });
 
+test('20 min: a full effort without power keeps earlier bests and yields no FTP', () => {
+  const result = m20.evaluate(samples([1200, 180], [1200, null, '20']));
+  assert.equal(result.ftp, null);
+  assert.equal(result.bests.m5, 180);
+});
+
 test('20 min: at 95 % ridden the average is over what was ridden', () => {
   const r = m20.evaluate(samples([1140, 300, '20']));
   assert.equal(r.ftp, 285);

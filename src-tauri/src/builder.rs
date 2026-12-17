@@ -8,7 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const FOLDER: &str = "My Workouts";
+pub(crate) const FOLDER: &str = "My Workouts";
+pub(crate) const MAX_STEM: usize = 55;
 const MARK: &str = "<workout_file>\n  <!-- zwoTrainer:1 ";
 const CHANGED: &str = "Workout changed. Save a copy.";
 const INVALID: &str = "Check workout blocks and duration.";
@@ -32,7 +33,7 @@ struct Recipe {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Block {
+pub(crate) struct Block {
     repeat: u32,
     steps: Vec<Step>,
 }
@@ -86,23 +87,27 @@ fn escape(s: &str) -> String {
 }
 
 fn encode(doc: &Document) -> Result<String, String> {
-    let limit = library::MAX_ZWO_BYTES as usize;
-    if doc.name.trim().is_empty() || doc.name.len() > 400 || doc.blocks.is_empty() {
-        return Err(INVALID.into());
-    }
     let meta = serde_json::to_string(doc)
         .map_err(|e| e.to_string())?
         .replace("--", "\\u002d\\u002d")
         .replace('<', "\\u003c");
-    if meta.len() > limit {
+    if meta.len() > library::MAX_ZWO_BYTES as usize {
+        return Err(INVALID.into());
+    }
+    encode_xml(&doc.name, &doc.blocks, &format!("{MARK}{meta} -->"))
+}
+
+pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<String, String> {
+    let limit = library::MAX_ZWO_BYTES as usize;
+    if name.trim().is_empty() || name.len() > 400 || blocks.is_empty() {
         return Err(INVALID.into());
     }
     let mut xml = format!(
-        "{MARK}{meta} -->\n  <name>{}</name>\n  <sportType>bike</sportType>\n  <workout>\n",
-        escape(&doc.name)
+        "{header}\n  <name>{}</name>\n  <sportType>bike</sportType>\n  <workout>\n",
+        escape(name)
     );
     let mut total = 0u32;
-    for block in &doc.blocks {
+    for block in blocks {
         if block.steps.is_empty() || !(1..=zwo::MAX_REPS).contains(&block.repeat) {
             return Err(INVALID.into());
         }
@@ -226,10 +231,10 @@ pub fn editor(root: &Path, file: &str, xml: &str) -> Option<Editor> {
     })
 }
 
-fn filename(name: &str) -> String {
+pub(crate) fn filename(name: &str) -> String {
     let mut stem: String = name
         .chars()
-        .take(55)
+        .take(MAX_STEM)
         .map(|c| {
             if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
                 '_'

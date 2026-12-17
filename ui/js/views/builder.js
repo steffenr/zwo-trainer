@@ -1,6 +1,6 @@
 // Lazy route. Like library.js, imports app and actions only for calls made after boot.
 import { $, $$, library, state, planById, folderOf, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
-import { api, loadLibrary } from '../app.js';
+import { api, loadLibrary, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
@@ -12,11 +12,11 @@ import { miniProfile, fmtTime } from '../render.js';
 import { fromWorkout, stats, weeklyHours, variants } from '../builder/model.js';
 import { editWorkout } from '../builder/editor.js';
 import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
+import { engineData } from '../builder/engine/data.js';
 import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
 
 const categories = ['auto', 'recovery', 'endurance', 'tempo', 'sweetspot', 'threshold', 'vo2max', 'anaerobic', 'sprint'];
 const label = (v) => t(`builder.${v}`);
-let data;
 
 function options(values, selected) {
   return values.map((v) => html`<option value="${v}" ${v === selected && 'selected'}>${label(v)}</option>`);
@@ -113,14 +113,8 @@ export function renderBuilder(host, file) {
       setPowerUnit: (powerUnit) => savePreferences({ powerUnit }),
       persist,
       save: async (doc, ride, copy) => {
-        let target = library.root;
-        if (!library.exists) {
-          target = await invoke('pick_zwo_dir');
-          if (!target || !active()) return;
-          state.settings.zwoDir = target;
-          await loadLibrary({ redraw: false });
-          if (!active()) return;
-        }
+        const target = await saveRoot();
+        if (!target || !active()) return;
         const update = source && !copy && target === root;
         let scan = await api.library();
         if (!active()) return;
@@ -209,7 +203,7 @@ export function renderBuilder(host, file) {
       changed = false;
       button.setAttribute('aria-disabled', 'true');
       try {
-        data ??= await fetch(new URL('../builder/engine/data.json', import.meta.url)).then((r) => r.json());
+        const data = await engineData();
         if (changed || !form.isConnected || !active()) return;
         const seed = Math.floor(Math.random() * 2 ** 32);
         const { category, durMin, intensity, cadence } = prefs;

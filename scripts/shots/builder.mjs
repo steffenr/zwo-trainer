@@ -233,6 +233,29 @@ async function checkMissingFolder(ui) {
   await saveVariation(ui);
 }
 
+async function checkFolderPickedInPlanner(ui) {
+  const { page, s, click } = ui;
+  await editOriginal(ui);
+  await click('Back');
+  await click('Plans');
+  await click('Settings');
+  await s.click('#tab-app');
+  await page.evaluate(() => { window.__shots.missing = true; });
+  await s.click('[data-act=rescan]');
+  await click('Done');
+  await click(/Create plan/);
+  await click(/Continue/);
+  await click(/Continue/);
+  await click(/Preview plan/);
+  // The missing library was replaced at the same path.
+  await click('Save plan');
+  await ui.button('Start plan').waitFor();
+  await click('Workouts');
+  await click(/Create workout/);
+  await click('Resume editing');
+  await saveVariation(ui);
+}
+
 async function switchFolders({ page, s, root, click }) {
   await click('Settings');
   await s.click('#tab-app');
@@ -774,6 +797,7 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkBuilder(browser, server.base, checkFolderPickedInPlanner);
   await checkBuilder(browser, server.base, checkSawtooth);
   await checkBuilder(browser, server.base, checkRestart);
   await checkBuilder(browser, server.base, checkPlanCopy, { theme: 'dark', mode: 'plans' });

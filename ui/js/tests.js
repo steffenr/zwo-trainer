@@ -136,6 +136,7 @@ export const PROTOCOLS = [
       const m5 = bestAvg(samples, 300);
       const e = effort(samples, '20', 1200);
       if (!e.done) return incomplete(t('effMin', { n: 20 }), e, { m5 }, m5 ? [[t('best5min'), `${m5} W`]] : []);
+      if (!e.power) return { ftp: null, bests: { m5 } };
       return { ftp: Math.round(e.power * 0.95), details: [[t('avg20min'), `${e.power} W`], ['× 0.95', '']], bests: { m20: e.power, m5 } };
     },
   },
@@ -214,6 +215,12 @@ export const PROTOCOLS = [
 ];
 
 export const protocolById = (id) => PROTOCOLS.find((p) => p.id === id);
+
+/** Generated plan tests use the current rider's protocol in previews and rides. */
+export function plannedProtocol(workout) {
+  const id = ['ramp', 'ramp-lite', '20min'].find((key) => workout.tags?.includes(`zwoTrainer:test:${key}`));
+  return protocolById(id);
+}
 
 // ------------------------------------------------------------------ VO2max
 /**

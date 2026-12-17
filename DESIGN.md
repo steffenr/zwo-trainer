@@ -296,6 +296,14 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 - [ ] Interpolated text is escaped with `esc()`.
 - [ ] README / DESIGN.md updated if the change is user-visible or adds a pattern.
 
+## Plan builder
+
+Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Use the same card and field spacing as Create workout. The four numbered steps use an underline and `aria-current` for the current step. The seven days wrap to four columns below 1041 px.
+
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Use the existing zone profile with text targets in the workout dialog. Let translated actions wrap while keeping names and profiles readable.
+
+Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
+
 ## Single-workout builder
 
 Put **Create workout** above the folder groups in the Workouts sidebar so it stays available when all groups are collapsed. Offer it in the empty state too. Keep the standard top bar. Center the 1060 px start screen within the wide 1320 px page frame. Group template and blank actions beside the heading. In the draft row below, wrap long names between the label and the resume button.

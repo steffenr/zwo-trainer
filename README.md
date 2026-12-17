@@ -109,6 +109,25 @@ During a workout the bar stays the same, except that the mode switch shows the w
 
 ## Plans
 
+### Create a plan offline
+
+Choose **Plans → + Create plan**. The same button is available in an empty library.
+
+1. Check your FTP, optional weight, structured training experience and weekly hours. The estimate uses the last six weeks of ride history. Add time spent training elsewhere. Changes here apply only to this plan.
+2. Choose a goal and **4–16 weeks** (12 by default). Maintenance keeps a steady workload target between recovery weeks. Under **Advanced**, choose a style, intensity, rider type, focus areas and cadence drills.
+3. Set each weekday to rest, indoor or outdoor. Allow **30–300 minutes** in 15-minute steps on riding days, including at least one indoor day. These are maximums. Recovery and workload limits can shorten rides or leave days free.
+4. Review the combined totals and the indoor and estimated outdoor contributions. Select a weekly TSS bar to open that week. Open a workout for its power targets and intensity factor. **Swap** tries another workout of the same kind, duration and similar difficulty. **Undo** restores the last swap. **Regenerate** changes the whole sequence. Back keeps your entries. Changing the inputs requires a new preview.
+
+Optional FTP tests replace an indoor ride at the beginning, end or both. At 250 W, allow 30 minutes for Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test. Ramp tests include room for a five-minute cool-down. Tests run at the current rider’s FTP. Saving an incomplete test advances the plan without changing FTP. **Discard** keeps it pending and **Count as skipped** moves on. Only accepting a valid result changes FTP. Later workouts use the new FTP automatically.
+
+**Save plan** writes indoor workouts and a weekly Markdown overview to a new folder. The overview includes outdoor estimates in the language selected at save time. Day 1 is Monday and day 7 is Sunday. Weekdays guide order without calendar deadlines. Only indoor files count towards progress. Accept the suggested number or choose a different name if a folder exists. Saving opens the plan. Choose **Start plan** when ready.
+
+To keep your planning FTP private, shared ramp ZWOs and overview estimates use a standard relative power profile. The planner previews the test at your planning FTP. The workout details and ride use the current rider’s test protocol, so targets and duration can differ from the shared file.
+
+Your draft resumes on this device under **Create plan**, separately from the workout draft. **Start over…** asks before replacing it. Saving clears the published draft and keeps any newer edits. Only the creator on this device and in this library sees **Self-created** and **⋯ → Create similar plan**. Personal settings stay local. Other riders can use the files with their own FTP and progress. **⋯ → Edit a copy** puts changes in **My Workouts**.
+
+### Follow a plan
+
 - **Plan or collection:** a sub-folder whose files span **at least two weeks** (`Week01_…`, `Week02_…`) is a **plan**. Everything else (one week only, e.g. WhatsOnZwift collections exported as `Week01_Day01…Day39`, or no week numbering) is a **collection**, shown only under **Workouts** without week/day labels. A folder you have started as a plan stays one.
 - **Override:** in the folder's **⋯** menu, *Use as plan* or *Show as collection*. Stored per rider and synced.
 - **Order:** natural sort by file name, so `Week01_Day01_…`, `Week01_Day02_…`, `Week02_Day01_…` group by week and day.
