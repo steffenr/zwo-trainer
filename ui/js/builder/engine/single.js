@@ -3,7 +3,7 @@ import { makeRng, clamp, hash } from './rng.js';
 import { compose } from './compose.js';
 import { fromLibrary } from './library.js';
 
-function makeWorkout(ctx, req) {
+export function makeWorkout(ctx, req) {
   let made = null;
   const libAllowed = req.category !== 'endurance' && req.category !== 'recovery';
   if (libAllowed && req.source !== 'composed') {
@@ -105,7 +105,7 @@ export function levelTargets(ath, category) {
 }
 
 // ---------------------------------------------------------------- key-session lists
-function resolveStyle(input) {
+export function resolveStyle(input) {
   if (input.style && input.style !== 'auto') return input.style;
   if (input.goal === 'racing' || input.goal === 'gravel') return (input.hours ?? 4) >= 8 ? 'polarized' : 'pyramidal';
   const avail = (input.days || []).reduce((a, d) => a + d.minutes, 0) / 60;
