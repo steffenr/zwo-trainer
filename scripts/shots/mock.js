@@ -60,6 +60,23 @@ export function tauriMock(data) {
     app_state: appState,
     save_profile: ({ profile: p }) => { profile = structuredClone(p); return { ok: true }; },
     scan_library: () => data.library,
+    pick_zwo_dir: () => { data.library.exists = true; return data.library.root; },
+    save_workout: async ({ document, source }) => {
+      const { expand } = await import('/js/builder/model.js');
+      const { classify, estimateTss } = await import('/js/zwo.js');
+      const id = 'My Workouts';
+      const file = source?.file || id + '/' + document.name + '.zwo';
+      const { name, blocks } = document;
+      const { duration, segments } = expand(blocks);
+      const info = { file, built: true, name, title: name, duration, zone: classify(segments), tss: estimateTss(segments),
+        profile: segments.map((s) => [s.duration, s.p0, s.p1]) };
+      let folder = data.library.plans.find((p) => p.id === id);
+      if (!folder) data.library.plans.push(folder = { id, name: id, kind: 'collection', workouts: [] });
+      folder.workouts = [info, ...folder.workouts.filter((w) => w.file !== file)];
+      folder.count = folder.workouts.length;
+      data.workouts[file] = { file, workout: { name, duration, segments }, editor: { document, source: { file, revision: now() } } };
+      return file;
+    },
     load_workout: ({ file }) => {
       const w = data.workouts[file];
       if (!w) throw new Error(`fixture has no workout ${file}`);

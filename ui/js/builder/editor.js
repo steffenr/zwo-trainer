@@ -1,0 +1,337 @@
+// Editor controls, chart and undo history live only as long as this view.
+// Cycles with app/actions/library run only after boot.
+import { $, $$, bounds, ftp, toast, modal } from '../core.js';
+import { bindActions } from '../actions.js';
+import { t, pct } from '../i18n/index.js';
+import { html, mount, tHtml, tText } from '../html.js';
+import { Diagram, fmtTime, zoneColor } from '../render.js';
+import { IC } from '../components/icons.js';
+import { zoneBreakdown } from '../views/library.js';
+import { blockTime, expand, isRamp, newBlock, single, stats, types } from './model.js';
+
+const kind = (s) => t(types[s.type]);
+const round = (n) => Math.round(n * 1e6) / 1e6;
+const disabled = (v) => v && 'disabled';
+const tool = (action, key, icon, off) => html`<button class="btn ghost sm" data-act="${action}"
+  title="${tText(key)}" aria-label="${tText(key)}" ${disabled(off)}>${icon ?? tHtml(key)}</button>`;
+
+function row(b, i, selected) {
+  const first = b.steps[0];
+  const power = (s) => s.p0 == null ? kind(s) : pct(round(s.p0 * 100)) + (isRamp(s) ? ' → ' + pct(round(s.p1 * 100)) : '');
+  return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
+    <span class="muted b-handle" aria-hidden="true">⠿</span>
+    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(b.repeat > 1 || b.steps.length > 1)}>
+    <button class="b-row" data-act="select" aria-pressed="${String(selected)}">
+      <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
+      <b>${b.steps.length > 1 || b.repeat > 1 ? b.repeat + ' × ' + t('bIntervals') : kind(first)}</b>
+      <span class="muted grow">${b.steps.length === 1 && first.p0 == null ? '' : b.steps.map(power).join(' / ')}</span><strong>${fmtTime(blockTime(b))}</strong>
+    </button></div>`;
+}
+
+function fields(b, j) {
+  if (!b) return html`<p class="muted">${tHtml('bAddHint')}</p>`;
+  const s = b.steps[j];
+  const number = (label, key, value, min, max, step = 1) => html`<label>${label}
+    <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" ${key !== 'cadence' && 'required'}></label>`;
+  const power = (k, name) => html`<div class="b-fields">
+    ${number(name + ' · % FTP', k, s[k] == null ? null : round(s[k] * 100), 0, 500, 'any')}
+    ${number(name + ' · W', k + 'w', s[k] == null ? null : Math.round(s[k] * ftp()), 0, ftp() * 5)}
+    </div>`;
+  return html`<div class="b-row">
+      <h3>${kind(s)}</h3><span class="grow"></span>
+      ${number(t('bRepeat'), 'repeat', b.repeat, 1, 1000)}
+    </div>
+    ${b.steps.length > 1 && html`<div class="b-row b-tabs">${b.steps.map((x, k) => html`<button data-act="step" data-j="${k}" class="btn sm ${k === j && 'primary'}">${k+1} · ${kind(x)}</button>`)}</div>`}
+    <div class="b-fields">
+      ${number(t('bDuration') + ' · min', 'min', Math.floor(s.duration / 60), 0, 1440)}
+      ${number('s', 'sec', s.duration % 60, 0, 59)}
+      ${number(s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence'), 'cadence', s.cadence, 1, 300)}
+    </div>
+    ${!['freeride','maxeffort'].includes(s.type) && power('p0', t(isRamp(s) ? 'bStart' : 'colPower'))}
+    ${isRamp(s) && power('p1', t('bEnd'))}
+    ${s.texts.map((x, k) => html`<div class="b-row b-cue">
+      ${number(t('bAt'), 't' + k, x.t, 0, Math.max(0, s.duration - .001), 'any')}
+      <label class="grow">${tHtml('bMessage')}<input type="text" data-field="msg${k}" value="${x.msg}" required></label>
+      <button class="btn sm ghost" data-act="uncue" data-k="${k}" aria-label="${tText('delete')}">${IC.x}</button></div>`)}
+    <div class="b-row">${tool('cue', 'bCue', html`${IC.chat} ${tHtml('bCue')}`)}
+      ${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;
+}
+
+export function editWorkout(host, initial, existing, { back, persist, save }) {
+  let doc = initial, i = 0, j = 0, clipboard, chart, input, drag, moving, busy = false;
+  const undo = [], redo = [];
+  const q = (selector) => $(selector, host);
+  const current = () => doc.blocks[i];
+  const step = () => current().steps[j];
+  const snapshot = () => structuredClone({ doc, i, j });
+  const marked = () => $$('[data-mark]:checked', host).map((el) => +el.dataset.mark);
+  mount(host, html`<div class="b-row b-head">
+    ${tool('back','back','←')}
+    <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" placeholder="${tText('name')}">
+    ${tool('undo', 'bUndo', '↶')}${tool('redo', 'bRedo', '↷')}
+    ${existing && html`<button class="btn ghost" data-act="saveAs">${tHtml('bSaveAs')}</button>`}
+    <button class="btn" data-act="save">${tHtml('save')}</button>
+    <button class="btn primary" data-act="saveRide">▶ ${tHtml('bRide')}</button>
+  </div>
+  <div class="card b-overview">
+    <div class="b-metrics"></div>
+    <details><summary>${tHtml('details')}</summary><div class="b-extra"></div></details>
+    <div class="b-chart"></div>
+    <div class="b-row small muted b-foot"><span>${tHtml('bDrag')}</span><span class="grow"></span>${ftp()} W FTP</div>
+    <div class="b-notes small" role="status"></div>
+  </div>
+  <div class="b-row b-add">${Object.keys(types).filter((key) => key !== 'maxeffort').map((key) => html`<button class="btn sm" data-act="add" data-type="${key}">+ ${tHtml(types[key])}</button>`)}</div>
+  <div class="b-grid">
+    <section class="card b-list"><div class="b-row b-tools"></div><div class="b-rows"></div></section>
+    <section class="card b-properties" aria-label="${tText('bProperties')}"></section>
+  </div>`);
+
+  function overview() {
+    const w = expand(doc.blocks);
+    const valid = w?.duration && doc.name.trim() && !q('input:invalid');
+    for (const el of $$('[data-act^="save"]', host)) el.disabled = !valid || busy;
+    q('[data-act=undo]').disabled = !undo.length;
+    q('[data-act=redo]').disabled = !redo.length;
+    chart?.ro.disconnect();
+    const plot = q('.b-chart');
+    if (!w?.duration) {
+      mount(plot, html`<div class="b-empty">${IC.bars} ${tHtml(doc.blocks.length ? 'bInvalid' : 'bAddHint')}</div>`);
+      for (const key of ['.b-metrics','.b-extra','.b-notes']) q(key).replaceChildren();
+      return;
+    }
+    const m = stats(w, ftp());
+    mount(q('.b-metrics'), html`<div>${IC.watch} <strong>${fmtTime(w.duration)}</strong>
+      ${doc.generator && html`<small>/ ${doc.generator.durMin} min</small>`}</div>
+      <div><strong>${m.tss}</strong> TSS</div><div><strong>${m.intensity.toFixed(2)}</strong> IF</div>
+      <div>${IC.bolt} <strong>${m.avg}</strong> Ø W</div>`);
+    mount(q('.b-extra'), html`<span class="meta">NP ${m.np} W · Max ${m.peak} W · ${m.kj} kJ</span>${zoneBreakdown(w)}`);
+    const notes = [];
+    if (!valid) notes.push(t('bInvalid'));
+    if (w.segments[0].type !== 'warmup') notes.push(t('bNoWarm'));
+    if (w.segments.at(-1).type !== 'cooldown') notes.push(t('bNoCool'));
+    if (m.peak > ftp() * 2 || m.peak > 2000) notes.push(t('bHigh'));
+    if (w.segments.length > 100) notes.push(t('bFit'));
+    if (w.segments.some((s) => s.p0 == null)) notes.push(t('bFree'));
+    q('.b-notes').textContent = notes.join(' · ');
+    chart = new Diagram(plot, w, { bounds: bounds(), ftp: ftp() });
+    chart.segEls.forEach((g, k) => {
+      const s = w.segments[k];
+      g.classList.toggle('current', s.i === i && s.j === j);
+    });
+  }
+
+  function tools() {
+    const marks = marked();
+    const group = marks.length > 1 && marks.at(-1) - marks[0] === marks.length - 1;
+    mount(q('.b-tools'), html`<h3>${tHtml('bBlocks')}</h3><span class="grow"></span>
+      ${tool('up','moveUp','↑',i === 0)}${tool('down','moveDown','↓',i >= doc.blocks.length - 1)}
+      ${tool('copy','bCopy',null,!current())}${tool('paste','bPaste',null,!clipboard)}
+      ${tool('duplicate','bDuplicate',null,!current())}${tool('group','bGroup',null,!group)}
+      ${tool('remove','delete',IC.x,!current())}`);
+  }
+
+  function draw(partial = false) {
+    if (!partial) {
+      input = null;
+      q('[data-field=name]').value = doc.name;
+      mount(q('.b-properties'), fields(current(), j));
+    }
+    mount(q('.b-rows'), doc.blocks.map((b, n) => row(b, n, n === i)));
+    tools();
+    overview();
+  }
+  function checkpoint() {
+    undo.push(snapshot());
+    if (undo.length > 60) undo.shift();
+    redo.length = 0;
+  }
+  function changed(partial = false) {
+    persist(doc);
+    draw(partial);
+  }
+  function restore(from, to) {
+    if (!from.length) return;
+    to.push(snapshot());
+    ({ doc, i, j } = from.pop());
+    changed();
+  }
+  function insert(block, at = i + 1) {
+    if (!block) return;
+    checkpoint();
+    i = Math.min(at, doc.blocks.length);
+    j = 0;
+    doc.blocks.splice(i, 0, structuredClone(block));
+    changed();
+    q('.b-block.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  function move(from, to) {
+    if (!doc.blocks[to] || from === to) return;
+    checkpoint();
+    const [block] = doc.blocks.splice(from, 1);
+    doc.blocks.splice(to, 0, block);
+    i = to;
+    j = 0;
+    changed();
+    q('.b-block.on button').focus();
+  }
+  async function submit(el) {
+    if (busy || el.disabled) return;
+    busy = true;
+    host.inert = true;
+    try { await save({ ...doc, name: doc.name.trim() }, el.dataset.act === 'saveRide', el.dataset.act === 'saveAs'); }
+    catch (e) { toast(t('couldNotSave', { e })); }
+    finally { busy = false; host.inert = false; }
+  }
+  bindActions(host, {
+    back, save: submit, saveAs: submit, saveRide: submit,
+    undo: () => restore(undo, redo), redo: () => restore(redo, undo),
+    add: (el) => insert(newBlock(el.dataset.type)),
+    select: (el) => { i = +el.closest('[data-i]').dataset.i; j = 0; draw(); q('.b-block.on button').focus({ preventScroll: true }); },
+    step: (el) => { j = +el.dataset.j; draw(); q('[data-act=step].primary').focus(); },
+    up: () => move(i, i-1), down: () => move(i, i+1),
+    copy: () => { clipboard = structuredClone(current()); tools(); toast(t('bCopied')); },
+    paste: () => insert(clipboard), duplicate: () => insert(current()),
+    remove: () => {
+      checkpoint();
+      doc.blocks.splice(i, 1);
+      i = Math.max(0, Math.min(doc.blocks.length - 1, i));
+      j = 0;
+      changed();
+    },
+    group: () => {
+      const indexes = marked();
+      checkpoint();
+      i = indexes[0]; j = 0;
+      const steps = doc.blocks.splice(i, indexes.length).flatMap((b) => b.steps);
+      doc.blocks.splice(i, 0, { repeat: 2, steps });
+      changed();
+    },
+    split: () => {
+      const w = expand([current()]);
+      if (!w) return toast(t('bInvalid'));
+      checkpoint();
+      const parts = w.segments.map((s) => single(structuredClone(current().steps[s.j])));
+      doc.blocks.splice(i, 1, ...parts);
+      j = 0;
+      changed();
+    },
+    cue: () => {
+      checkpoint();
+      step().texts.push({ t: 0, msg: '' });
+      changed();
+      $$('[data-field^=msg]', host).at(-1).focus();
+    },
+    uncue: (el) => { checkpoint(); step().texts.splice(+el.dataset.k, 1); changed(); },
+  });
+
+  host.onfocusout = () => { input = null; };
+  host.oninput = ({ target: el }) => {
+    if (el.hasAttribute('data-mark')) return tools();
+    const key = el.dataset.field;
+    if (!key) return;
+    if (input !== el) checkpoint();
+    input = el;
+    const n = el.valueAsNumber;
+    if (key === 'name') doc.name = el.value;
+    else if (key === 'repeat') {
+      current().repeat = n;
+      q('[data-act=split]').disabled = current().steps.length === 1 && n === 1;
+    } else if (key === 'min' || key === 'sec') {
+      step().duration = q('[data-field=min]').valueAsNumber * 60 + q('[data-field=sec]').valueAsNumber;
+      $$('[data-field^=t]', host).forEach((x) => { x.max = Math.max(0, step().duration - .001); });
+    } else if (key === 'cadence') {
+      step().cadence = el.value === '' ? null : n;
+      delete step().cadenceLow; delete step().cadenceHigh;
+    } else if (key.startsWith('msg')) step().texts[+key.slice(3)].msg = el.value;
+    else if (key.startsWith('t')) step().texts[+key.slice(1)].t = n;
+    else {
+      const prop = key.slice(0, 2), watts = key.endsWith('w');
+      const p = round(n / (watts ? ftp() : 100));
+      step()[prop] = p;
+      if (!isRamp(step())) step().p1 = p;
+      q('[data-field=' + prop + (watts ? '' : 'w') + ']').value = Number.isFinite(p) ? (watts ? round(p * 100) : Math.round(p * ftp())) : '';
+    }
+    el.setAttribute('aria-invalid', String(!el.validity.valid));
+    changed(true);
+  };
+
+  // Pointer capture also works on webviews where the native window handles file drops.
+  const list = q('.b-rows');
+  list.onpointerdown = (e) => {
+    moving = null;
+    const item = e.target.closest('.b-block');
+    if (!item || e.button !== 0 || e.target.matches('input')) return;
+    moving = { index: +item.dataset.i, start: e.clientY };
+  };
+  list.onpointermove = (e) => {
+    if (!moving || !(e.buttons & 1) || Math.abs(moving.start - e.clientY) < 5) return;
+    list.setPointerCapture(e.pointerId);
+    const rect = list.getBoundingClientRect();
+    if (e.clientY < rect.top + 16) list.scrollTop -= 12;
+    if (e.clientY > rect.bottom - 16) list.scrollTop += 12;
+    q('.b-drop')?.classList.remove('b-drop');
+    document.elementFromPoint(e.clientX, e.clientY)?.closest('.b-block')?.classList.add('b-drop');
+  };
+  list.onpointercancel = list.onpointerup = (e) => {
+    const target = q('.b-drop');
+    target?.classList.remove('b-drop');
+    if (target && moving && e.type === 'pointerup') move(moving.index, +target.dataset.i);
+    moving = null;
+  };
+
+  const plot = q('.b-chart');
+  plot.onpointerdown = (e) => {
+    const g = e.target.closest('.seg');
+    if (!g || e.button !== 0) return;
+    const s = chart.w.segments[+g.dataset.i];
+    i = s.i; j = s.j;
+    const rect = chart.svg.getBoundingClientRect();
+    drag = { s, x: e.clientX, y: e.clientY, dx: chart.w.duration / rect.width,
+      dy: chart.maxP / (rect.height * (1 - chart.top / chart.H)), end: e.clientX > g.getBoundingClientRect().left + g.getBoundingClientRect().width / 2 };
+    plot.setPointerCapture(e.pointerId);
+    draw();
+  };
+  plot.onpointermove = (e) => {
+    if (!drag) return;
+    const { x, y, dx, dy, end, s } = drag;
+    const horizontal = e.clientX - x, vertical = y - e.clientY;
+    if (!drag.axis) {
+      if (Math.max(Math.abs(horizontal), Math.abs(vertical)) < 4) return;
+      drag.axis = Math.abs(horizontal) > Math.abs(vertical) || s.p0 == null ? 'duration' : 'power';
+      checkpoint();
+    }
+    const snap = (v, unit, lo, hi) => Math.max(lo, Math.min(hi, round(Math.round(v / unit) * unit)));
+    if (drag.axis === 'duration') step().duration = snap(s.duration + horizontal * dx, e.shiftKey ? 5 : 30, 1, 86400);
+    else {
+      const k = end && isRamp(s) ? 'p1' : 'p0';
+      step()[k] = snap(s[k] + vertical * dy, e.shiftKey ? .01 : .05, 0, 5);
+      if (!isRamp(s)) step().p1 = step().p0;
+    }
+    draw();
+  };
+  plot.onlostpointercapture = () => {
+    if (drag?.axis) persist(doc);
+    drag = null;
+  };
+
+  const shortcut = (e) => {
+    if (modal.open || busy || !host.isConnected || $('#popover')) return;
+    const key = e.key.toLowerCase();
+    if (e.target.matches('input[type=number][data-field=cadence]') && ['arrowup','arrowdown'].includes(key)) {
+      e.preventDefault();
+      const d = e.shiftKey ? 1 : 5;
+      const rpm = e.target.value === '' ? 90 : Math.round(e.target.valueAsNumber);
+      e.target.value = Math.max(1, Math.min(300, rpm + (key === 'arrowup' ? d : -d)));
+      e.target.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey) return;
+    const action = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', s: 'save', c: 'copy', v: 'paste', d: 'duplicate' }[key];
+    if (!action || (['copy','paste'].includes(action) && e.target.matches('input, textarea'))) return;
+    e.preventDefault();
+    q('[data-act=' + action + ']')?.click();
+  };
+  document.addEventListener('keydown', shortcut);
+  draw();
+  return () => { chart?.ro.disconnect(); document.removeEventListener('keydown', shortcut); };
+}

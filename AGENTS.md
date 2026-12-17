@@ -8,7 +8,7 @@ A desktop app (Tauri 2) for riding Zwift `.zwo` workouts on a Bluetooth smart tr
 
 **Product principles** (don't break them):
 - **Lightweight and fast:** no bundler, no Node in the app (Node is only used by CI and the scripts in `scripts/`), no frontend framework, no runtime downloads (the exceptions: the optional, signed app update, and the Garmin OAuth consumer pair once per Garmin sign-in, see "Garmin"). App start and library scans of ~2,600 files must stay well under a second.
-- **Not in scope:** video courses, a workout builder, music, social features or a complex frontend.
+- **Not in scope:** video courses, multiweek plan generation, music, social features or a complex frontend.
 - **Clean, calm UX:** few controls, destructive actions behind "⋯" menus and confirmations, consistent top bar (see DESIGN.md).
 - **The rider's data is theirs:** local JSON files, optional sync through a folder the user chooses, no telemetry. Garmin passwords and MFA never pass through our code.
 
@@ -21,7 +21,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   css/tokens.css            theme tokens on :root (light) + dark overrides (OS dark and forced dark)
   css/base.css              elements, native form controls, text helpers (.muted, .k, .ic …), shared @keyframes
   css/components/           reusable pieces, one family per file: buttons, card, indicators (badge, tags, progress, spinner), dialog, popover, notice (toast, update card), list (history-style table, sync list, service logo), forms, avatar, charts, markdown
-  css/views/                one file per screen/dialog: topbar, home, library, history, tests, dialogs, settings, ride, compact
+  css/views/                one file per screen/dialog: topbar, home, library, builder, history, tests, dialogs, settings, ride, compact
   css/utilities.css         [hidden], .sr-only, forced text colours, global "Reduce motion"
   js/app.js                 entry module, only wiring: boot, api (app state from Rust), applyAppState / loadLibrary / pickDir, theme and language, mode switch and top-bar wiring, route() / refreshView()
   js/core.js                shared by the modules below: platform wording (OS, PLAT), $ / setText / setAttr / setHtml, the active rider, rider list, library and ride (state / profiles / library / ride, changed only via setState / setProfiles / setLibrary / setRide), the last-ridden index (indexHistory, lastRiddenText), justDone / pointerFocused (setJustDone / setPointerFocused), devices and live sensor values, dialogs (openModal, confirmDialog, choiceDialog …), toast / announce
@@ -31,6 +31,8 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/connections.js         other platforms (svcCache, svcMode, uploadToService, manualImport), FIT export, Garmin import / upload, rideMeta
   js/views/                 one module per screen (mirrors css/views/), each exporting its render function(s) or dialog:
                             home (renderHome, renderEmpty), plan (renderPlan), library (renderWorkouts, wf filters, openPreview), tests (renderTests, applyFtp), history (renderHistory), settings (below)
+  js/views/builder.js       lazy #/builder route, preferences, local drafts, generation, save and ride
+  js/builder/               editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline single workouts, see docs/workout-builder.md)
   js/views/parts.js         pieces several views share: isPlan, planMeta, showWeekDay, descriptionBlock, favs / isFav / starBtn, progressBar, weekDay, workoutRow, segmentText
   js/views/settings.js      Settings dialog: openSettings, one markup function per tab, bindSettingsFields (FIELDS), settingsActions
   js/ride/ride.js           startRide / startTest, the Ride class (loop, drive / render, recording, keys, controllers, compact view)
@@ -58,6 +60,7 @@ src-tauri/
   src/state.rs              Store: state.json (profiles) + secrets.json, atomic writes, migrations
   src/sync.rs               profile sync through a cloud-synced folder
   src/library.rs            workouts-folder scan, natural sort, mtime cache, path-traversal guard, plan vs collection, .md descriptions
+  src/builder.rs            validated single-workout writer, XML comment round-trip and revision check
   src/zwo.rs                ZWO parser (authoritative), TSS estimate, zone classification
   src/fit.rs                FIT encoder (Generic + Garmin flavour)
   src/garmin.rs             Garmin SSO window → OAuth1 → OAuth2, upload
@@ -112,6 +115,9 @@ node scripts/check-html.mjs                          # markup reaches the DOM on
 node --test scripts/compact-ride.test.mjs             # compact/full transition lifecycle, compactMode, graph geometry, fit sizing
 npx -y -p playwright node scripts/shots/compact-fit.mjs   # compact view: nothing overflows or clips at 11 sizes (--theme, --lang, --scenario; ~10 min for all)
 node --test scripts/zone-bands.test.mjs                # zoneBands: one fill per zone a segment passes through
+node --test scripts/builder.test.mjs                   # generator, grouping, metrics and import
+npx -y -p playwright node scripts/shots/builder.mjs     # sidebar keyboard controls and filters, builder through save, reopen and simulated ride
+npx -y -p playwright node scripts/shots/builder-layout.mjs  # Create workout layout, keyboard focus and stale results across sizes, languages and themes
 node --test scripts/battery.test.mjs                   # battery state, lowest level, badge
 node --test scripts/avatar.test.mjs                    # avatar initials ink (black / white) per fill colour
 node --test scripts/html.test.mjs                      # html`` escaping, raw/Safe nesting, tHtml, mount
@@ -154,7 +160,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 
 - **IPC:** the UI talks to Rust only through `window.__TAURI__.core.invoke` (wrapped in `ble.js` as `invoke`) and `event.listen` (`withGlobalTauri: true`). Every new capability is a `#[tauri::command]` in `lib.rs` and must be registered in `generate_handler!`.
 - **Security surface:** the CSP in `tauri.conf.json` is `default-src 'self'` (so no inline script, no eval) plus `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`; `style-src 'unsafe-inline'` is needed for the inline SVG styles. `capabilities/default.json` grants `core:default` to the `main` window only, so a second webview (the Garmin sign-in) has no IPC. Commands are the only way in and validate everything they get: library paths via `inside_root`, ride files via `ride_file`/`in_activities`, URLs via the allowlists in `open_url`/`open_link`. Keep it that way: no new plugin permissions, no new window without checking what it can reach.
-- **Commands** (current set): `open_link app_state save_profile create_profile rename_profile edit_profile delete_profile switch_profile sync_targets sync_config sync_now pick_sync_dir scan_library load_workout pick_zwo_dir save_activity reveal_in_library trash_in_library export_activity garmin_import pick_garmin_dir open_url garmin_status garmin_connect garmin_disconnect garmin_upload services_status service_connect service_disconnect service_upload service_manual keep_awake ride_window ride_window_bar ride_window_size ble_scan ble_connect ble_disconnect ble_current trainer_set_power trainer_free_ride trainer_resume ctrl_scan ctrl_connect ctrl_disconnect ctrl_list update_status update_prefs update_check update_install`.
+- **Commands** (current set): `open_link app_state save_profile create_profile rename_profile edit_profile delete_profile switch_profile sync_targets sync_config sync_now pick_sync_dir scan_library load_workout save_workout pick_zwo_dir save_activity reveal_in_library trash_in_library export_activity garmin_import pick_garmin_dir open_url garmin_status garmin_connect garmin_disconnect garmin_upload services_status service_connect service_disconnect service_upload service_manual keep_awake ride_window ride_window_bar ride_window_size ble_scan ble_connect ble_disconnect ble_current trainer_set_power trainer_free_ride trainer_resume ctrl_scan ctrl_connect ctrl_disconnect ctrl_list update_status update_prefs update_check update_install`.
 - **Events Rust → UI:**
   - `device-status {kind: trainer|hr|controller, connected, reconnecting, name, erg, ergDenied, count, ids}` (`ids`: connected controller ids; `ergDenied`: the trainer answered "control not permitted"; ERG stays on, it's only a warning)
   - `battery {kind: trainer|hr|controller, id, level}` (0–100; only devices with a readable Battery Level characteristic; the UI clears it when the device disconnects and shows it only in the devices popover)
@@ -181,7 +187,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
     "createdAt", "updatedAt",
     "settings": { "ftp", "maxHr", "weight", "zones": [55,75,90,105], "bests": {s5,m1,m5,m20},
                   "theme", "language": "en|de|fr" (missing = system language), "mode", "beeps", "beepDirection", "endChime", "autoPause", "overlay": {power,cadence,hr},
-                  "shifting": {...}, "zwoDir", "devices": {trainer, hr, controllers[]},
+                  "builder": {...}, "shifting": {...}, "zwoDir", "devices": {trainer, hr, controllers[]},
                   "garmin": {mode, autoOpen, folder},
                   "services": { "<intervals|coros>": {mode: off|manual|auto} },
                   "folderKinds": { "<folderId>": "plan" | "collection" } },   // rider override of library kind
@@ -256,6 +262,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 
 ## Things that are easy to get wrong
 
+- **Builder:** edit single workouts offline. Keep the engine and its data off the startup path. Use the generator’s main-set label for English suggestion titles and preserve the rider’s editable name. The Rust writer only targets direct children of My Workouts. Preserve the source revision check, copy-only imports, and profile-local draft isolation. See [docs/workout-builder.md](docs/workout-builder.md) for the upstream snapshot and data refresh.
 - **Ramps:** `PowerLow` is the start and `PowerHigh` the end (cooldowns descend). `IntervalsT` expands into on/off segments with `rep` / `reps`.
 - **Symlinks in the library:** a linked folder or `.zwo` counts as what it points to; `walk` remembers resolved folders, so a link back up the tree is scanned once, not forever.
 - **Plans vs collections:** `library::folder_kind` says `plan` only when a folder spans ≥ 2 weeks; converters name collections `Week01_Day01…DayNN`, so "1 week" is meaningless. The UI decides with `isPlan()`: rider override (`settings.folderKinds`) → active/started plan → library kind. Don't show week/day labels for collections (`showWeekDay`).

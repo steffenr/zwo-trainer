@@ -95,6 +95,6 @@ function renderEmpty() {
   const dir = html`<code>${library.root}</code>`;
   mount($('#view'), html`<section class="hero card empty"><h1>${tHtml(missing ? 'emptyChoose' : 'emptyNone')}</h1>
     <p>${tHtml(missing ? 'emptyMissing' : 'emptyNoFiles', { dir })} ${tHtml('emptyHint')}</p>
-    <div class="upnext-actions" style="margin-top:16px"><button class="btn primary" data-act="pick-dir">${tHtml('chooseFolder')}</button></div></section>`);
+    <div class="upnext-actions" style="margin-top:16px"><button class="btn primary" data-act="pick-dir">${tHtml('chooseFolder')}</button><button class="btn ghost" data-act="create-workout">+ ${tHtml('bCreate')}</button></div></section>`);
   bindActions($('#view'));
 }

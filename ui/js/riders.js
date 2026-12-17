@@ -143,8 +143,11 @@ function profileMenu() {
     edit: (el) => profileEditor(rowOf(el).p),
     delete: async (el) => {
       const { id, p } = rowOf(el);
-      if (await confirmDialog(t('deleteRiderQ', { name: p.name }), t('deleteRiderText'), t('delete'), true)) await afterProfileChange(await invoke('delete_profile', { id }));
-      else profileMenu();
+      if (await confirmDialog(t('deleteRiderQ', { name: p.name }), t('deleteRiderText'), t('delete'), true)) {
+        const updated = await invoke('delete_profile', { id });
+        try { localStorage.removeItem('workout-draft-v1:' + id); } catch { toast(t('bDraftError')); }
+        await afterProfileChange(updated);
+      } else profileMenu();
     },
   });
 }

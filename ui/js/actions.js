@@ -14,7 +14,7 @@ import {
   setJustDone,
 } from './core.js';
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
-import { favs, isFav } from './views/parts.js';
+import { favs, isFav, isPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
 import { renderHistory } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
@@ -45,6 +45,7 @@ const VIEW_ACTIONS = {
   'ride-free': (el) => startRide(el.dataset.file, null),
   'start-plan': (el) => activatePlan(el.dataset.plan),
   'restart-plan': (el) => { delete state.plans[el.dataset.plan]; return activatePlan(el.dataset.plan); },
+  'create-workout': () => { location.hash = '#/builder'; },
   'mode-workouts': () => setMode('workouts'),
   'pause-plan': async () => {
     if (await confirmDialog(t('leavePlanQ'), t('leavePlanText'), t('leavePlan'))) { state.activePlan = null; await api.saveState(); route(); }
@@ -195,6 +196,7 @@ function moreMenu(anchor, file) {
   pop.className = 'popover';
   mount(pop, html`
     <button data-act="fav">${isFav(file) ? html`★ ${tHtml('favRemove')}` : html`☆ ${tHtml('favAdd')}`}</button>
+    <button data-act="build">${tHtml(workoutInfo(file)?.built && !isPlan(planById(folderOf(file))) ? 'edit' : 'bEditCopy')}</button>
     <button data-act="reveal">${tHtml('showIn', { app: PLAT.files })}</button>
     <button data-act="folder">${tHtml('openItsFolder')}</button>
     <hr><button data-act="trash" class="danger-text">${tHtml('trashWorkout', { trash: PLAT.trash })}</button>`);
@@ -206,6 +208,7 @@ function moreMenu(anchor, file) {
   const act = (fn) => async () => { close(); await fn(); };
   bindActions(pop, {
     fav: act(async () => { await toggleFav(file); refreshView(); }),
+    build: act(() => { location.hash = '#/builder/' + encodeURIComponent(file); }),
     reveal: act(() => openExternal('reveal_in_library', { rel: file })),
     folder: act(async () => { const f = folderOf(file); if (mode() !== 'workouts') await setMode('workouts'); wf.folder = f && planById(f) ? f : '@singles'; route(); }),
     trash: act(() => trashItem(file, false)),

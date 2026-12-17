@@ -22,6 +22,7 @@ const library = get('library')
 fs.writeFileSync('ui/js/builder/engine/data.json', JSON.stringify({library,rules:{workDoseMin:get('rules').workDoseMin}}) + '\n');
 JS
 node --test scripts/builder.test.mjs
+npx -y -p playwright node scripts/shots/builder.mjs
 ```
 
 ## File format
@@ -33,3 +34,14 @@ The scan checks the marker only. Editing an existing file requires a direct chil
 All saves require hard-link support. The writer syncs a temporary file before publishing it with a hard link. For updates it first reserves a unique `.recovery` file in the same folder, moves the existing workout there and checks the exact bytes again. Both publication and restoration use hard links so a file that appears at the destination survives. If restoration fails, the dialog gives the recovery path.
 
 An interruption can leave hidden `.tmp` and `.recovery` files in `My Workouts`. Show hidden files, copy the recovery file to an unused `.zwo` name and verify its contents before removing any leftovers. An interruption before the move can leave the pending edit in the recovery file and the original at its usual path.
+
+## Create Workout layout references
+
+The comparison uses public views. The screenshots show specific versions of the editors. Signed-in desktop sessions were unavailable.
+
+| Reference | What the view shows | Decision for zwoTrainer |
+| --- | --- | --- |
+| [Zwift Workout Editor](https://zwiftinsider.com/creating-custom-workouts/) · [blank editor](https://zwiftinsider.com/wp-content/uploads/2018/10/workout-blank.jpg) and [Zwift's creation guide](https://support.zwift.com/en_us/custom-workouts-ryGOTVEPs) | The title sits above the workspace. Duration and stress sit at the foot of the chart. The guide distinguishes creating a new workout from copying one. | Group blank and template actions beside the heading. Keep the primary action in the generator. |
+| [TrainerRoad Workout Creator](https://support.trainerroad.com/hc/trainerroad-support/articles/201377834-creating-a-custom-workout) | Six equal snippet tiles put short labels over blue profiles. The common baseline makes the interval shapes easy to compare, but text overlaps some peaks. | Give names and structures their own space above the profiles, with room for wrapping. |
+| [Intervals.icu workout builder](https://forum.intervals.icu/t/workout-builder/1163/1) · [calendar editor](https://forum.intervals.icu/uploads/default/original/2X/5/5dcf211bf1af0ff13940d78ed2b19ee90743fafb.png) | Duration and load share a row. The step text and zone breakdown sit above a full-width power profile. | Align related inputs and show comparable workload numbers together on each card. |
+| [zwoWorkoutBuilder design guide](https://github.com/steffenr/zwo-workout-builder/blob/51ee12aec96af3b9196113100bf8cd3af81a3757/DESIGN.md) | The documented single-workout card stacks an option number and zone, title, 64 px profile, metrics and download actions. The [live demo](https://steffenr.github.io/zwo-workout-builder/) was unavailable for visual inspection. | Keep that reading order, use the app's zone colours and give each suggestion a single keyboard-accessible action to open the editor. |

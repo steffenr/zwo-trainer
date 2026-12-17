@@ -11,7 +11,7 @@ Plain CSS, no build step. `styles.css` declares the cascade layers and imports t
 | `tokens` | `tokens.css` | colour, font, radius and type-scale tokens; dark overrides |
 | `base` | `base.css` | elements, native inputs and their focus/invalid states, text helpers (`.muted`, `.small`, `.eyebrow`, `.meta`, `.k`, `.ic`), shared keyframes |
 | `components` | `components/*.css`, one family per file | `buttons` (button, icon button, link, segmented control, tabs, star/⋯) · `card` (card, hero, card header row, section head, back link) · `indicators` (progress bar, badge, week/day tag, zone tag, spinner) · `dialog` · `popover` (+ ⋯ menus) · `notice` (toast, update card) · `list` (history-style table, sync list, service logo) · `forms` · `avatar` · `charts` (chart, mini profile, zone bar, gauge, ring) · `markdown` |
-| `views` | `views/*.css` | one file per screen or dialog: top bar, home, plan + workouts lists, history, FTP tests, dialogs, settings, ride, compact ride |
+| `views` | `views/*.css` | one file per screen or dialog: top bar, home, plan + workouts lists, builder, history, FTP tests, dialogs, settings, ride, compact ride |
 | `utilities` | `utilities.css` | `[hidden]`, `.sr-only`, forced text colours, the global "Reduce motion" switch |
 
 - **Component or view?** If it appears on more than one screen, it is a component. A component file never refers to a view (`check-css.mjs` fails on `body.riding`, `.ride`, `dialog.settings` … in `components/`); a view adapts a component in its own file (e.g. `.ride-title .badge` lives in `views/ride.css`). Screen-only pieces stay in their view even when they look generic (zone limits and folder row in `settings.css`, overlay toggles in `ride.css`).
@@ -295,3 +295,13 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 - [ ] Ride screen text is HTML (never stretched SVG text) and readable from 2 m.
 - [ ] Interpolated text is escaped with `esc()`.
 - [ ] README / DESIGN.md updated if the change is user-visible or adds a pattern.
+
+## Single-workout builder
+
+Put **Create workout** above the folder groups in the Workouts sidebar so it stays available when both groups are collapsed. Offer it in the empty state too. Keep the standard top bar. Center the 1060 px start screen within the wide 1320 px page frame. Group template and blank actions beside the heading. In the draft row below, wrap long names between the label and the resume button.
+
+Keep the generator primary. Give type, duration and intensity three equal columns. Use four columns for the advanced fields, two at 980 px and below. Align controls at equal heights on shared rows so translated labels and weekly hours help can wrap independently.
+
+Show one to three suggestion cards, each at least 280 px wide. Within each row, align the English series, main set, profile, metrics and selection action. Let both title lines wrap. The whole card is one keyboard stop. Keep the controls localised. Copy the full title, for example **Golden Zone: Sweet Spot 3x10min**, into the editor once and leave subsequent changes to the rider.
+
+Put the editable title, undo, redo and save controls above a full-width diagram. **Save and ride** is the primary action. Keep the original duration visible beside the current duration for generated workouts. Show secondary statistics and zone breakdown under **Details**. The chart uses the existing ride diagram, with an outline on each occurrence of the selected step. The list uses the same zone colors. Provide numeric fields and reorder buttons as keyboard alternatives to dragging. Below 981 px the properties panel sits under the scrollable block list. Keep the compact ride layout independent of this screen.

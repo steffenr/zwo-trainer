@@ -101,6 +101,7 @@ function applyAppState(a) {
 
 /** Scan the workouts folder (scan_library in Rust; cached by mtime) and re-index it. */
 async function loadLibrary() {
+  renderModeSwitch();
   setLibrary(await api.library());
   indexLibrary();
   route();
@@ -209,12 +210,23 @@ function afterRoute() {
   setJustDone(null);
 }
 
-/** Render #view for the current hash and mode (plans, workouts, tests, history, plan page). Never called during a ride. */
+let builderCleanup;
+/** Render #view for the current hash and mode. Never called during a ride. */
 function routeView() {
+  builderCleanup?.();
+  builderCleanup = null;
   if (!state) return;
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
-  $('#view').classList.toggle('wide', mode() === 'workouts' && !view);
+  $('#view').classList.toggle('wide', view === 'builder' || (mode() === 'workouts' && !view));
+  if (view === 'builder') {
+    const host = document.createElement('section');
+    $('#view').replaceChildren(host);
+    import('./views/builder.js').then(({ renderBuilder }) => {
+      if (host.isConnected) builderCleanup = renderBuilder(host, decodeURIComponent(rest.join('/')));
+    }).catch((e) => toast(String(e)));
+    return;
+  }
   if (view === 'history') return renderHistory();
   if (view === 'plan') return renderPlan(decodeURIComponent(rest.join('/')));
   if (mode() === 'tests') return renderTests();

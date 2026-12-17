@@ -28,6 +28,7 @@
 @import url("views/topbar.css") layer(views);
 @import url("views/home.css") layer(views);
 @import url("views/library.css") layer(views);
+@import url("views/builder.css") layer(views);
 @import url("views/history.css") layer(views);
 @import url("views/tests.css") layer(views);
 @import url("views/dialogs.css") layer(views);

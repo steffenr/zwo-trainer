@@ -140,10 +140,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   // swap the temp path for the sample rider's folder
-  const fix = (s) => s.split(lib).join(ROOT);
+  const fix = (s) => s.replaceAll(JSON.stringify(lib), JSON.stringify(ROOT));
   fs.writeFileSync(path.join(here, 'library.json'), fix(fs.readFileSync(path.join(tmp, 'library.json'), 'utf8')));
   fs.writeFileSync(path.join(here, 'workouts.json'), fix(fs.readFileSync(path.join(tmp, 'workouts.json'), 'utf8')));
   fs.rmSync(tmp, { recursive: true, force: true });
   const l = JSON.parse(fs.readFileSync(path.join(here, 'library.json'), 'utf8'));
+  if (l.root !== ROOT) throw new Error('Fixture must use the sample workouts folder');
   console.log(`fixture: ${l.plans.map((p) => `${p.name} (${p.kind}, ${p.count})`).join(', ')}`);
 }

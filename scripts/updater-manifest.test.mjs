@@ -5,8 +5,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('./updater-manifest.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('./updater-manifest.mjs', import.meta.url));
 // the files of a full release (v1.7.0), each with its signature
 const FILES = [
   'zwoTrainer_1.8.0_aarch64.app.tar.gz', 'zwoTrainer_1.8.0_x64.app.tar.gz', 'zwoTrainer_1.8.0_x64-setup.exe',

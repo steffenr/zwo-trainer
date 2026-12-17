@@ -25,7 +25,7 @@ import { bindActions, moreMenu, markEntry, toggleFav } from '../actions.js';
 import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText } from './parts.js';
 import { startRide } from '../ride/ride.js';
 
-export { wf, renderWorkouts, openPreview };
+export { wf, renderWorkouts, openPreview, zoneBreakdown };
 
 // ------------------------------------------------------------------ workouts mode
 const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set(), collapsed: new Set() };
@@ -66,7 +66,7 @@ function renderWorkouts() {
   const v = $('#view');
   const folders = library.plans;
   const recentCount = lastRidden.size;
-  const folderBtn = (id, label, count) => html`<button class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
+  const folderBtn = (id, label, count) => html`<button data-act="folder" class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
   const groups = [
     ['plans', tHtml('plans'), folders.filter(isPlan)],
     ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p))],
@@ -75,6 +75,7 @@ function renderWorkouts() {
   mount(v, html`
     <div class="wk-layout">
       <aside class="wk-side">
+        <button class="btn primary" data-act="create-workout">+ ${tHtml('bCreate')}</button>
         ${folderBtn('', tHtml('allWorkouts'), allWorkouts().length)}
         ${folderBtn('@fav', html`★ ${tHtml('favorites')}`, favs().filter((f) => workoutInfo(f)).length)}
         ${recentCount > 0 && folderBtn('@recent', tHtml('recentlyRidden'), recentCount)}
@@ -82,7 +83,7 @@ function renderWorkouts() {
         ${groups.map(([key, label, list]) => {
           const collapsed = wf.collapsed.has(key);
           return html`<section class="wk-group" data-group="${key}">
-            <button type="button" class="wk-sep ${collapsed ? 'is-collapsed' : ''}" data-group-toggle="${key}" aria-expanded="${String(!collapsed)}" aria-controls="wk-group-${key}">
+            <button type="button" data-act="toggle-group" class="wk-sep ${collapsed ? 'is-collapsed' : ''}" data-group-toggle="${key}" aria-expanded="${String(!collapsed)}" aria-controls="wk-group-${key}">
               ${IC.chevron}<span>${label}</span>
             </button>
             <div class="wk-group-list" id="wk-group-${key}" ${collapsed && raw('hidden')}>${list.map((p) => folderBtn(p.id, p.name, p.count))}</div>
@@ -127,23 +128,21 @@ function renderWorkouts() {
     if (animate && motionOK()) restartAnim($('#wk-list'), 'list-in');
   };
   draw();
-  $('.wk-side', v).onclick = (e) => {
-    const toggle = e.target.closest('[data-group-toggle]');
-    if (toggle) {
+  bindActions($('.wk-side', v), {
+    'toggle-group': (toggle) => {
       const key = toggle.dataset.groupToggle;
       const collapsed = !wf.collapsed.has(key);
       if (collapsed) wf.collapsed.add(key); else wf.collapsed.delete(key);
       toggle.classList.toggle('is-collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
       toggle.closest('.wk-group').querySelector('.wk-group-list').hidden = collapsed;
-      return;
-    }
-    const b = e.target.closest('[data-folder]');
-    if (!b) return;
-    wf.folder = b.dataset.folder; wf.limit = 80;
-    $$('.wk-folder', v).forEach((x) => x.classList.toggle('on', x === b));
-    draw(true);
-  };
+    },
+    folder: (el) => {
+      wf.folder = el.dataset.folder; wf.limit = 80;
+      $$('.wk-folder', v).forEach((x) => x.classList.toggle('on', x === el));
+      draw(true);
+    },
+  });
   $('#wk-q').oninput = (e) => { wf.q = e.target.value; wf.limit = 80; draw(); };
   $('#wk-dur').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; wf.dur = b.dataset.v; selectSeg(e.currentTarget, b); wf.limit = 80; draw(true); };
   $('#wk-dur').onkeydown = rovingKey;
