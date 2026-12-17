@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 
 const aligned = (a, b) => assert.ok(Math.abs(a - b) <= 1, `Misaligned: ${a} vs ${b}`);
-const keyboardSizes = [[900, 640], [1360, 880], [1920, 1080]];
+const keyboardSizes = [[900, 640], [1400, 900], [1920, 1080]];
 
 async function showSuggestions(s) {
   await s.click('[data-act=generate]');
@@ -193,6 +193,19 @@ try {
       assert.equal(await page.locator('[data-act=use]').count(), 0);
       await showSuggestions(s);
       await checkCards(page, count);
+    }
+    await page.locator('[data-act=use]').first().click();
+    await s.click('#modal [data-r="1"]');
+    assert.match(await page.locator('.b-metrics').innerText(), /\/ 30 min/);
+    for (const [width, height] of keyboardSizes) {
+      await s.resize(width, height);
+      const row = await page.locator('.b-overview .b-metrics > div, .b-overview [role=radiogroup]')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+      assert.equal(row.length, 6);
+      for (const [i, box] of row.entries()) {
+        aligned(box.y + box.height / 2, row[0].y + row[0].height / 2);
+        assert.ok(box.right <= width && (!i || box.x >= row[i - 1].right));
+      }
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);

@@ -33,7 +33,7 @@ fn default_settings() -> Value {
         "devices": {},
         "overlay": { "power": true, "cadence": false, "hr": true },
         "bests": {},
-        "builder": { "powerUnit": "percent" },
+        "builder": { "powerUnit": "percent", "xAxis": "time" },
         "garmin": { "autoOpen": false }
     })
 }

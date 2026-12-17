@@ -1,7 +1,7 @@
 // Run with npx -y -p playwright node scripts/shots/builder-reorder.mjs.
 import assert from 'node:assert/strict';
 import { luminance } from '../../ui/js/components/avatar.js';
-import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
+import { loadPlaywright, loadFixture, helpers, newShotPage, shape, startServer } from './lib.mjs';
 
 async function checkContrast(row) {
   // Composite the row background and each label separately over the list surface.
@@ -37,6 +37,22 @@ async function checkReorder(browser, base, theme) {
   const order = () => rows.locator('b').allTextContents();
   const intervalsMiddle = ['Warm-up', '3 × Intervals', 'Cool-down'];
   const intervalsLast = ['Warm-up', 'Cool-down', '3 × Intervals'];
+  const intervalsFirst = ['3 × Intervals', 'Warm-up', 'Cool-down'];
+  const opacity = (locator) => locator.evaluate((el) => Number(getComputedStyle(el).opacity));
+  const chart = page.locator('.b-chart');
+  const bars = chart.locator('.seg');
+  const ghost = chart.locator('.b-ghost');
+  const insertion = chart.locator('.b-insertion');
+  async function moveOnChart() {
+    await chart.scrollIntoViewIfNeeded();
+    const modifier = await page.locator('html').getAttribute('data-os') === 'mac' ? 'Meta' : 'Control';
+    await page.keyboard.down(modifier);
+    await bars.nth(3).hover();
+    await page.mouse.down();
+    await page.keyboard.up(modifier);
+    const svg = await chart.locator('svg').boundingBox();
+    return (fraction) => page.mouse.move(svg.x + svg.width * fraction, svg.y + svg.height * .8);
+  }
   async function grab(index) {
     const handle = rows.nth(index).locator('.b-handle');
     await handle.hover();
@@ -47,20 +63,95 @@ async function checkReorder(browser, base, theme) {
     await page.mouse.move(x + 32, y + height * fraction);
   }
 
+  if (theme === 'dark') await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'macOS' } });
+  });
   await s.open('#/builder');
   await button('+ Start blank').click();
   await button('+ Warm-up').click();
   await button('+ Intervals').click();
+  await page.getByRole('spinbutton', { name: 'Cadence' }).fill('91');
   await button('Add message').click();
   await page.getByRole('textbox', { name: 'Message' }).fill('Push');
+  await page.getByRole('spinbutton', { name: 'Seconds' }).fill('42');
   await button('Add').click();
   const cue = page.getByText('Push', { exact: true });
   await button('+ Cool-down').click();
+  if (theme === 'dark') await page.getByRole('radio', { name: 'Blocks' }).click();
+  for (const [bar, round, expected] of [[bars.first(), Math.ceil, intervalsFirst], [bars.last(), Math.floor, intervalsLast]]) {
+    await moveOnChart();
+    const { x, y, width, height } = await shape(bar);
+    await page.mouse.move(round(x + width / 2), y + height * .8);
+    await page.mouse.up();
+    assert.deepEqual(await order(), expected);
+    await button('Undo').click();
+  }
+  const movePointer = await moveOnChart();
+  const startBar = await shape(bars.first()), endBar = await shape(bars.last());
+  await movePointer(.98);
+  assert.ok(await opacity(ghost) > 0 && await opacity(ghost) < 1);
+  const endCopy = await ghost.boundingBox();
+  assert.ok(Math.abs(endCopy.width - (endBar.left - startBar.right)) < 1);
+  assert.ok(Math.abs((await shape(insertion)).x - endBar.right) < 1);
+  await movePointer(.4);
+  assert.ok(Math.abs((await shape(insertion)).x - startBar.right) < 1);
+  await movePointer(.03);
+  assert.ok((await ghost.boundingBox()).x < endCopy.x);
+  assert.ok(Math.abs((await shape(insertion)).x - startBar.x) < 1);
+  assert.deepEqual(await shape(bars.last()), endBar);
+  assert.deepEqual(await order(), intervalsMiddle);
+  await page.mouse.up();
+  assert.deepEqual(await order(), intervalsFirst);
+  assert.ok(await cue.isVisible());
+  await button('Undo').click();
+  for (const cancel of ['Escape', 'lostpointercapture', 'pointercancel', 'outside', 'return']) {
+    const point = await moveOnChart();
+    await point(.99);
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else if (cancel === 'outside') await page.mouse.move(1, 1);
+    else if (cancel === 'return') await point(.6);
+    else await chart.dispatchEvent(cancel, { pointerId: 1 });
+    await page.mouse.up();
+    assert.equal(await ghost.count(), 0);
+    assert.equal(await insertion.count(), 0);
+    assert.deepEqual(await order(), intervalsMiddle);
+    assert.ok(await rows.last().getByRole('button', { pressed: true }).isVisible());
+  }
+  if (theme === 'dark') {
+    await (await moveOnChart())(.99);
+    const before = await shape(ghost);
+    const avatar = await shape(page.locator('#btn-profile'));
+    const svg = chart.locator('svg');
+    await svg.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 10));
+    const covered = await shape(svg);
+    const x = avatar.x + avatar.width / 2, y = avatar.y + avatar.height / 2;
+    assert.ok(x < covered.right && y > covered.top && y < covered.bottom);
+    await insertion.waitFor({ state: 'hidden' });
+    assert.ok(Math.abs((await shape(ghost)).y - before.y) < 1);
+    await page.mouse.move(x, y);
+    assert.ok(await insertion.isHidden());
+    await page.mouse.up();
+    assert.deepEqual(await order(), intervalsMiddle);
+    assert.equal(await ghost.count(), 0);
+    assert.equal(await insertion.count(), 0);
+  }
+  await button('Redo').click();
+  assert.deepEqual(await order(), intervalsFirst);
+  await button('Undo').click();
+  await (await moveOnChart())(.99);
+  await page.mouse.up();
+  assert.deepEqual(await order(), intervalsLast);
+  await page.reload();
+  await button('Resume editing').click();
+  assert.deepEqual(await order(), intervalsLast);
+  await bars.nth(4).click();
+  assert.equal(await page.getByRole('spinbutton', { name: 'Cadence' }).inputValue(), '91');
+  assert.ok(await cue.isVisible() && await page.getByText('00:42', { exact: true }).isVisible());
+  await button('Move up').click();
   await list.scrollIntoViewIfNeeded();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await grab(1);
   await point(2, .75);
-  const opacity = (locator) => locator.evaluate((el) => Number(getComputedStyle(el).opacity));
   const copy = page.locator('.b-block[inert]');
   const source = rows.nth(1);
   assert.equal(await source.evaluate((el) => getComputedStyle(el).transitionDuration), '0.15s');
@@ -88,7 +179,7 @@ async function checkReorder(browser, base, theme) {
   assert.ok((await copy.boundingBox()).y < start.y);
   await checkLine(0, false);
   await page.mouse.up();
-  assert.deepEqual(await order(), ['3 × Intervals', 'Warm-up', 'Cool-down']);
+  assert.deepEqual(await order(), intervalsFirst);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const efforts = page.locator('.b-chart .seg.current');
   assert.equal(await efforts.count(), 3);
@@ -170,7 +261,7 @@ async function checkReorder(browser, base, theme) {
     await grab(11);
     await point(12, .75);
     await checkLine(12, true);
-    await page.mouse.wheel(0, 300);
+    await page.evaluate(() => window.scrollBy(0, 300));
     await line.waitFor({ state: 'hidden', timeout: 1500 });
     await page.mouse.up();
     assert.equal((await order()).at(-1), 'Warm-up');

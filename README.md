@@ -168,7 +168,13 @@ Choose **Workouts → + Create workout**. You can also create your first workout
 - **Start blank** and add warm-up, steady, interval, ramp, sawtooth, recovery, free ride and cool-down blocks.
 - **Use a template** or choose **⋯ → Edit a copy** on a library workout. Only supported steps, cadence targets and messages carry over. The original and any plan progress stay intact.
 
-Drag a block by its handle. The original dims while a translucent copy follows the pointer. The highlighted line shows where the block will land. Hold near the top or bottom of the visible list to scroll, even when part of the list is offscreen. Press Escape to cancel and keep the current selection. You can also select a block and use **↑** or **↓**. Use **Undo** once to reverse a move.
+The chart starts at zero and shows elapsed **Time**. Choose **Blocks** above the chart to match the numbers in the list. Repetitions share a block number. Bar width always shows duration. Hover over a bar to see its block and step types, duration, power targets and drag controls without selecting it. Screen readers can read the drag controls when you focus a block in the list.
+
+Choose **% FTP** (default) or **Watts** for both the chart and target fields. The dashed line marks your FTP. Type a target to see the other unit alongside it, including at both ends of a ramp. The editor remembers both axis choices for each rider. Switching either axis leaves the workout unchanged. Targets are relative to FTP, so 275 W at an FTP of 250 W saves as 110% and becomes 297 W if your FTP rises to 270 W.
+
+To move a block on the chart, hold **Ctrl** (Windows or Linux) or **Command** (Mac) as you start dragging a bar. A translucent copy follows the pointer. Release at the highlighted line to move the whole block, including all repetitions, cadence targets and messages. Choose **Ungroup** first to move a single repetition. Press **Escape** to cancel or **Undo** to reverse a move.
+
+In the list, drag a block by its handle or select it and use **↑** or **↓**. Hold a dragged block near the top or bottom of the visible list to scroll.
 
 Choose **+ Sawtooth** beside **+ Ramp** for three one-minute ramps from 100% to 150% FTP. Each ramp starts immediately at 100% FTP. The duration fields apply to one ramp and the block list shows the total time. Set the end below the start for descending ramps. Repeating a single **Ramp** also gives it the **Sawtooth** label. Set **Repetitions** to 1 to return to **Ramp**. The saved `.zwo` contains standard ramps that reopen as one editable block in zwoTrainer.
 
@@ -180,9 +186,7 @@ Drag a bar vertically to change power by 5 percentage points or horizontally to 
 
 While you drag, a translucent shape with a dashed outline marks the original bar. If the chart needs more room, both bars stay on the same scale. The tooltip compares the original and current duration and shows the selected target in both % FTP and watts. Other editor controls pause until you release to update the draft in one undoable edit or press Escape to cancel.
 
-Choose **% FTP** (default) or **Watts** above the block settings. The editor remembers your choice for each rider. Type a target to see the other unit update alongside it, including at both ends of a ramp. Switching units leaves the target unchanged. Workouts store targets relative to FTP, so 275 W at an FTP of 250 W saves as 110% and becomes 297 W if your FTP rises to 270 W.
-
-Duration, estimated TSS, intensity factor and average power appear above the chart. Expand **Details** directly below it for normalized power, peak power, estimated energy and time in each zone. Details and the library preview split ramps at your power zone boundaries. TSS uses the same estimate as the library. IF uses a 30-second rolling power average. Untargeted blocks count as 60% FTP for these estimates, including peak power. Above 100 expanded steps the FIT recording still contains the ride, but omits the planned steps.
+Duration, estimated TSS, intensity factor and average power appear above the chart. Expand **Details** beside your FTP at the bottom of the card for normalized power, peak power, estimated energy and the time and percentage spent in each zone. Details and the library preview split ramps at your power zone boundaries. TSS uses the same estimate as the library. IF uses a 30-second rolling power average. Untargeted blocks count as 60% FTP for these estimates, including peak power. Above 100 expanded steps the FIT recording still contains the ride, but omits the planned steps.
 
 Use Ctrl (Command on Mac) with Z to undo, Shift+Z or Y to redo, C / V to copy / paste blocks outside text fields, D to duplicate and S to save. Hover over the buttons to see their shortcuts.
 
