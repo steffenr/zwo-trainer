@@ -276,7 +276,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       rowState(`svc-${id}`, html`<span class="danger-text" title="${String(err)}">${tHtml('failed')}</span> <button class="btn ghost sm" data-act="svc-up" data-id="${id}">${tHtml('retry')}</button>`);
     }
   };
-  const leave = () => { closeModal(); ride.close(); };
+  const leave = () => { closeModal(); return ride.close(); };
   const startAutoUploads = () => {
     if (autoGarmin) doGarmin();
     for (const sv of autoSvcs) doSvc(sv.id);
@@ -294,7 +294,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
     home: leave,
-    next: () => { leave(); startRide(next.file, plan.id); },
+    next: async () => { await leave(); startRide(next.file, plan.id); },
   });
   if (!hold) startAutoUploads();
 }
