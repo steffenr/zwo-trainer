@@ -308,6 +308,8 @@ Show one to three suggestion cards, each at least 280 px wide. Within each row, 
 
 Place **+ Sawtooth** immediately after **+ Ramp** in the wrapping toolbar. In the block list, pair a small decorative sawtooth icon with the full label **3 × Sawtooth** for a repeated single ramp. Show the total block duration there and keep the selected step’s **Ramp** controls and per-ramp duration.
 
+See [rising ramps in light mode](docs/sawtooth-light.png) and [descending ramps in dark mode](docs/sawtooth-dark.png).
+
 Use one **% FTP / Watts** segmented control for the editor. Pair each target input with a labelled, read-only live conversion. Show both endpoints on a ramp and omit power fields for free rides.
 
 Place the selected step’s duration fields and Add message below the chart. List its messages with their times in a scrollable area that reveals the first timing error when the duration changes. Open the message fields in the same space with focus on the text and the chart in view. Show timing errors beside the affected message and keep the chart visible. Explain the scope of repeated steps beside the repetition count and in the message form.
