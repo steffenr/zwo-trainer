@@ -73,10 +73,26 @@ pub const MAX_ZWO_BYTES: u64 = 2 * 1024 * 1024;
 /// The whole file as text, refusing anything above `MAX_ZWO_BYTES` before it is read.
 pub(crate) fn read_workout(path: &Path) -> Result<String, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    check_size(len)?;
+    read_xml(path, len)
+}
+
+fn check_size(len: u64) -> Result<(), String> {
     if len > MAX_ZWO_BYTES {
         return Err(format!("larger than {} MB", MAX_ZWO_BYTES / (1024 * 1024)));
     }
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
+    Ok(())
+}
+
+fn read_xml(path: &Path, len: u64) -> Result<String, String> {
+    use std::io::Read;
+    // The file may grow between directory enumeration and opening it.
+    let mut xml = String::with_capacity(len as usize);
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_ZWO_BYTES + 1).read_to_string(&mut xml))
+        .map_err(|e| e.to_string())?;
+    check_size(xml.len() as u64)?;
+    Ok(xml)
 }
 
 /// The first `max` bytes of a text file, cut back to the last whole UTF-8 character.
@@ -215,14 +231,15 @@ impl Cache {
         self.0.lock().unwrap().remove(path);
     }
 
-    fn info(&self, abs: &Path, rel: &str) -> Result<WorkoutInfo, String> {
-        let mtime = std::fs::metadata(abs).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    fn info(&self, abs: &Path, rel: &str, meta: &std::fs::Metadata) -> Result<WorkoutInfo, String> {
+        check_size(meta.len())?;
+        let mtime = meta.modified().map_err(|e| e.to_string())?;
         if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
             if *t == mtime {
                 return Ok(info.clone());
             }
         }
-        let xml = read_workout(abs)?;
+        let xml = read_xml(abs, meta.len())?;
         let w = zwo::parse(&xml)?;
         let (week, day, title) = parse_file_name(rel);
         let r3 = |v: Option<f64>| v.map(|x| (x * 1000.0).round() / 1000.0);
@@ -267,28 +284,29 @@ impl Cache {
             if name.starts_with('.') {
                 continue;
             }
-            // a symlink counts as what it points to (a plan folder linked in from elsewhere)
-            // (only links cost an extra stat; ~2,600 files must stay well under a second)
-            let Ok(mut ft) = e.file_type() else { continue };
-            if ft.is_symlink() {
-                let Ok(m) = std::fs::metadata(e.path()) else { continue };
-                ft = m.file_type();
-            }
+            // Windows provides metadata with directory entries. Follow symlinks explicitly.
+            let Ok(ft) = e.file_type() else { continue };
+            let target = if ft.is_symlink() {
+                let Ok(meta) = std::fs::metadata(e.path()) else { continue };
+                Some(meta)
+            } else { None };
+            let ft = target.as_ref().map_or(ft, std::fs::Metadata::file_type);
             if ft.is_dir() {
                 dirs.push(name);
             } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".zwo") {
-                files.push(name);
+                let Ok(meta) = target.map_or_else(|| e.metadata(), Ok) else { continue };
+                files.push((name, meta));
             } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".md") {
                 md_files.push(name);
             }
         }
-        files.sort_by(|a, b| natural_cmp(a, b));
+        files.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         dirs.sort_by(|a, b| natural_cmp(a, b));
 
         let mut workouts = vec![];
-        for f in &files {
+        for (f, meta) in &files {
             let r = rel_string(&rel.join(f));
-            match self.info(&abs.join(f), &r) {
+            match self.info(&abs.join(f), &r, meta) {
                 Ok(i) => workouts.push(i),
                 Err(e) => eprintln!("skip {r}: {e}"),
             }
@@ -364,9 +382,14 @@ mod tests {
         let big = dir.join("big.zwo");
         // a valid workout, padded past the cap: never read, so never parsed
         let xml = r#"<workout_file><name>W</name><workout><SteadyState Duration="600" Power="0.6"/></workout></workout_file>"#;
+        std::fs::write(&big, xml).unwrap();
+        let mtime = big.metadata().unwrap().modified().unwrap();
+        let cache = Cache::default();
+        assert_eq!(cache.scan(&dir).singles.len(), 1);
         std::fs::write(&big, format!("{xml}{}", " ".repeat(MAX_ZWO_BYTES as usize))).unwrap();
+        std::fs::File::options().write(true).open(&big).unwrap().set_modified(mtime).unwrap();
         assert!(load(&dir, "big.zwo").is_err(), "load refuses it");
-        assert!(Cache::default().info(&big, "big.zwo").is_err(), "scan skips it");
+        assert!(cache.scan(&dir).singles.is_empty(), "scan skips oversized files even with a cached mtime");
         // a normal file next to it still loads
         std::fs::write(dir.join("ok.zwo"), xml).unwrap();
         assert!(load(&dir, "ok.zwo").is_ok());
