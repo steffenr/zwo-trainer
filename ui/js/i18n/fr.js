@@ -38,6 +38,7 @@ export const fr = {
   bResume: 'Reprendre',
   bNew: 'Nouvelle séance',
   bIntervals: 'Intervalles',
+  bSawtooth: 'Dents de scie',
   bRecovery: 'Récupération',
   bSelectBlock: 'Sélectionner le bloc {n} pour le regrouper',
   bAddHint: 'Ajoutez un bloc pour commencer votre séance.',

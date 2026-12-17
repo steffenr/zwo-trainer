@@ -38,6 +38,7 @@ export const de = {
   bResume: 'Weiter bearbeiten',
   bNew: 'Neues Workout',
   bIntervals: 'Intervalle',
+  bSawtooth: 'Sägezahn',
   bRecovery: 'Erholung',
   bSelectBlock: 'Block {n} zum Gruppieren auswählen',
   bAddHint: 'Füge einen Block hinzu, um dein Workout zu beginnen.',

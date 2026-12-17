@@ -86,6 +86,25 @@ test('all categories give repeatable, distinct names at each selectable duration
   }
 });
 
+test('Sawtooth repeats a standard ramp with no gap or final return', () => {
+  const b = newBlock('sawtooth');
+  const manual = newBlock('ramp');
+  manual.repeat = 3;
+  Object.assign(manual.steps[0], { duration: 60, p0: 1, p1: 1.5 });
+  assert.deepEqual(b, manual);
+  const w = expand([b]);
+  assert.equal(w.duration, 180);
+  assert.deepEqual(w.segments.map((s) => s.start), [0, 60, 120]);
+  assert.deepEqual(fromWorkout(w).map((block) => block.repeat), [1, 1, 1]);
+  const m = stats(w, 250);
+  assert.equal(m.tss, 8);
+  assert.equal(m.intensity.toFixed(2), '1.23');
+  assert.deepEqual(m, stats(expand([manual]), 250));
+  assert.equal(expand([{ repeat: 1, steps: [{ ...b.steps[0], type: 'sawtooth', p1: 1 }] }]), null);
+  b.steps[0].texts.push({ t: 60, msg: 'Late' });
+  assert.equal(expand([b]), null);
+});
+
 test('one-level groups retain offsets and cues, invalid targets and repeats block saving', () => {
   const b = newBlock('intervals');
   b.steps[0].texts.push({ t: 12, msg: 'hold' });

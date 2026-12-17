@@ -34,6 +34,24 @@ async function checkKeyboard(s) {
   await s.click('.b-generator summary');
 }
 
+async function checkSawtooth(s, language) {
+  const { page } = s;
+  const label = { en: 'Sawtooth', de: 'Sägezahn', fr: 'Dents de scie' }[language];
+  const add = page.getByRole('button', { name: '+ ' + label, exact: true });
+  for (const [width, height] of [[900, 640], [1360, 880], [1920, 1080]]) {
+    await s.resize(width, height);
+    await page.locator('[data-type=ramp]').press('Tab');
+    assert.ok(await add.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+    await add.press('Enter');
+    assert.ok(await page.getByRole('button', { name: new RegExp('3 × ' + label), pressed: true }).isVisible());
+    assert.deepEqual(await page.locator('.b-add, .b-add button, .b-block, .b-block button, .b-block button > *, .b-properties')
+      .evaluateAll((els) => els.filter((el) => el.clientWidth && (el.scrollWidth > el.clientWidth + 1 ||
+        el.scrollHeight > el.clientHeight + 1)).map((el) => el.innerText)), []);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await s.click('[data-act=undo]');
+  }
+}
+
 async function checkLayout(page, expanded, advancedColumns) {
   const box = (selector) => page.locator(selector).boundingBox();
   const title = await box('.b-start h1'), blank = await box('[data-act=blank]');
@@ -101,6 +119,7 @@ try {
     page.setDefaultTimeout(5000);
     await s.open('#/builder');
     await s.click('[data-act=blank]');
+    await checkSawtooth(s, language);
     await s.click('[data-type=steady]');
     const power = await page.locator('.b-fields:has([data-field=p0]) label').last().boundingBox();
     const cadence = await page.locator('[data-field=cadence]').boundingBox();

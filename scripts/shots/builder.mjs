@@ -20,6 +20,113 @@ async function checkBuilder(browser, base, check, { theme = 'light', mode = 'wor
   } finally { await context.close(); }
 }
 
+async function checkSawtooth({ page, s, button, click, name }) {
+  const field = (name) => page.getByRole('spinbutton', { name, exact: true });
+  const repeat = field('Repetitions'), minutes = field('Duration · min');
+  const selected = (name) => page.getByRole('button', { name, pressed: true });
+  const block = selected(/3 × Sawtooth.*100% → 150%.*3:00/);
+  const profile = async () => ({
+    paths: await page.locator('.b-chart .seg.current > path').evaluateAll((paths) => paths.map((p) => p.getAttribute('d'))),
+    totals: await page.locator('.b-metrics').innerText(),
+    fields: await Promise.all(['Repetitions', 'Duration · min', 's', 'Start · % FTP', 'End · % FTP'].map((k) => field(k).inputValue())),
+  });
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await name.fill('Three climbs');
+  await click('+ Sawtooth');
+  assert.ok(await block.isVisible());
+  assert.ok(await block.locator('svg[aria-hidden=true]').isVisible());
+  const preset = await profile();
+  assert.equal(preset.paths.length, 3);
+  assert.match(preset.totals, /3:00\s+8\s+TSS\s+1\.23\s+IF/);
+  assert.deepEqual(preset.fields, ['3', '1', '0', '100', '150']);
+  await click('Undo');
+  assert.equal(await page.locator('.b-chart .seg').count(), 0);
+  await click('Redo');
+  assert.deepEqual(await profile(), preset);
+  await click('Delete');
+
+  await click('+ Ramp');
+  assert.ok(await selected(/Ramp.*75% → 100%.*5:00/).isVisible());
+  await minutes.fill('1');
+  await field('Start · % FTP').fill('100');
+  await field('End · % FTP').fill('150');
+  await repeat.fill('3');
+  assert.ok(await block.isVisible());
+  assert.ok(await block.locator('svg[aria-hidden=true]').isVisible());
+  assert.deepEqual(await profile(), preset);
+  await repeat.fill('1');
+  assert.ok(await selected(/Ramp.*1:00/).isVisible());
+  await click('+ Warm-up');
+  await repeat.fill('2');
+  assert.ok(await selected(/2 × Intervals/).isVisible());
+  await repeat.fill('1');
+  await page.getByRole('checkbox', { name: /Select block 1/ }).check();
+  await page.getByRole('checkbox', { name: /Select block 2/ }).check();
+  await click('Group');
+  assert.ok(await selected(/2 × Intervals/).isVisible());
+  await click('Delete');
+  await click('+ Intervals');
+  assert.ok(await selected(/3 × Intervals.*115%.*50%.*15:00/).isVisible());
+  await click('Delete');
+
+  await click('+ Sawtooth');
+  await field('Cadence').fill('90');
+  await click('Add message');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Climb!');
+  await field('Seconds').fill('10');
+  await click('Add');
+  await field('s').fill('10');
+  await minutes.fill('0');
+  assert.ok(await page.getByText(/before 00:10/).isVisible());
+  assert.ok(await button('Save').isDisabled());
+  await click('Undo');
+  await click('Undo');
+  await page.reload();
+  await click('Resume editing');
+  assert.ok(await block.isVisible());
+  assert.ok(await page.getByText('Climb!', { exact: true }).isVisible());
+  await click('Ungroup');
+  await click(/3 Ramp/);
+  assert.equal(await field('Cadence').inputValue(), '90');
+  assert.ok(await page.getByText('Climb!', { exact: true }).isVisible());
+  await field('End · % FTP').fill('80');
+  assert.ok(await selected(/3 Ramp.*100% → 80%/).isVisible());
+  assert.ok(await button(/1 Ramp.*100% → 150%/).isVisible());
+  await click('Undo');
+  await click('Undo');
+  assert.ok(await block.isVisible());
+  await click('Save');
+  await click('Settings');
+  await field('FTP W').fill('250');
+  await click('Done');
+  await click('More actions');
+  await click('Edit');
+  await block.waitFor();
+  await page.getByRole('radio', { name: 'Watts' }).click();
+  const start = field('Start · W'), end = field('End · W');
+  assert.equal(await start.inputValue(), '250');
+  assert.equal(await end.inputValue(), '375');
+  await start.fill('375');
+  await end.fill('250');
+  assert.ok(await selected(/3 × Sawtooth.*150% → 100%/).isVisible());
+  await click('Undo');
+  await click('Undo');
+  await click('+ Steady state');
+  await click('▶ Save and ride');
+  await page.locator('#btn-play').click();
+  const target = () => page.evaluate(() => window.__shots.ride.target);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(await target(), 250);
+    await s.tick(10_250);
+    assert.ok(await page.getByText('Climb!', { exact: true }).isVisible());
+    await s.tick(48_750);
+    assert.equal(await target(), 373);
+    await s.tick(1000);
+  }
+  assert.equal(await target(), 188);
+}
+
 async function checkDrafts({ page, s, button, click, name }) {
   await s.open('#/builder');
   await click('+ Start blank');
@@ -657,6 +764,7 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkBuilder(browser, server.base, checkSawtooth);
   await checkBuilder(browser, server.base, checkRestart);
   await checkBuilder(browser, server.base, checkPlanCopy, { theme: 'dark', mode: 'plans' });
   await checkBuilder(browser, server.base, checkMissingFolder);

@@ -4,7 +4,7 @@ import { normalizedPower } from './engine/metrics.js';
 import { workoutName } from './engine/naming.js';
 
 export const types = {
-  warmup: 'segWarmup', steady: 'kindSteady', intervals: 'bIntervals', ramp: 'segRamp',
+  warmup: 'segWarmup', steady: 'kindSteady', intervals: 'bIntervals', ramp: 'segRamp', sawtooth: 'bSawtooth',
   recovery: 'bRecovery', freeride: 'freeRide', cooldown: 'segCooldown', maxeffort: 'maxEffort',
 };
 export const isRamp = (s) => ['warmup', 'cooldown', 'ramp'].includes(s.type);
@@ -18,6 +18,7 @@ export function newBlock(type) {
     case 'warmup': return single(step(type, 600, .45, .75));
     case 'cooldown': return single(step(type, 300, .65, .4));
     case 'ramp': return single(step(type, 300, .75, 1));
+    case 'sawtooth': return { repeat: 3, steps: [step('ramp', 60, 1, 1.5)] };
     case 'intervals': return { repeat: 3, steps: [step('steady', 180, 1.15), step('recovery', 120, .5)] };
     case 'recovery': return single(step(type, 120, .5));
     case 'freeride': return single(step(type, 300, null));
@@ -64,7 +65,7 @@ export function expand(blocks, { preview = false } = {}) {
     for (let r = 0; r < b.repeat; r++) {
       for (const [j, s] of b.steps.entries()) {
         const free = ['freeride', 'maxeffort'].includes(s.type);
-        if (!Object.hasOwn(types, s.type) || s.type === 'intervals' ||
+        if (!Object.hasOwn(types, s.type) || s.type === 'intervals' || s.type === 'sawtooth' ||
             !Number.isInteger(s.duration) || s.duration < 1 || s.duration > MAX_STEP_SECS ||
             (free ? s.p0 !== null || s.p1 !== null : ![s.p0, s.p1].every((p) => Number.isFinite(p) && p >= 0 && p <= 5)) ||
             (!isRamp(s) && s.p0 !== s.p1) ||
