@@ -81,7 +81,7 @@ export function tauriMock(data) {
       const info = { file, built: true, name, title: name, duration, zone: classify(segments), tss: estimateTss(segments),
         profile: segments.map((s) => [s.duration, s.p0, s.p1]) };
       let folder = data.library.plans.find((p) => p.id === id);
-      if (!folder) data.library.plans.push(folder = { id, name: id, kind: 'collection', workouts: [] });
+      if (!folder) data.library.plans.push(folder = { id, name: 'My workouts', kind: 'collection', workouts: [] });
       folder.workouts = [info, ...folder.workouts.filter((w) => w.file !== file)];
       folder.count = folder.workouts.length;
       data.workouts[file] = { file, workout: { name, duration, segments }, editor: { document, source: { file, revision: now() } } };
@@ -92,6 +92,15 @@ export function tauriMock(data) {
       const w = data.workouts[file];
       if (!w) throw new Error(`fixture has no workout ${file}`);
       return w;
+    },
+    trash_in_library: ({ rel }) => {
+      for (const folder of data.library.plans) {
+        folder.workouts = folder.workouts.filter((w) => w.file !== rel);
+        folder.count = folder.workouts.length;
+      }
+      data.library.plans = data.library.plans.filter((p) => p.count && p.id !== rel);
+      data.library.singles = data.library.singles.filter((w) => w.file !== rel);
+      delete data.workouts[rel];
     },
     sync_targets: () => [
       { provider: 'icloud', label: 'iCloud Drive', path: '/Users/lena/Library/Mobile Documents/com~apple~CloudDocs', found: true },

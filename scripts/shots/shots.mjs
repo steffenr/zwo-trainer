@@ -39,7 +39,18 @@ export default [
   // ---------------------------------------------------------------- screens (1600 × 1000 frames)
   { name: 'home', about: 'Plans home: active plan, up next, plan cards', async run(s) { await s.open(); } },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
-  { name: 'workouts', about: 'Workout library with sidebar, filters and rows', rider: mode('workouts'), async run(s) { await s.open(); } },
+  {
+    name: 'workouts', about: 'Workout library with Custom Workouts, plans and collections', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.click('[data-act=use]');
+      await s.click('[data-act=save]');
+      await s.wait('[data-group=custom]');
+      await s.click('[data-folder=""]');
+      await s.tick(4000); // Let the save toast disappear.
+    },
+  },
   { name: 'tests', about: 'FTP Tests page: current FTP, trend, protocols', rider: mode('tests'), async run(s) { await s.open(); } },
   {
     name: 'ride', about: 'Ride screen mid-workout (Sweet Spot 3x12, first interval)',

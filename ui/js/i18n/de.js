@@ -290,6 +290,8 @@ export const de = {
   favorites: 'Favoriten',
   recentlyRidden: 'Zuletzt gefahren',
   singleWorkouts: 'Einzelne Workouts',
+  customWorkouts: 'Eigene Workouts',
+  myWorkouts: 'Meine Workouts',
   collections: 'Sammlungen',
   searchWorkouts: 'Workouts suchen…',
   filterIntensity: 'Nach Trainingsintensität filtern',

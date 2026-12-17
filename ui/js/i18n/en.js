@@ -291,6 +291,8 @@ export const en = {
   favorites: 'Favorites',
   recentlyRidden: 'Recently ridden',
   singleWorkouts: 'Single workouts',
+  customWorkouts: 'Custom Workouts',
+  myWorkouts: 'My Workouts',
   collections: 'Collections',
   searchWorkouts: 'Search workouts…',
   filterIntensity: 'Filter by training intensity',

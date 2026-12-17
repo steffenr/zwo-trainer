@@ -127,7 +127,8 @@ During a workout the bar stays the same, except that the mode switch shows the w
 
 Browse every workout across all folders and ride anything. Free rides are saved to your history but never change plan progress.
 
-- The **sidebar** starts with *+ Create workout*, followed by *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, **Plans** and **Collections**. Click a group heading or focus it and press Enter or Space to hide or show its folders. Both groups start expanded and remember their state while the app runs. Collapsing a group keeps the selected folder and filters in place. A selected folder shows its description and a *Plan* / *Collection* badge.
+- The **sidebar** starts with *+ Create workout*, followed by *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, **Custom Workouts**, **Plans** and **Collections**. Click a group heading or focus it and press Enter or Space to hide or show its folders. Groups start expanded and remember their state while the app runs. Collapsing a group keeps the selected folder and filters in place. A selected folder shows its description and a *Plan* / *Collection* badge.
+- **Custom Workouts → My Workouts** appears after your first save. **Save** opens this list of workouts you built from scratch, generated or adapted from templates. Search, length and zone filters, and sorting apply within this list. Drafts stay in **Create workout**. If the folder also contains other workouts or serves as a plan, open it under **Collections** or **Plans** for the full list and folder actions. *All workouts* counts each file once.
 - **Search** by title, name or file name.
 - **Length filter:** ≤ 30, 30–60, 60–90 or > 90 minutes.
 - **Intensity filter:** Z1 to Z5, several at once (see [Zones & intensity](#zones--intensity)).

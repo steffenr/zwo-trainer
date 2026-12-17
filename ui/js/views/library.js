@@ -1,5 +1,5 @@
 // Workouts mode and the workout preview: the folder sidebar (all, favourites, recently ridden, single
-// workouts, plans, collections; the plans / collections headings collapse their folders, state in
+// workouts, custom workouts, plans, collections; the group headings collapse their folders, state in
 // `wf.collapsed`, kept while the app runs), search, length / intensity filters and sort over a paged list
 // of workout rows (filter state in `wf`), and openPreview(): the details dialog with chart, zones,
 // description and Ride / Start / Skip / Open plan.
@@ -25,19 +25,26 @@ import { bindActions, moreMenu, markEntry, toggleFav } from '../actions.js';
 import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText, zoneBreakdown } from './parts.js';
 import { startRide } from '../ride/ride.js';
 
-export { wf, renderWorkouts, openPreview };
+export { wf, selectCustomWorkouts, renderWorkouts, openPreview };
 
 // ------------------------------------------------------------------ workouts mode
-const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set(), collapsed: new Set() };
+const CUSTOM_WORKOUTS = '@custom/'; // A scanned folder id never ends in a slash.
+const defaultFilters = () => ({ q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set() });
+const wf = { folder: '', ...defaultFilters(), collapsed: new Set() };
 const DUR_FILTERS = [['all', 'anyLength'], ['30', '≤ 30 min'], ['60', '30–60 min'], ['90', '60–90 min'], ['90+', '> 90 min']];
 
+function selectCustomWorkouts() {
+  Object.assign(wf, { folder: CUSTOM_WORKOUTS }, defaultFilters());
+}
+
 /** Workouts mode list after folder, search, duration, zone filters and sort. */
-function filteredWorkouts() {
+function filteredWorkouts(custom) {
   let list = wf.folder === '@fav'
     ? favs().map((f) => workoutInfo(f)).filter(Boolean)
     : wf.folder === '@recent'
     ? [...lastRidden.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : -1)).map(([f]) => workoutInfo(f)).filter(Boolean)
     : wf.folder === '@singles' ? library.singles
+    : wf.folder === CUSTOM_WORKOUTS ? custom
       : wf.folder ? (planById(wf.folder)?.workouts || []) : allWorkouts();
   const q = wf.q.trim().toLowerCase();
   if (q) list = list.filter((w) => w.title.toLowerCase().includes(q) || w.name.toLowerCase().includes(q) || w.file.toLowerCase().includes(q));
@@ -49,7 +56,7 @@ function filteredWorkouts() {
   if (wf.zones.size) list = list.filter((w) => wf.zones.has(w.zone));
   if (!['@recent', '@fav'].includes(wf.folder) || wf.sort !== 'name') {
     const by = {
-      name: (a, b) => (wf.folder ? 0 : a.title.localeCompare(b.title, undefined, { numeric: true })),
+      name: (a, b) => (wf.folder && wf.folder !== CUSTOM_WORKOUTS ? 0 : a.title.localeCompare(b.title, undefined, { numeric: true })),
       short: (a, b) => a.duration - b.duration,
       long: (a, b) => b.duration - a.duration,
       tss: (a, b) => b.tss - a.tss,
@@ -65,18 +72,27 @@ function filteredWorkouts() {
 function renderWorkouts() {
   const v = $('#view');
   const folders = library.plans;
+  const all = allWorkouts();
+  const custom = all.filter((w) => w.built);
+  const filters = ['', '@fav', '@recent', '@singles'];
+  if (custom.length) filters.push(CUSTOM_WORKOUTS);
+  if (!filters.includes(wf.folder) && !planById(wf.folder)) wf.folder = '';
+  // Only fold a physical collection into the filter when they contain exactly the same files.
+  const customFolder = custom.length && folders.find((p) => !isPlan(p) && p.count === custom.length && p.workouts.every((w) => w.built));
+  if (customFolder && wf.folder === customFolder.id) wf.folder = CUSTOM_WORKOUTS;
   const recentCount = lastRidden.size;
   const folderBtn = (id, label, count) => html`<button data-act="folder" class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
   const groups = [
+    ['custom', tHtml('customWorkouts'), custom.length ? [{ id: CUSTOM_WORKOUTS, name: tHtml('myWorkouts'), count: custom.length }] : []],
     ['plans', tHtml('plans'), folders.filter(isPlan)],
-    ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p))],
+    ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p) && p !== customFolder)],
   ].filter(([, , list]) => list.length);
   const SORTS = [['name', 'name'], ['short', 'sortShortest'], ['long', 'sortLongest'], ['tss', 'sortHardest'], ['zone', 'intensity'], ['recent', 'recentlyRidden']];
   mount(v, html`
     <div class="wk-layout">
       <aside class="wk-side">
         <button class="btn primary" data-act="create-workout">+ ${tHtml('bCreate')}</button>
-        ${folderBtn('', tHtml('allWorkouts'), allWorkouts().length)}
+        ${folderBtn('', tHtml('allWorkouts'), all.length)}
         ${folderBtn('@fav', html`★ ${tHtml('favorites')}`, favs().filter((f) => workoutInfo(f)).length)}
         ${recentCount > 0 && folderBtn('@recent', tHtml('recentlyRidden'), recentCount)}
         ${library.singles.length > 0 && folderBtn('@singles', tHtml('singleWorkouts'), library.singles.length)}
@@ -106,23 +122,24 @@ function renderWorkouts() {
   // heading of the list: folder name and actions, Favorites hint, or "All workouts"
   const head = () => {
     const f = wf.folder;
-    const plan = !f.startsWith('@') && f ? planById(f) : null;
+    const plan = f === CUSTOM_WORKOUTS ? customFolder : !f.startsWith('@') && f ? planById(f) : null;
     let frag = html``;
     if (plan) {
       const items = html`<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button>${isPlan(plan)
         ? html`<button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollection')}</button>`
         : html`<button data-act="set-kind" data-kind="plan" data-rel="${plan.id}">${tHtml('useAsPlan')}</button>`}<hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashFolder', { trash: PLAT.trash })}</button>`;
-      frag = html`<h2>${plan.name}</h2>${badge(isPlan(plan) ? tHtml('plan') : tHtml('collection'), 'muted')}<span class="grow"></span>${isPlan(plan) && html`<a class="btn ghost sm" href="#/plan/${encodeURIComponent(plan.id)}" data-act="open-plan">${tHtml('openPlan')}</a>`}${menuBtn(items, tText('folderActions'))}${plan.description && html`<div class="wk-desc">${descriptionBlock(plan.description)}</div>`}`;
+      frag = html`<h2>${f === CUSTOM_WORKOUTS ? tHtml('myWorkouts') : plan.name}</h2>${badge(isPlan(plan) ? tHtml('plan') : tHtml('collection'), 'muted')}<span class="grow"></span>${isPlan(plan) && html`<a class="btn ghost sm" href="#/plan/${encodeURIComponent(plan.id)}" data-act="open-plan">${tHtml('openPlan')}</a>`}${menuBtn(items, tText('folderActions'))}${plan.description && html`<div class="wk-desc">${descriptionBlock(plan.description)}</div>`}`;
     } else if (f === '@fav') frag = html`<h2>${tHtml('favorites')}</h2><span class="muted small">${tHtml('favHint')}</span>`;
+    else if (f === CUSTOM_WORKOUTS) frag = html`<h2>${tHtml('myWorkouts')}</h2>`;
     else if (f === '') frag = html`<h2>${tHtml('allWorkouts')}</h2><span class="grow"></span>${menuBtn(html`<button data-act="reveal" data-rel="">${tHtml('showLibraryIn', { app: PLAT.files })}</button>`, tText('libraryActions'))}`;
     mount($('#wk-head'), frag);
     bindActions($('#wk-head'));
   };
   const draw = (animate) => {
     head();
-    const list = filteredWorkouts();
+    const list = filteredWorkouts(custom);
     $('#wk-count').textContent = t('nWorkouts', { n: list.length });
-    const opts = { free: true, showFolder: !wf.folder || wf.folder.startsWith('@'), favTools: wf.folder === '@fav' && !wf.q && wf.dur === 'all' };
+    const opts = { free: true, showFolder: !wf.folder || (wf.folder.startsWith('@') && wf.folder !== CUSTOM_WORKOUTS), favTools: wf.folder === '@fav' && !wf.q && wf.dur === 'all' };
     mount($('#wk-list'), list.length ? html`${list.slice(0, wf.limit).map((w) => workoutRow(w, opts))}` : html`<p class="muted">${tHtml(wf.folder === '@fav' ? 'noFavs' : 'nothingMatches')}</p>`);
     mount($('#wk-more'), list.length > wf.limit ? html`<button class="btn ghost" data-more>${tHtml('showMoreLeft', { n: list.length - wf.limit })}</button>` : html``);
     if (animate && motionOK()) restartAnim($('#wk-list'), 'list-in');
