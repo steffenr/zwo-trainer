@@ -5,6 +5,7 @@ mod fit;
 mod garmin;
 mod library;
 mod obc;
+mod plan;
 mod ride_window;
 mod shifter;
 mod services;
@@ -172,6 +173,12 @@ async fn save_workout(app: State<'_, App>, root: String, document: builder::Docu
         cache.invalidate(&dir.join(&saved.file));
         Ok(saved)
     }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_plan(app: State<'_, App>, root: String, name: String, overview: String, weeks: Vec<Vec<plan::Session>>) -> Res<Value> {
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || plan::save_selected(&store, &root, &name, &overview, weeks)).await.map_err(|e| e.to_string())?
 }
 
 /// Native folder picker; stores the choice in the active profile (None if cancelled).
@@ -791,6 +798,7 @@ pub fn run() {
             scan_library,
             load_workout,
             save_workout,
+            save_plan,
             pick_zwo_dir,
             save_activity,
             reveal_in_library,
