@@ -1,6 +1,6 @@
 //! Workout library: every sub-folder of the ZWO root is a plan; loose files are single workouts.
 
-use crate::zwo;
+use crate::{builder, zwo};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -10,6 +10,8 @@ use std::time::SystemTime;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkoutInfo {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built: bool,
     pub file: String,
     pub week: Option<u32>,
     pub day: Option<u32>,
@@ -69,7 +71,7 @@ const MAX_DESCRIPTION: usize = 64 * 1024;
 pub const MAX_ZWO_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The whole file as text, refusing anything above `MAX_ZWO_BYTES` before it is read.
-fn read_workout(path: &Path) -> Result<String, String> {
+pub(crate) fn read_workout(path: &Path) -> Result<String, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len > MAX_ZWO_BYTES {
         return Err(format!("larger than {} MB", MAX_ZWO_BYTES / (1024 * 1024)));
@@ -101,8 +103,10 @@ pub struct Library {
     pub singles: Vec<WorkoutInfo>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Serialize)]
 pub struct LoadedWorkout {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<builder::Editor>,
     pub file: String,
     pub week: Option<u32>,
     pub day: Option<u32>,
@@ -207,6 +211,10 @@ fn rel_string(p: &Path) -> String {
 // ---------------------------------------------------------------- scanning
 
 impl Cache {
+    pub fn invalidate(&self, path: &Path) {
+        self.0.lock().unwrap().remove(path);
+    }
+
     fn info(&self, abs: &Path, rel: &str) -> Result<WorkoutInfo, String> {
         let mtime = std::fs::metadata(abs).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
         if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
@@ -218,7 +226,10 @@ impl Cache {
         let w = zwo::parse(&xml)?;
         let (week, day, title) = parse_file_name(rel);
         let r3 = |v: Option<f64>| v.map(|x| (x * 1000.0).round() / 1000.0);
+        let built = builder::marked(rel, &xml);
+        let (week, day, title) = if built { (None, None, w.name.clone()) } else { (week, day, title) };
         let info = WorkoutInfo {
+            built,
             file: rel.to_string(),
             week,
             day,
@@ -319,7 +330,7 @@ pub fn load(root: &Path, rel: &str) -> Result<LoadedWorkout, String> {
     let abs = inside_root(root, rel)?;
     let xml = read_workout(&abs).map_err(|e| format!("{rel}: {e}"))?;
     let (week, day, title) = parse_file_name(rel);
-    Ok(LoadedWorkout { file: rel.to_string(), week, day, title, workout: zwo::parse(&xml)? })
+    Ok(LoadedWorkout { editor: builder::editor(root, rel, &xml), file: rel.to_string(), week, day, title, workout: zwo::parse(&xml)? })
 }
 
 #[cfg(test)]
@@ -327,7 +338,7 @@ mod tests {
     use super::*;
 
     fn wi(week: Option<u32>) -> WorkoutInfo {
-        WorkoutInfo { file: String::new(), week, day: Some(1), title: String::new(), name: String::new(), duration: 60, tss: 1, zone: 2, zone_time: [0; 5], profile: vec![] }
+        WorkoutInfo { built: false, file: String::new(), week, day: Some(1), title: String::new(), name: String::new(), duration: 60, tss: 1, zone: 2, zone_time: [0; 5], profile: vec![] }
     }
 
     /// Screenshot fixture (scripts/shots/fixture/make.mjs): scan FIXTURE_DIR with the real code and

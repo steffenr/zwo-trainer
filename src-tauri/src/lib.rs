@@ -1,5 +1,6 @@
 mod battery;
 mod ble;
+mod builder;
 mod fit;
 mod garmin;
 mod library;
@@ -157,6 +158,20 @@ async fn scan_library(app: State<'_, App>) -> Res<library::Library> {
 async fn load_workout(app: State<'_, App>, file: String) -> Res<library::LoadedWorkout> {
     let root = app.store.zwo_dir();
     tokio::task::spawn_blocking(move || library::load(&root, &file)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_workout(app: State<'_, App>, root: String, document: builder::Document, source: Option<builder::Source>) -> Res<String> {
+    let dir = app.store.zwo_dir();
+    if dir.display().to_string() != root || !dir.is_dir() {
+        return Err("Workouts folder changed. Choose it again.".into());
+    }
+    let cache = app.cache.clone();
+    tokio::task::spawn_blocking(move || {
+        let file = builder::save(&dir, document, source)?.file;
+        cache.invalidate(&dir.join(&file));
+        Ok(file)
+    }).await.map_err(|e| e.to_string())?
 }
 
 /// Native folder picker; stores the choice in the active profile (None if cancelled).
@@ -775,6 +790,7 @@ pub fn run() {
             switch_profile,
             scan_library,
             load_workout,
+            save_workout,
             pick_zwo_dir,
             save_activity,
             reveal_in_library,
