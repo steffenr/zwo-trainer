@@ -269,7 +269,7 @@ for (const p of PROTOCOLS) {
 const TEST_RE = /ftp[ _-]*test|ramp[ _-]*test|crit(ical)?[ _-]*power[ _-]*test|power[ _-]*test|best[ _-]*effort|benchmark|verification[ _-]*test/i;
 
 /** Library ZWO files whose theme is a test (title or name). */
-export const isTestWorkout = (w) => TEST_RE.test(`${w.title} ${w.name}`);
+export const isTestWorkout = (w) => !w.built && TEST_RE.test(`${w.title} ${w.name}`);
 
 /** Effort detection, Zwift convention: max efforts are free-ride blocks; exported files sometimes
  *  carry a ≥10-min block at ≥100 % FTP instead — that one must be ridden all-out too, not in ERG. */
