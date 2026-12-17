@@ -40,14 +40,16 @@ async function startRide(file, planId, savedWorkout) {
   // Save and ride uses the parsed bytes just published, even if the file changed during the scan.
   const workout = savedWorkout ?? (await api.workout(file)).workout;
   if (!workout.segments.length) return toast(t('noSegments'));
+  // Generated tests use the current rider's protocol, including absolute ramp watts.
+  const protocol = ['ramp', 'ramp-lite', '20min'].find((id) => workout.tags?.includes(`zwoTrainer:test:${id}`));
+  if (protocol) return startTest(protocol, file, planId);
   const info = savedWorkout ? null : workoutInfo(file);
   if (info && isTestWorkout(info)) {
     const kind = classifyTest(info.profile, info.title);
     if (kind.kind === 'broken-ramp') {
       const p = protocolById(kind.lite ? 'ramp-lite' : 'ramp');
       if (!await confirmDialog(t('builtinRampQ'), `${t('builtinRampText', { title: info.title, name: p.name })}${planId ? ` ${t('countsForPlan')}` : ''}`, t('startName', { name: p.name }))) return;
-      setRide(new Ride(p.build(ftp()), file, planId, { protocol: p }));
-      return;
+      return startTest(p.id, file, planId);
     }
     setRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
     return;
@@ -55,9 +57,9 @@ async function startRide(file, planId, savedWorkout) {
   setRide(new Ride(workout, file, planId, null, info));
 }
 
-function startTest(id) {
+function startTest(id, file = `test:${id}`, planId = null) {
   const p = protocolById(id);
-  setRide(new Ride(p.build(ftp()), `test:${id}`, null, { protocol: p }));
+  setRide(new Ride(p.build(ftp()), file, planId, { protocol: p }));
 }
 
 const SEG_KIND = { steady: 'kindSteady', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'kindOn', off: 'kindOff', freeride: 'freeRide', maxeffort: 'maxEffort' };
@@ -957,24 +959,20 @@ class Ride {
     if (wasRunning) this.toggle();
     if (!this.started) return this.close();
     if (this.test && this.cooling) return this.finish(true); // the ramp is over — show the result
-    if (this.test) {
-      const c = await choiceDialog(t('endTestQ'), this.w.segments[this.segIdx]?.ramp ? t('endTestRamp') : t('endTestText', { time: fmtTime(this.ridden) }), [
-        ['resume', t('resume'), 'ghost'], ['discard', t('discard'), 'ghost'], ['save', t('finishEvaluate'), 'primary']]);
-      if (c === 'resume' || !c) { if (wasRunning) this.toggle(); return; }
-      if (c === 'discard') return this.close();
-      return this.finish(true);
-    }
-    const pct = Math.round((this.t / this.w.duration) * 100);
-    const choice = await choiceDialog(t('endWorkoutQ'), t('endWorkoutText', { pct, time: fmtTime(this.ridden) }), [
+    const time = fmtTime(this.ridden);
+    const message = this.test
+      ? this.w.segments[this.segIdx]?.ramp ? t('endTestRamp') : t('endTestText', { time })
+      : t('endWorkoutText', { pct: Math.round((this.t / this.w.duration) * 100), time });
+    const choice = await choiceDialog(t(this.test ? 'endTestQ' : 'endWorkoutQ'), message, [
       ['resume', t('resume'), 'ghost'],
       ...(this.planId ? [['skip', t('countSkipped'), 'ghost']] : []),
       ['discard', t('discard'), 'ghost'],
-      ['save', this.planId ? t('saveAsDone') : t('save'), 'primary'],
+      ['save', t(this.test ? 'finishEvaluate' : this.planId ? 'saveAsDone' : 'save'), 'primary'],
     ]);
     if (choice === 'resume' || !choice) { if (wasRunning) this.toggle(); return; }
     if (choice === 'discard') return this.close();
     if (choice === 'skip') { await markEntry(this.planId, this.file, { status: 'skipped', doneDuration: Math.round(this.ridden), planDuration: this.w.duration }); return this.close(); }
-    this.finish(false);
+    return this.finish(!!this.test);
   }
 
   /** End of the ride: save the FIT file, add to history and plan, evaluate FTP tests, show the summary, upload to Garmin and services (finishRide() in summary.js). */
