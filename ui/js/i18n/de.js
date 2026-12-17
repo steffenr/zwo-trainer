@@ -37,6 +37,7 @@ export const de = {
   bSelectBlock: 'Block {n} zum Gruppieren auswählen',
   bAddHint: 'Füge einen Block hinzu, um dein Workout zu beginnen.',
   bRepeat: 'Wiederholungen',
+  bPowerUnit: 'Leistungseinheit',
   bStart: 'Start',
   bEnd: 'Ende',
   bAt: 'Nach (s)',

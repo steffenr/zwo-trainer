@@ -1,23 +1,44 @@
 // Editor controls, chart and undo history live only as long as this view.
 // Cycles with app/actions/library run only after boot.
-import { $, $$, bounds, ftp, toast, modal } from '../core.js';
+import { $, $$, OS, bounds, ftp, toast, modal, rovingKey } from '../core.js';
 import { bindActions } from '../actions.js';
 import { t, pct } from '../i18n/index.js';
 import { html, mount, tHtml, tText } from '../html.js';
 import { Diagram, fmtTime, zoneColor } from '../render.js';
 import { IC } from '../components/icons.js';
+import { segCtl, selectSeg } from '../components/buttons.js';
 import { zoneBreakdown } from '../views/library.js';
 import { blockTime, expand, isRamp, newBlock, single, stats, types } from './model.js';
 
 const kind = (s) => t(types[s.type]);
 const round = (n) => Math.round(n * 1e6) / 1e6;
 const disabled = (v) => v && 'disabled';
+const shortcuts = { Z: 'undo', 'Shift+Z': 'redo', Y: 'redo', C: 'copy', V: 'paste', D: 'duplicate', S: 'save' };
+function toolTitle(action, key) {
+  const keys = Object.keys(shortcuts).filter((k) => shortcuts[k] === action);
+  if (!keys.length) return html`title="${tText(key)}"`;
+  const mac = OS === 'mac';
+  const hint = keys.map((k) => mac ? '⌘' + k.replace('Shift+', '⇧') : 'Ctrl+' + k).join(' / ');
+  const aria = keys.map((k) => (mac ? 'Meta+' : 'Control+') + k).join(' ');
+  return html`title="${tText(key)} (${hint})" aria-keyshortcuts="${aria}"`;
+}
 const tool = (action, key, icon, off) => html`<button class="btn ghost sm" data-act="${action}"
-  title="${tText(key)}" aria-label="${tText(key)}" ${disabled(off)}>${icon ?? tHtml(key)}</button>`;
+  ${toolTitle(action, key)} aria-label="${tText(key)}" ${disabled(off)}>${icon ?? tHtml(key)}</button>`;
+
+function powerValue(p, asWatts) {
+  if (!Number.isFinite(p)) return null;
+  return asWatts ? Math.round(p * ftp()) : round(p * 100);
+}
+
+function powerText(p, asWatts = false) {
+  const value = powerValue(p, asWatts);
+  if (value == null) return '—';
+  return asWatts ? value + ' W' : pct(value);
+}
 
 function row(b, i, selected) {
   const first = b.steps[0];
-  const power = (s) => s.p0 == null ? kind(s) : pct(round(s.p0 * 100)) + (isRamp(s) ? ' → ' + pct(round(s.p1 * 100)) : '');
+  const power = (s) => s.p0 == null ? kind(s) : powerText(s.p0) + (isRamp(s) ? ' → ' + powerText(s.p1) : '');
   return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
     <span class="muted b-handle" aria-hidden="true">⠿</span>
     <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(b.repeat > 1 || b.steps.length > 1)}>
@@ -28,15 +49,22 @@ function row(b, i, selected) {
     </button></div>`;
 }
 
-function fields(b, j) {
+const number = (label, key, value, min, max, step = 1) => html`<label>${label}
+  <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" ${key !== 'cadence' && 'required'}></label>`;
+
+function powerFields(s, watts) {
+  const power = (k, name) => html`<div class="b-fields">
+    ${watts ? number(name + ' · W', k, powerValue(s[k], true), 0, ftp() * 5)
+      : number(name + ' · % FTP', k, powerValue(s[k], false), 0, 500, 'any')}
+    <label>${name} · ${watts ? '% FTP' : 'W'}<output data-for="${k}">${powerText(s[k], !watts)}</output></label>
+    </div>`;
+  return html`${power('p0', t(isRamp(s) ? 'bStart' : 'colPower'))}
+    ${isRamp(s) && power('p1', t('bEnd'))}`;
+}
+
+function fields(b, j, watts) {
   if (!b) return html`<p class="muted">${tHtml('bAddHint')}</p>`;
   const s = b.steps[j];
-  const number = (label, key, value, min, max, step = 1) => html`<label>${label}
-    <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" ${key !== 'cadence' && 'required'}></label>`;
-  const power = (k, name) => html`<div class="b-fields">
-    ${number(name + ' · % FTP', k, s[k] == null ? null : round(s[k] * 100), 0, 500, 'any')}
-    ${number(name + ' · W', k + 'w', s[k] == null ? null : Math.round(s[k] * ftp()), 0, ftp() * 5)}
-    </div>`;
   return html`<div class="b-row">
       <h3>${kind(s)}</h3><span class="grow"></span>
       ${number(t('bRepeat'), 'repeat', b.repeat, 1, 1000)}
@@ -47,8 +75,7 @@ function fields(b, j) {
       ${number('s', 'sec', s.duration % 60, 0, 59)}
       ${number(s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence'), 'cadence', s.cadence, 1, 300)}
     </div>
-    ${!['freeride','maxeffort'].includes(s.type) && power('p0', t(isRamp(s) ? 'bStart' : 'colPower'))}
-    ${isRamp(s) && power('p1', t('bEnd'))}
+    ${!['freeride','maxeffort'].includes(s.type) && html`<div class="b-targets">${powerFields(s, watts)}</div>`}
     ${s.texts.map((x, k) => html`<div class="b-row b-cue">
       ${number(t('bAt'), 't' + k, x.t, 0, Math.max(0, s.duration - .001), 'any')}
       <label class="grow">${tHtml('bMessage')}<input type="text" data-field="msg${k}" value="${x.msg}" required></label>
@@ -57,7 +84,8 @@ function fields(b, j) {
       ${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;
 }
 
-export function editWorkout(host, initial, existing, { back, persist, save }) {
+export function editWorkout(host, initial, existing, { back, persist, save, powerUnit, setPowerUnit }) {
+  let watts = powerUnit === 'watts';
   let doc = initial, i = 0, j = 0, clipboard, chart, input, drag, moving, busy = false;
   const undo = [], redo = [];
   const q = (selector) => $(selector, host);
@@ -70,7 +98,7 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" placeholder="${tText('name')}">
     ${tool('undo', 'bUndo', '↶')}${tool('redo', 'bRedo', '↷')}
     ${existing && html`<button class="btn ghost" data-act="saveAs">${tHtml('bSaveAs')}</button>`}
-    <button class="btn" data-act="save">${tHtml('save')}</button>
+    <button class="btn" data-act="save" ${toolTitle('save', 'save')}>${tHtml('save')}</button>
     <button class="btn primary" data-act="saveRide">▶ ${tHtml('bRide')}</button>
   </div>
   <div class="card b-overview">
@@ -80,7 +108,11 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     <div class="b-row small muted b-foot"><span>${tHtml('bDrag')}</span><span class="grow"></span>${ftp()} W FTP</div>
     <div class="b-notes small" role="status"></div>
   </div>
-  <div class="b-row b-add">${Object.keys(types).filter((key) => key !== 'maxeffort').map((key) => html`<button class="btn sm" data-act="add" data-type="${key}">+ ${tHtml(types[key])}</button>`)}</div>
+  <div class="b-row b-add">${Object.keys(types).filter((key) => key !== 'maxeffort').map((key) => html`<button class="btn sm" data-act="add" data-type="${key}">+ ${tHtml(types[key])}</button>`)}
+    <span class="grow"></span>
+    ${segCtl('b-unit', [['percent', '% FTP', { 'data-act': 'unit' }], ['watts', tHtml('watts'), { 'data-act': 'unit' }]],
+      watts ? 'watts' : 'percent', { label: tText('bPowerUnit') })}
+  </div>
   <div class="b-grid">
     <section class="card b-list"><div class="b-row b-tools"></div><div class="b-rows"></div></section>
     <section class="card b-properties" aria-label="${tText('bProperties')}"></section>
@@ -134,7 +166,7 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     if (!partial) {
       input = null;
       q('[data-field=name]').value = doc.name;
-      mount(q('.b-properties'), fields(current(), j));
+      mount(q('.b-properties'), fields(current(), j, watts));
     }
     mount(q('.b-rows'), doc.blocks.map((b, n) => row(b, n, n === i)));
     tools();
@@ -182,7 +214,19 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     catch (e) { toast(t('couldNotSave', { e })); }
     finally { busy = false; host.inert = false; }
   }
+  const units = q('#b-unit');
+  units.onkeydown = rovingKey;
   bindActions(host, {
+    unit: (el) => {
+      if (el.classList.contains('on')) return;
+      const targets = q('.b-targets');
+      const invalid = targets?.querySelector('input:invalid');
+      if (invalid) return invalid.reportValidity();
+      selectSeg(units, el);
+      watts = el.dataset.v === 'watts';
+      setPowerUnit(el.dataset.v);
+      if (targets) mount(targets, powerFields(step(), watts));
+    },
     back, save: submit, saveAs: submit, saveRide: submit,
     undo: () => restore(undo, redo), redo: () => restore(redo, undo),
     add: (el) => insert(newBlock(el.dataset.type)),
@@ -224,7 +268,7 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     uncue: (el) => { checkpoint(); step().texts.splice(+el.dataset.k, 1); changed(); },
   });
 
-  host.onfocusout = () => { input = null; };
+  host.addEventListener('focusout', () => { input = null; });
   host.oninput = ({ target: el }) => {
     if (el.hasAttribute('data-mark')) return tools();
     const key = el.dataset.field;
@@ -245,11 +289,10 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
     } else if (key.startsWith('msg')) step().texts[+key.slice(3)].msg = el.value;
     else if (key.startsWith('t')) step().texts[+key.slice(1)].t = n;
     else {
-      const prop = key.slice(0, 2), watts = key.endsWith('w');
-      const p = round(n / (watts ? ftp() : 100));
-      step()[prop] = p;
+      const p = el.validity.valid ? n / (watts ? ftp() : 100) : NaN;
+      step()[key] = p;
       if (!isRamp(step())) step().p1 = p;
-      q('[data-field=' + prop + (watts ? '' : 'w') + ']').value = Number.isFinite(p) ? (watts ? round(p * 100) : Math.round(p * ftp())) : '';
+      q('[data-for=' + key + ']').textContent = powerText(p, !watts);
     }
     el.setAttribute('aria-invalid', String(!el.validity.valid));
     changed(true);
@@ -326,7 +369,7 @@ export function editWorkout(host, initial, existing, { back, persist, save }) {
       return;
     }
     if (!e.ctrlKey && !e.metaKey) return;
-    const action = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', s: 'save', c: 'copy', v: 'paste', d: 'duplicate' }[key];
+    const action = shortcuts[e.shiftKey && key === 'z' ? 'Shift+Z' : key.toUpperCase()];
     if (!action || (['copy','paste'].includes(action) && e.target.matches('input, textarea'))) return;
     e.preventDefault();
     q('[data-act=' + action + ']')?.click();

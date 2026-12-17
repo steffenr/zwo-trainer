@@ -75,6 +75,11 @@ export function renderBuilder(host, file) {
   const active = () => host.isConnected && state.id === id;
   const back = () => { location.hash = '#/'; };
 
+  function savePreferences(prefs) {
+    state.settings.builder = { ...state.settings.builder, ...prefs };
+    api.saveState();
+  }
+
   function store(snapshot) {
     draft = snapshot;
     try {
@@ -91,6 +96,8 @@ export function renderBuilder(host, file) {
     if (!resume) store({ document, source, root });
     cleanup = editWorkout(host, document, !!source, {
       back,
+      powerUnit: state.settings.builder?.powerUnit,
+      setPowerUnit: (powerUnit) => savePreferences({ powerUnit }),
       persist: (doc) => store({ document: doc, source, root }),
       save: async (doc, ride, copy) => {
         let target = library.root;
@@ -178,8 +185,7 @@ export function renderBuilder(host, file) {
       const prefs = { category: f.get('category'), durMin: +f.get('durMin'), intensity: +f.get('intensity'),
         years: f.get('years'), riderType: f.get('riderType'), goal: f.get('goal'), cadence: f.has('cadence'),
         weaknesses: f.getAll('weaknesses'), hours: +f.get('hours') };
-      state.settings.builder = prefs;
-      api.saveState();
+      savePreferences(prefs);
       changed = false;
       button.setAttribute('aria-disabled', 'true');
       try {

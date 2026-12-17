@@ -1,6 +1,110 @@
 // Exercise the full UI with the screenshot runner's virtual devices. Run with npx -p playwright.
 import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
+import { rider } from './rider.mjs';
+
+async function checkPowerUnits(browser, base) {
+  const other = { ...rider(), id: 'p_jo', name: 'Jo' };
+  other.settings.mode = 'workouts';
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light',
+    fixture: { ...loadFixture(), otherProfiles: [other] },
+    tweakRider: (p) => Object.assign(p.settings, { mode: 'workouts', ftp: 250 }),
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, 'light');
+  const click = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+  const percent = page.getByRole('radio', { name: '% FTP' });
+  const watts = page.getByRole('radio', { name: 'Watts' });
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await watts.click();
+  await click('Rider: Lena');
+  await click(/Jo/);
+  await click(/Create workout/);
+  await click('+ Start blank');
+  assert.ok(await percent.isChecked());
+  await click('Rider: Jo');
+  await click(/Lena/);
+  await click(/Create workout/);
+  await page.getByRole('combobox', { name: 'Workout type' }).selectOption({ label: 'Tempo' });
+  await click('Show suggestions');
+  await click('Resume editing');
+  assert.ok(await watts.isChecked());
+
+  await click('+ Ramp');
+  const field = (name) => page.getByRole('spinbutton', { name, exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const mac = await page.locator('html').getAttribute('data-os') === 'mac';
+  for (const [action, keys] of Object.entries({
+    Undo: ['Z'], Redo: ['Shift+Z', 'Y'], Copy: ['C'], Paste: ['V'], Duplicate: ['D'], Save: ['S'],
+  })) {
+    const control = page.getByRole('button', { name: action, exact: true });
+    const title = await control.getAttribute('title');
+    const shortcuts = await control.getAttribute('aria-keyshortcuts');
+    for (const key of keys) {
+      assert.ok(title?.includes(mac ? '⌘' + (key === 'Shift+Z' ? '⇧Z' : key) : 'Ctrl+' + key), action);
+      assert.ok(shortcuts?.split(' ').includes((mac ? 'Meta+' : 'Control+') + key), action);
+    }
+  }
+  const start = field('Start · W'), end = field('End · W');
+  const cadence = field('Cadence');
+  for (const [from, key, to] of [
+    [93, 'ArrowUp', 98], [93, 'ArrowDown', 88], [93, 'Shift+ArrowUp', 94],
+    [3, 'ArrowDown', 1], [298, 'ArrowUp', 300],
+  ]) {
+    await cadence.fill(String(from));
+    await cadence.press(key);
+    assert.equal(await cadence.inputValue(), String(to));
+  }
+  await start.fill('0');
+  await end.fill('1250');
+  assert.ok(await save.isEnabled());
+  for (const invalid of ['-1', '1251', '275.5']) {
+    await end.fill(invalid);
+    await percent.click();
+    assert.ok(await save.isDisabled());
+    assert.equal(await end.inputValue(), invalid);
+    assert.equal(await page.getByText(/NaN/).count(), 0);
+  }
+  await end.fill('275');
+  assert.ok(await save.isEnabled());
+  assert.equal(await page.getByRole('status', { name: 'End · % FTP' }).textContent(), '110%');
+  await percent.click();
+  const startPct = field('Start · % FTP');
+  await startPct.fill('500.00001');
+  await watts.click();
+  assert.ok(await save.isDisabled());
+  assert.equal(await startPct.inputValue(), '500.00001');
+  await startPct.fill('500');
+  await startPct.press('Tab');
+  assert.ok(await save.isEnabled());
+  await startPct.fill('77.77777');
+  assert.equal(await page.getByRole('status', { name: 'Start · W' }).textContent(), '194 W');
+  for (let n = 0; n < 3; n++) {
+    await watts.click();
+    await percent.click();
+  }
+  assert.equal(await startPct.inputValue(), '77.77777');
+  await click('Undo');
+  assert.equal(await startPct.inputValue(), '500');
+  await click('Redo');
+  assert.equal(await startPct.inputValue(), '77.77777');
+  await click('+ Free ride');
+  await watts.click();
+  assert.equal(await page.getByRole('spinbutton', { name: /· (W|% FTP)$/ }).count(), 0);
+  await save.click();
+  await click('Settings');
+  await field('FTP W').fill('270');
+  await click('Done');
+  await click('More actions');
+  await click('Edit');
+  assert.equal(await end.inputValue(), '297');
+  assert.equal(await start.inputValue(), '210');
+  await percent.click();
+  assert.equal(await startPct.inputValue(), '77.77777');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
 
 async function checkSidebar(s) {
   const { page } = s;
@@ -47,6 +151,7 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkPowerUnits(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
     const fixture = loadFixture();
     if (language === 'fr') Object.assign(fixture.library, { plans: [], singles: [], exists: false });
@@ -118,8 +223,21 @@ try {
     if (language !== 'fr') await field('name').fill(name);
     await s.click('[data-type="intervals"]');
     await field('repeat').fill('4');
-    await field('p0w').fill('265');
-    assert.equal(await field('p0').inputValue(), '100');
+    const [unit, watts, power, percent] = {
+      en: ['Power unit', 'Watts', 'Power', '100%'],
+      de: ['Leistungseinheit', 'Watt', 'Leistung', '100 %'],
+      fr: ['Unité de puissance', 'Watts', 'Puissance', '100 %'],
+    }[language];
+    const units = page.getByRole('radiogroup', { name: unit });
+    const percentButton = units.getByRole('radio', { name: '% FTP' });
+    const wattButton = units.getByRole('radio', { name: watts });
+    assert.ok(await percentButton.isChecked());
+    await percentButton.press('ArrowRight');
+    assert.ok(await wattButton.isChecked());
+    assert.ok(await wattButton.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+    assert.equal(await page.getByRole('spinbutton', { name: power }).count(), 1);
+    await page.getByRole('spinbutton', { name: power + ' · W' }).fill('265');
+    assert.equal(await page.getByRole('status', { name: power + ' · % FTP' }).textContent(), percent);
     await act('cue');
     await field('msg0').fill('A -- B <&>');
     await field('t0').fill('180');

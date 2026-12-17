@@ -106,6 +106,8 @@
 .b-swatches i { flex: 1; }
 .b-properties {
   display: grid; gap: 12px; padding: 16px; position: sticky; top: calc(var(--topbar-h) + 10px);
+  & output { padding-block: 9px; color: var(--text); font-size: var(--fs-md); }
+  & .b-targets { display: contents; }
   & .b-row label { display: flex; align-items: center; gap: 8px; }
   & .b-row input[type="number"] { width: 82px; }
   & .b-cue { align-items: end; }

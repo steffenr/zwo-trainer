@@ -304,4 +304,6 @@ Keep the generator primary. Give type, duration and intensity three equal column
 
 Show one to three suggestion cards, each at least 280 px wide. Within each row, align the English series, main set, profile, metrics and selection action. Let both title lines wrap. The whole card is one keyboard stop. Keep the controls localised. Copy the full title, for example **Golden Zone: Sweet Spot 3x10min**, into the editor once and leave subsequent changes to the rider.
 
+Use one **% FTP / Watts** segmented control for the editor. Pair each target input with a labelled, read-only live conversion. Show both endpoints on a ramp and omit power fields for free rides.
+
 Put the editable title, undo, redo and save controls above a full-width diagram. **Save and ride** is the primary action. Keep the original duration visible beside the current duration for generated workouts. Show secondary statistics and zone breakdown under **Details**. The chart uses the existing ride diagram, with an outline on each occurrence of the selected step. The list uses the same zone colors. Provide numeric fields and reorder buttons as keyboard alternatives to dragging. Below 981 px the properties panel sits under the scrollable block list. Keep the compact ride layout independent of this screen.

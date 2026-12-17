@@ -2,7 +2,7 @@
 // Injected with page.addInitScript(tauriMock, data) before the app loads, so it must be self-contained:
 // no imports, no closures over module variables. Never part of ui/ or the app bundle.
 //
-// data = { library, workouts, profile, sync, garmin, services, freePower }
+// data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower }
 // window.__shots: emit(event, payload) to fake Rust events, ride (virtual rider: target, free watts),
 // calls[] / unknown[] for debugging. Saved devices auto-connect as in the app, no ?sim=1 needed.
 export function tauriMock(data) {
@@ -17,10 +17,11 @@ export function tauriMock(data) {
   Math.random = prng(0x2f6b9a1d);
   const noise = prng(0x51ed270b);
 
+  const profiles = [data.profile, ...(data.otherProfiles || [])];
   let profile = data.profile;
   const listeners = {};
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
-  const appState = () => ({ profiles: [{ id: profile.id, name: profile.name }], profile: structuredClone(profile), sync: data.sync });
+  const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
 
   // ---- virtual devices: what Rust + a real trainer would do (connect, ERG targets, sensor and battery events)
@@ -58,7 +59,8 @@ export function tauriMock(data) {
     trainer_resume: () => null,
     service_upload: () => ({ id: 'i12345', url: 'https://intervals.icu/activities/i12345' }),
     app_state: appState,
-    save_profile: ({ profile: p }) => { profile = structuredClone(p); return { ok: true }; },
+    save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
+    switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },
     scan_library: () => data.library,
     pick_zwo_dir: () => { data.library.exists = true; return data.library.root; },
     save_workout: async ({ document, source }) => {

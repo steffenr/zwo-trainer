@@ -37,6 +37,7 @@ export const fr = {
   bSelectBlock: 'Sélectionner le bloc {n} pour le regrouper',
   bAddHint: 'Ajoutez un bloc pour commencer votre séance.',
   bRepeat: 'Répétitions',
+  bPowerUnit: 'Unité de puissance',
   bStart: 'Début',
   bEnd: 'Fin',
   bAt: 'Après (s)',

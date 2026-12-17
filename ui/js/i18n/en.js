@@ -38,6 +38,7 @@ export const en = {
   bSelectBlock: 'Select block {n} for grouping',
   bAddHint: 'Add a block below to start your workout.',
   bRepeat: 'Repetitions',
+  bPowerUnit: 'Power unit',
   bStart: 'Start',
   bEnd: 'End',
   bAt: 'Offset (s)',
