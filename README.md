@@ -168,7 +168,7 @@ Choose **Workouts → + Create workout**. You can also create your first workout
 - **Start blank** and add warm-up, steady, interval, ramp, sawtooth, recovery, free ride and cool-down blocks.
 - **Use a template** or choose **⋯ → Edit a copy** on a library workout. Only supported steps, cadence targets and messages carry over. The original and any plan progress stay intact.
 
-The chart starts at zero and shows elapsed **Time**. Choose **Blocks** above the chart to match the numbers in the list. Repetitions share a block number. Bar width always shows duration. Hover over a bar to see its step type, duration, power targets and drag controls without selecting it.
+The chart starts at zero and shows elapsed **Time**. Choose **Blocks** above the chart to match the numbers in the list. Repetitions share a block number. Bar width always shows duration. Hover over a bar to see its block and step types, duration, power targets and drag controls without selecting it. Screen readers can read the drag controls when you focus a block in the list.
 
 Choose **% FTP** (default) or **Watts** for both the chart and target fields. The dashed line marks your FTP. Type a target to see the other unit alongside it, including at both ends of a ramp. The editor remembers both axis choices for each rider. Switching either axis leaves the workout unchanged. Targets are relative to FTP, so 275 W at an FTP of 250 W saves as 110% and becomes 297 W if your FTP rises to 270 W.
 

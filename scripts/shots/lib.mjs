@@ -12,6 +12,7 @@ import { rider, backend, NOW, TIMEZONE } from './rider.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, '../..');
 export const uiDir = path.join(repo, 'ui');
+export const shape = (item) => item.evaluate((el) => el.getBoundingClientRect().toJSON());
 
 /** Playwright comes from npx (no package.json on purpose). `script` only names the command in the error. */
 export function loadPlaywright(script = 'scripts/shots/run.mjs') {

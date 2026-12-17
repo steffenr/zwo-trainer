@@ -45,22 +45,34 @@ function powerValue(p, asWatts) {
 function powerText(p, asWatts = false) {
   const value = powerValue(p, asWatts);
   if (value == null) return '—';
-  return asWatts ? value + ' W' : pct(value);
+  return asWatts ? t('bWattsShort', { n: value }) : pct(value);
+}
+
+const targetText = (p) => `${powerText(p)} FTP · ${powerText(p, true)}`;
+
+function groupType(b) {
+  if (b.steps.length > 1) return 'bIntervals';
+  if (b.repeat > 1) return b.steps[0].type === 'ramp' ? 'bSawtooth' : 'bIntervals';
+}
+
+function dragHints(hasPower) {
+  const key = OS === 'mac' ? '⌘' : t('bCtrl');
+  return [tText(hasPower ? 'bDrag' : 'bDragDuration'), `${tText('bDragFine')} · ${tText('bDragMove', { key })}`];
 }
 
 function row(b, i, selected) {
   const first = b.steps[0];
-  const grouped = b.steps.length > 1 || b.repeat > 1;
-  const sawtooth = b.repeat > 1 && b.steps.length === 1 && first.type === 'ramp';
-  const label = grouped ? html`${b.repeat} × ${tHtml(sawtooth ? 'bSawtooth' : 'bIntervals')}` : tHtml(types[first.type]);
+  const group = groupType(b);
+  const label = group ? html`${b.repeat} × ${tHtml(group)}` : tHtml(types[first.type]);
   const duration = blockTime(b);
   const power = (s) => s.p0 == null ? kind(s) : powerText(s.p0) + (isRamp(s) ? ' → ' + powerText(s.p1) : '');
   return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
     <span class="muted b-handle" aria-hidden="true">⠿</span>
-    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(grouped)}>
-    <button class="b-row" data-act="select" aria-pressed="${String(selected)}">
+    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(group)}>
+    <button class="b-row" data-act="select" aria-pressed="${String(selected)}"
+      aria-description="${dragHints(b.steps.some((s) => s.p0 != null)).join(' ')}">
       <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
-      ${sawtooth && IC.sawtooth}<b>${label}</b>
+      ${group === 'bSawtooth' && IC.sawtooth}<b>${label}</b>
       <span class="muted grow">${b.steps.length === 1 && first.p0 == null ? '' : b.steps.map(power).join(' / ')}</span><strong>${Number.isFinite(duration) ? fmtTime(duration) : '—'}</strong>
     </button></div>`;
 }
@@ -256,7 +268,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
       const { power } = drag;
       const values = (s) => html`<strong>${fmtTime(s.duration)}</strong>
         <div>${s.p0 == null ? kind(s) : html`${isRamp(s) && tHtml(power === 'p1' ? 'bEnd' : 'bStart')}
-          ${powerText(s[power])} FTP · ${powerText(s[power], true)}`}</div>`;
+          ${targetText(s[power])}`}</div>`;
       tooltip('b-comparison', drag.side, html`<span>${tHtml('bOriginal')}</span>${values(drag.s)}
         <span>${tHtml('bCurrent')}</span>${values(step())}`);
     }
@@ -331,6 +343,11 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
   }
   function dropAt(from, slot, grabbedStep) {
     move(from, slot > from ? slot - 1 : slot, grabbedStep);
+  }
+  function pastMiddle(offset, size, from, to) {
+    // Favour the direction of travel at rounded midpoints, preserving both edges of narrow bars.
+    const delta = offset - size / 2;
+    return Math.abs(delta) < Math.min(1, size / 4) ? to > from : delta > 0;
   }
   async function submit(el) {
     if (busy || el.disabled) return;
@@ -468,9 +485,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     const box = list.getBoundingClientRect();
     const top = Math.max(box.top, $('.topbar').getBoundingClientRect().bottom);
     const bottom = Math.min(box.bottom, innerHeight);
-    // At the midpoint, favour the direction of travel even with rounded pointer coordinates.
-    const delta = clientY - (rect.top + rect.height / 2);
-    const lowerHalf = Math.abs(delta) < 1 ? +target.dataset.i > +moving.item.dataset.i : delta > 0;
+    const lowerHalf = pastMiddle(clientY - rect.top, rect.height, +moving.item.dataset.i, +target.dataset.i);
     // Use a visible boundary, allowing for rounded scroll offsets.
     const canBefore = rect.top >= top - 1, canAfter = rect.bottom <= bottom + 1;
     const after = canAfter && (!canBefore || lowerHalf);
@@ -530,12 +545,11 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     hoverTimer = setTimeout(() => {
       const s = chart.w.segments[+g.dataset.i];
       const rect = chart.svg.getBoundingClientRect();
-      const target = (p) => `${powerText(p)} FTP · ${powerText(p, true)}`;
+      const group = groupType(doc.blocks[s.i]);
       tooltip('b-hover', e.clientX < rect.left + rect.width / 2 ? 'right' : 'left', html`
-        <strong>${s.label} · ${kind(s)} · ${fmtTime(s.duration)}</strong>
-        ${s.p0 != null && html`<div>${target(s.p0)}${isRamp(s) && ' → ' + target(s.p1)}</div>`}
-        <span>${tHtml(s.p0 == null ? 'bDragDuration' : 'bDrag')}</span>
-        <span>${tHtml('bDragFine')} · ${tHtml('bDragMove', { key: OS === 'mac' ? '⌘' : t('bCtrl') })}</span>`);
+        <strong>${s.label} · ${group && html`${tHtml(group)} · `}${kind(s)} · ${fmtTime(s.duration)}</strong>
+        ${s.p0 != null && html`<div>${targetText(s.p0)}${isRamp(s) && ' → ' + targetText(s.p1)}</div>`}
+        ${dragHints(s.p0 != null).map((text) => html`<span>${text}</span>`)}`);
     }, 300);
   }
   plot.onpointerleave = clearHover;
@@ -555,21 +569,29 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     line.classList.add('b-insertion');
     line.setAttribute('y2', H);
     svg.append(ghost, line);
+    document.addEventListener('scroll', repositionMove);
+  }
+  function repositionMove() {
+    positionMove(drag.pointer);
   }
   function positionMove(e) {
-    const { x, y, ghost, line } = drag;
+    drag.pointer = e;
+    const { ghost, line } = drag;
     const rect = chart.svg.getBoundingClientRect();
-    const dx = (e.clientX - x) * chart.W / rect.width;
-    const dy = (e.clientY - y) * chart.H / rect.height;
-    ghost.setAttribute('transform', `translate(${dx} ${dy})`);
-    const offset = (e.clientX - rect.left) * chart.W / rect.width;
-    const valid = offset >= 0 && offset <= chart.W && e.clientY >= rect.top && e.clientY <= rect.bottom;
+    const offset = e.clientX - rect.left;
+    const x = offset * chart.W / rect.width, y = (e.clientY - rect.top) * chart.H / rect.height;
+    drag.x ??= x;
+    drag.y ??= y;
+    ghost.setAttribute('transform', `translate(${x - drag.x} ${y - drag.y})`);
+    const valid = x >= 0 && x <= chart.W && y >= 0 && y <= chart.H &&
+      chart.svg.contains(document.elementFromPoint(e.clientX, e.clientY));
     line.style.display = valid ? '' : 'none';
     if (!valid) return;
+    const px = rect.width / chart.w.duration;
     let start = 0, slot = 0;
     for (const block of doc.blocks) {
       const length = blockTime(block);
-      if (offset < chart.x(start + length / 2)) break;
+      if (!pastMiddle(offset - start * px, length * px, drag.s.i, slot)) break;
       start += length;
       slot++;
     }
@@ -586,7 +608,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     for (const el of controls) el.inert = true;
     if (OS === 'mac' ? e.metaKey : e.ctrlKey) {
       e.preventDefault();
-      drag = { id: e.pointerId, s, x: e.clientX, y: e.clientY };
+      drag = { id: e.pointerId, s };
       startMove();
       positionMove(e);
       return;
@@ -640,6 +662,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     drag = null;
     for (const el of controls) el.inert = false;
     if (ghost) {
+      document.removeEventListener('scroll', repositionMove);
       ghost.remove();
       line.remove();
       if (slot != null) dropAt(s.i, slot, s.j);
@@ -693,6 +716,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
   return () => {
     clearHover();
     finishMove();
+    document.removeEventListener('scroll', repositionMove);
     chart?.ro.disconnect();
     document.removeEventListener('keydown', shortcut);
   };

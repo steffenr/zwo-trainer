@@ -1,7 +1,7 @@
 // Run with npx -y -p playwright node scripts/shots/builder-reorder.mjs.
 import assert from 'node:assert/strict';
 import { luminance } from '../../ui/js/components/avatar.js';
-import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
+import { loadPlaywright, loadFixture, helpers, newShotPage, shape, startServer } from './lib.mjs';
 
 async function checkContrast(row) {
   // Composite the row background and each label separately over the list surface.
@@ -78,8 +78,15 @@ async function checkReorder(browser, base, theme) {
   const cue = page.getByText('Push', { exact: true });
   await button('+ Cool-down').click();
   if (theme === 'dark') await page.getByRole('radio', { name: 'Blocks' }).click();
+  for (const [bar, round, expected] of [[bars.first(), Math.ceil, intervalsFirst], [bars.last(), Math.floor, intervalsLast]]) {
+    await moveOnChart();
+    const { x, y, width, height } = await shape(bar);
+    await page.mouse.move(round(x + width / 2), y + height * .8);
+    await page.mouse.up();
+    assert.deepEqual(await order(), expected);
+    await button('Undo').click();
+  }
   const movePointer = await moveOnChart();
-  const shape = (item) => item.evaluate((el) => el.getBoundingClientRect().toJSON());
   const startBar = await shape(bars.first()), endBar = await shape(bars.last());
   await movePointer(.98);
   assert.ok(await opacity(ghost) > 0 && await opacity(ghost) < 1);
@@ -109,6 +116,24 @@ async function checkReorder(browser, base, theme) {
     assert.equal(await insertion.count(), 0);
     assert.deepEqual(await order(), intervalsMiddle);
     assert.ok(await rows.last().getByRole('button', { pressed: true }).isVisible());
+  }
+  if (theme === 'dark') {
+    await (await moveOnChart())(.99);
+    const before = await shape(ghost);
+    const avatar = await shape(page.locator('#btn-profile'));
+    const svg = chart.locator('svg');
+    await svg.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 10));
+    const covered = await shape(svg);
+    const x = avatar.x + avatar.width / 2, y = avatar.y + avatar.height / 2;
+    assert.ok(x < covered.right && y > covered.top && y < covered.bottom);
+    await insertion.waitFor({ state: 'hidden' });
+    assert.ok(Math.abs((await shape(ghost)).y - before.y) < 1);
+    await page.mouse.move(x, y);
+    assert.ok(await insertion.isHidden());
+    await page.mouse.up();
+    assert.deepEqual(await order(), intervalsMiddle);
+    assert.equal(await ghost.count(), 0);
+    assert.equal(await insertion.count(), 0);
   }
   await button('Redo').click();
   assert.deepEqual(await order(), intervalsFirst);

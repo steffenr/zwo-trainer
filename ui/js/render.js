@@ -210,7 +210,7 @@ export class Diagram {
       const f = value / unit;
       if (value > 0) el('line', { x1: 0, x2: W, y1: y(f), y2: y(f), class: 'grid' }, svg);
       const lab = document.createElement('span');
-      lab.textContent = asPercent ? percent(value) : axes?.powerUnit === 'watts' ? value + ' W' : value;
+      lab.textContent = asPercent ? percent(value) : axes?.powerUnit === 'watts' ? t('bWattsShort', { n: value }) : value;
       lab.style.top = `${(y(f) / H) * 100}%`;
       axis.append(lab);
     }
@@ -276,7 +276,7 @@ export class Diagram {
     for (let sec = 0; sec <= total; sec += step) {
       if (sec !== total && (total - sec) * width < 64 * total) break;
       const lab = document.createElement('span');
-      lab.textContent = step < 60 ? sec + ' s' : sec / 60 + ' min';
+      lab.textContent = step < 60 ? t('bSecondsShort', { n: sec }) : t('bMinutesShort', { n: sec / 60 });
       if (sec === total) lab.style.right = '0';
       else lab.style.left = `${100 * sec / total}%`;
       this.labels.append(lab);

@@ -1,6 +1,6 @@
 // Run with npx -y -p playwright node scripts/shots/builder-chart.mjs.
 import assert from 'node:assert/strict';
-import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
+import { loadPlaywright, loadFixture, helpers, newShotPage, shape, startServer } from './lib.mjs';
 
 async function checkChart(browser, base, theme, language, viewport) {
   const { page, context, errors } = await newShotPage(browser, { base, theme, fixture: loadFixture(), viewport,
@@ -15,7 +15,6 @@ async function checkChart(browser, base, theme, language, viewport) {
   const chart = page.locator('.b-chart');
   const details = page.locator('.b-overview summary');
   const extra = page.locator('.b-extra');
-  const shape = (item) => item.evaluate((el) => el.getBoundingClientRect().toJSON());
   assert.ok((await shape(metrics)).bottom <= (await shape(chart)).top);
   const notes = page.locator('.b-notes');
   const selected = page.locator('.b-selected');
@@ -49,6 +48,11 @@ async function checkChart(browser, base, theme, language, viewport) {
   assert.deepEqual(await shape(ftpLine), reference);
   await page.locator('#b-unit .on').press('ArrowLeft');
   assert.equal(await xLabels.first().innerText(), '0 min');
+  await field('sec').fill('30');
+  await field('min').fill('0');
+  await xLabels.filter({ hasText: /^30 s$/ }).waitFor();
+  await field('min').fill('5');
+  await field('sec').fill('0');
   if (language === 'en') {
     async function checkTimes() {
       const bounds = await shape(chart);
@@ -93,11 +97,14 @@ async function checkChart(browser, base, theme, language, viewport) {
     return text;
   }
   await s.click('[data-type=sawtooth]');
+  assert.doesNotMatch(await page.locator('.b-overview').innerText(), /Ctrl|Strg|⌘|Shift|Umschalt|Maj/);
+  const instructions = (index) => page.locator('.b-block').nth(index).getByRole('button').getAttribute('aria-description');
+  assert.match(await instructions(0), /(power|Leistung|puissance).*(Shift|Umschalt|Maj).*(Ctrl|Strg|⌘)/);
   assert.match(await hover(0), /1.*(Steady state|Konstante Belastung|Effort constant).*5:00.*75\s*%.*150 W/s);
   assert.equal(await field('repeat').inputValue(), '3');
   await metrics.hover();
   await checkClean();
-  assert.match(await hover(2), /2.*Ramp.*1:00.*100\s*%.*200 W.*150\s*%.*300 W/s);
+  assert.match(await hover(2), /2.*(Sawtooth|Sägezahn|Dents de scie).*Ramp.*1:00.*100\s*%.*200 W.*150\s*%.*300 W/s);
   await page.mouse.down();
   await checkClean();
   await page.mouse.up();
@@ -225,6 +232,7 @@ async function checkChart(browser, base, theme, language, viewport) {
   const freeHelp = await hover(2);
   assert.match(freeHelp, /3.*(Free ride|Freies Fahren|Sortie libre).*5:13/s);
   assert.doesNotMatch(freeHelp, /FTP| W\b|%|power|Leistung|puissance/i);
+  assert.doesNotMatch(await instructions(2), /power|Leistung|puissance/);
   const free = await grab(2);
   await free.move(0, 20);
   await page.mouse.up();
@@ -241,6 +249,7 @@ async function checkChart(browser, base, theme, language, viewport) {
   assert.equal(await field('p0').count(), 0);
 
   await s.click('[data-type=intervals]');
+  assert.match(await hover(5), /4.*Interva.*(Steady state|Konstante Belastung|Effort constant).*3:00/s);
   const effort = await grab(5);
   await effort.move(effort.box.width * .19, 0);
   assert.match(await tip.innerText(), /3:00.*115\s*%.*230 W.*3:30/s);
