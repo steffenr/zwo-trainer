@@ -423,6 +423,33 @@ mod tests {
     }
 
     #[test]
+    fn sawtooth_roundtrips_as_consecutive_ramps_and_one_editor_block() {
+        let root = temp_root();
+        let doc: Document = serde_json::from_value(json!({
+            "name": "Climbs", "blocks": [{"repeat": 3, "steps": [{
+                "type": "ramp", "duration": 60, "p0": 1.0, "p1": 1.5, "cadence": 90,
+                "texts": [{"t": 10, "msg": "Climb!"}]
+            }]}]
+        }))
+        .unwrap();
+        let expected = json!(doc);
+        let saved = save(&root, doc, None).unwrap();
+        let xml = fs::read_to_string(root.join(&saved.file)).unwrap();
+        assert_eq!(xml.matches("<Ramp ").count(), 3);
+        let loaded = library::load(&root, &saved.file).unwrap();
+        assert_eq!(json!(loaded.editor.unwrap().document), expected);
+        assert_eq!(loaded.workout.duration, 180);
+        assert_eq!(loaded.workout.segments.len(), 3);
+        for (s, start) in loaded.workout.segments.iter().zip([0, 60, 120]) {
+            assert_eq!((s.kind, s.start, s.duration), ("ramp", start, 60));
+            assert_eq!((s.p0, s.p1, s.cadence), (Some(1.0), Some(1.5), Some(90)));
+            assert_eq!(s.texts[0].t, 10.0);
+            assert_eq!(s.texts[0].msg, "Climb!");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn roundtrip_copy_and_conflict() {
         let root = temp_root();
         let saved = save(&root, sample(), None).unwrap();

@@ -50,14 +50,17 @@ function powerText(p, asWatts = false) {
 
 function row(b, i, selected) {
   const first = b.steps[0];
+  const grouped = b.steps.length > 1 || b.repeat > 1;
+  const sawtooth = b.repeat > 1 && b.steps.length === 1 && first.type === 'ramp';
+  const label = grouped ? html`${b.repeat} × ${tHtml(sawtooth ? 'bSawtooth' : 'bIntervals')}` : tHtml(types[first.type]);
   const duration = blockTime(b);
   const power = (s) => s.p0 == null ? kind(s) : powerText(s.p0) + (isRamp(s) ? ' → ' + powerText(s.p1) : '');
   return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
     <span class="muted b-handle" aria-hidden="true">⠿</span>
-    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(b.repeat > 1 || b.steps.length > 1)}>
+    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(grouped)}>
     <button class="b-row" data-act="select" aria-pressed="${String(selected)}">
       <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
-      <b>${b.steps.length > 1 || b.repeat > 1 ? b.repeat + ' × ' + t('bIntervals') : kind(first)}</b>
+      ${sawtooth && IC.sawtooth}<b>${label}</b>
       <span class="muted grow">${b.steps.length === 1 && first.p0 == null ? '' : b.steps.map(power).join(' / ')}</span><strong>${Number.isFinite(duration) ? fmtTime(duration) : '—'}</strong>
     </button></div>`;
 }

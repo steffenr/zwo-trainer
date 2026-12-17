@@ -130,6 +130,8 @@
     border-color: var(--accent); background: var(--surface); box-shadow: var(--shadow);
   }
   &:hover:not(.on) { background: var(--surface-2); }
+  & svg { color: var(--muted); }
+  &:hover svg { color: var(--text); }
   & button { background: none; border: none; color: inherit; font: inherit; flex: 1; min-width: 0; padding: 12px 0; cursor: pointer; text-align: left; }
   & .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 }

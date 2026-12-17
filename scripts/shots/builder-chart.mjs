@@ -34,7 +34,7 @@ async function checkChart(browser, base, theme, language, viewport) {
   async function grab(index, fraction = .25) {
     const bar = bars.nth(index);
     await chart.scrollIntoViewIfNeeded();
-    const box = await shape(bar.locator(':scope > path'));
+    const box = await shape(bar.locator('path:visible'));
     const x = box.x + box.width * fraction, y = box.y + box.height * .8;
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -44,6 +44,22 @@ async function checkChart(browser, base, theme, language, viewport) {
     assert.equal(await tip.count(), 0);
     assert.equal(await original.count(), 0);
   }
+  await s.click('[data-type=sawtooth]');
+  for (const cancel of [true, false]) {
+    const middleRamp = await grab(2, .75);
+    await middleRamp.move(0, -middleRamp.box.height / 10);
+    for (const index of [1, 2, 3]) {
+      const bar = await shape(bars.nth(index).locator('path:visible'));
+      assert.ok(Math.abs(bar.height - middleRamp.box.height * .9) < 1);
+    }
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal(await field('p1').inputValue(), cancel ? '150' : '135');
+    await checkClean();
+  }
+  await s.click('[data-act=undo]');
+  assert.equal(await field('p1').inputValue(), '150');
+  await s.click('[data-act=undo]');
   const steady = await grab(0, .49);
   await steady.move(0, steady.box.height * .13);
   assert.equal(await field('p0').inputValue(), '85');
