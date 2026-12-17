@@ -223,10 +223,11 @@ function routeView() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
   $('#view').classList.toggle('wide', view === 'builder' || (mode() === 'workouts' && !view));
-  if (view === 'builder') {
+  if (view === 'builder' || view === 'planner') {
     const host = document.createElement('section');
     $('#view').replaceChildren(host);
-    import('./views/builder.js').then(({ renderBuilder }) => {
+    const screen = view === 'planner' ? import('./views/planner.js') : import('./views/builder.js');
+    screen.then(({ renderBuilder }) => {
       if (host.isConnected) builderCleanup = renderBuilder(host, decodeURIComponent(rest.join('/')));
     }).catch((e) => toast(String(e)));
     return;

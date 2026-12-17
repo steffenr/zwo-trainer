@@ -1,0 +1,227 @@
+// Exercise the four-step workflow against the Tauri mock, with no external requests.
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
+import { rider } from './rider.mjs';
+
+const server = await startServer();
+const browser = await loadPlaywright().chromium.launch();
+async function open(theme, language, empty = false) {
+  const fixture = loadFixture();
+  if (empty) Object.assign(fixture.library, { plans: [], singles: [], exists: false });
+  fixture.otherProfiles = [{ ...rider(), id: 'p_jo', name: 'Jo' }];
+  const { page, context, errors } = await newShotPage(browser, { fixture, theme, viewport: [900, 640],
+    tweakRider: (p) => { p.settings.language = language; } });
+  page.setDefaultTimeout(4000);
+  page.on('pageerror', (e) => console.error(e));
+  page.on('request', (req) => assert.ok(req.url().startsWith(server.base), req.url()));
+  const s = helpers(page, server.base, theme);
+  await s.open();
+  const field = (name) => page.locator(`[name="${name}"]`);
+  const act = (key) => page.locator(`[data-act="${key}"]:visible`).first();
+  const next = () => act('next').press('Enter');
+  const finish = async () => {
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+    await context.close();
+  };
+  return { page, s, field, act, next, finish };
+}
+
+async function workflow() {
+  const { page, field, act, next, s, finish } = await open('light', 'en');
+  const current = async () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
+  const before = await current();
+  const start = performance.now();
+  await page.getByRole('button', { name: /Create plan/ }).click();
+  await field('ftp').waitFor();
+  console.log('Open', Math.round(performance.now() - start), 'ms');
+  assert.equal(await field('ftp').inputValue(), '265');
+  await field('ftp').fill('250');
+  await field('hours').fill('5');
+  await next();
+  assert.equal(await field('weeks').inputValue(), '12');
+  await field('goal').selectOption('ftp');
+  await act('back').click();
+  assert.equal(await field('ftp').inputValue(), '250');
+  await next();
+  await next();
+  await field('day6').selectOption('outdoor');
+  await field('minutes6').selectOption('120');
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('20min');
+  assert.ok(await act('next').isDisabled());
+  assert.match(await page.getByRole('status').filter({ hasText: '75 min' }).first().innerText(), /75 min/);
+  await field('tests').selectOption('off');
+  const generate = performance.now();
+  await next();
+  await act('save-plan').waitFor();
+  console.log('Generate', Math.round(performance.now() - generate), 'ms');
+  const review = () => page.locator('#view').innerText();
+  const original = await review();
+  assert.match(original, /Outdoor estimate/);
+  await act('inspect').click();
+  assert.match(await page.getByRole('dialog').innerText(), /IF[\s\S]* W/);
+  await s.key('Escape');
+  const swap = performance.now();
+  await act('swap').press('Enter');
+  await act('undo').waitFor();
+  console.log('Swap', Math.round(performance.now() - swap), 'ms');
+  const changed = await review();
+  assert.notEqual(changed, original);
+  await page.reload();
+  await act('undo').waitFor();
+  assert.equal(await review(), changed);
+  await act('undo').click();
+  assert.equal(await review(), original);
+  await act('again').click();
+  await page.waitForFunction((previous) => document.querySelector('#view').innerText !== previous, original);
+  assert.notEqual(await review(), original);
+  await act('back').click();
+  await field('minutes4').selectOption('30');
+  assert.equal(await act('save-plan').count(), 0);
+  await next();
+  await field('name').fill('base-builder-6wk');
+  await page.evaluate(() => { window.__shots.saveError = 'disk full'; });
+  await act('save-plan').click();
+  await page.getByText('disk full').first().waitFor();
+  await page.reload();
+  assert.equal(await field('name').inputValue(), 'base-builder-6wk');
+  await act('save-plan').click();
+  await page.getByRole('dialog').getByText('Cancel').click();
+  await s.tick(300);
+  await act('save-plan').click();
+  await page.getByRole('dialog').getByText('Save plan').click();
+  await act('start-plan').waitFor();
+  const saved = await page.evaluate(() => window.__shots.plan);
+  assert.equal(saved.name, 'base-builder-6wk (2)');
+  assert.equal(saved.weeks.length, 12);
+  assert.ok(saved.weeks.flat().every((s) => [2, 4].includes(s.day)));
+  assert.match(saved.overview, /Saturday · Outdoor estimate/);
+  assert.doesNotMatch(JSON.stringify(saved), /Lena|seed|weight|riderType|weaknesses/);
+  assert.deepEqual(await current(), before);
+  await act('start-plan').click();
+  await s.click('#modal [data-r="1"]');
+  assert.equal((await current()).activePlan, saved.name);
+  await page.locator('#plan-filter').selectOption('own');
+  assert.equal(await page.locator('#plan-grid a').count(), 1);
+  await page.locator('#plan-grid a').click();
+  await act('menu').click();
+  await page.getByText('Create similar plan').click();
+  assert.equal(await field('ftp').inputValue(), '250');
+  await next();
+  assert.equal(await field('goal').inputValue(), 'ftp');
+  await next();
+  assert.equal(await field('minutes4').inputValue(), '30');
+  await act('reset').click();
+  await page.getByRole('dialog').getByText('Cancel').click();
+  await s.tick(300);
+  assert.equal(await field('minutes4').inputValue(), '30');
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_jo"] [data-act=switch]');
+  await page.locator('#plan-filter').selectOption('own');
+  assert.equal(await page.locator('#plan-grid a').count(), 0);
+  await act('create-plan').click();
+  assert.equal(await field('ftp').inputValue(), '265');
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_lena"] [data-act=switch]');
+  await page.evaluate(() => { window.__shots.folder = '/second'; });
+  await s.click('#btn-settings');
+  await s.click('#tab-app');
+  await s.click('[data-act=dir]');
+  await s.key('Escape');
+  await page.locator('#plan-filter').selectOption('own');
+  assert.equal(await page.locator('#plan-grid a').count(), 0);
+  await page.evaluate(() => { window.__shots.folder = '/Users/lena/Training/Workouts'; });
+  await s.click('#btn-settings');
+  await s.click('#tab-app');
+  await s.click('[data-act=dir]');
+  await s.key('Escape');
+  await page.locator('#plan-filter').selectOption('own');
+  assert.equal(await page.locator('#plan-grid a').count(), 1);
+  await page.locator('#plan-filter').selectOption('');
+
+  await page.locator('a[href="#/plan/base-builder-6wk"]').first().click();
+  await act('start-plan').click();
+  await s.click('#modal [data-r="1"]');
+  assert.deepEqual((await current()).plans[before.activePlan], before.plans[before.activePlan]);
+  await page.locator('#plan-filter').selectOption('own');
+  await page.locator('#plan-grid a').click();
+  await act('more').click();
+  await s.click('[data-act=build]');
+  await s.click('#modal [data-r="1"]');
+  await act('save').click();
+  await page.getByText('My Workouts', { exact: true }).first().waitFor();
+  await finish();
+}
+
+async function matrix(language, theme) {
+  const { page, field, act, next, finish } = await open(theme, language, true);
+  const fit = async () => {
+    for (const [width, height] of [[1920,1080], [1360,880], [900,640]]) {
+      await page.setViewportSize({ width, height });
+      const overflow = await page.evaluate(() => [...document.querySelectorAll('#view, #view button, #view select, #view label, #view summary')]
+        .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText.slice(0, 60)));
+      assert.deepEqual(overflow, [], [language, theme, width].join(' '));
+    }
+  };
+  await act('create-plan').press('Enter');
+  await field('ftp').waitFor();
+  await fit();
+  await next();
+  await field('weeks').selectOption('16');
+  await page.locator('summary').press('Enter');
+  await fit();
+  await next();
+  for (const day of [2, 4, 6]) await field('day' + day).selectOption('rest');
+  assert.ok(await act('next').isDisabled());
+  await field('day7').selectOption('indoor');
+  await field('minutes7').selectOption('90');
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('ramp-lite');
+  await fit();
+  await next();
+  await act('save-plan').waitFor();
+  assert.equal(await page.locator('[data-act=week]').count(), 16);
+  assert.equal(await act('swap').count(), 0);
+  await page.locator('[data-act=week]').last().press('Space');
+  assert.ok(await page.evaluate(() => document.activeElement.tagName === 'SUMMARY' && document.activeElement.parentElement.open));
+  await fit();
+  await page.evaluate(() => { window.__shots.folder = null; });
+  await act('save-plan').click();
+  assert.ok(await field('name').isVisible());
+  await page.evaluate(() => { window.__shots.folder = '/new'; });
+  await act('save-plan').press('Enter');
+  await act('start-plan').waitFor();
+  const saved = await page.evaluate(() => window.__shots.plan);
+  assert.equal(saved.root, '/new');
+  assert.equal(saved.weeks.at(-1)[0].protocol, 'ramp-lite');
+  assert.ok(saved.weeks.every((week) => week.length === 1 && week[0].day === 7));
+  assert.match(saved.overview, { en: /Sunday/, de: /Sonntag/, fr: /dimanche/ }[language]);
+  await finish();
+}
+
+async function refreshError() {
+  const { page, act, next, finish } = await open('dark', 'en');
+  await act('create-plan').click();
+  await next();
+  await next();
+  await next();
+  await page.evaluate(() => { window.__shots.scanError = 'refresh error'; });
+  await act('save-plan').click();
+  await page.getByText(/Plan saved in/).first().waitFor();
+  await act('create-plan').click();
+  await page.locator('[name=ftp]').waitFor();
+  assert.equal(await act('save-plan').count(), 0);
+  await finish();
+}
+
+try {
+  await workflow();
+  await refreshError();
+  for (const language of ['en', 'de', 'fr']) for (const theme of ['light', 'dark']) await matrix(language, theme);
+  console.log('Planner workflow, recovery and 18 layouts passed.');
+} finally {
+  await browser.close();
+  server.close();
+}

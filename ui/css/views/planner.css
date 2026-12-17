@@ -1,0 +1,55 @@
+.planner {
+  & .section-head { margin-bottom: 8px; }
+  & .back { margin: 0; }
+  & .b-generator { gap: 16px; }
+  & .b-generator .b-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  & .b-generator details .b-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  & h1 { font-size: 22px; }
+  & .pl-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  & .pl-days select { margin-top: 6px; padding-inline: 6px; }
+  & [role=status] { font-size: var(--fs-sm); color: var(--text-2); }
+  & [role=status]:empty { display: none; }
+}
+.pl-steps {
+  display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0 0 16px; padding: 0;
+  & li { padding: 10px 0; color: var(--muted); font-size: var(--fs-md); border-bottom: 2px solid var(--line); }
+  & [aria-current=step] { color: var(--accent); border-color: currentColor; font-weight: 650; }
+}
+.pl-load, .pl-week { margin-top: 12px; }
+.pl-totals {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  & strong { display: block; margin-top: 6px; font-size: var(--fs-lg); }
+}
+.pl-load h2 { font-size: var(--fs-md); margin: 14px 0 4px; }
+.pl-bars {
+  display: flex; gap: 4px; align-items: stretch;
+  & button {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: end; align-items: center;
+    font: inherit; font-size: var(--fs-sm); color: var(--text-2); border: 0; border-radius: var(--r-md);
+    background: none; padding: 4px; cursor: pointer;
+    &:hover { background: var(--surface-2); }
+    & span { background: var(--accent); width: 75%; max-width: 54px; margin: 6px auto; border-radius: 4px 4px 0 0; }
+    &.recovery span { background: var(--z2-ink); }
+  }
+}
+.pl-week {
+  scroll-margin-top: calc(var(--topbar-h) + 10px);
+  & summary .meta { float: right; font-weight: 400; }
+  & .pl-session {
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: 120px minmax(0, 1fr) 155px; align-items: center; gap: 12px;
+    & .b-row { justify-content: end; }
+    & .meta { display: block; }
+  }
+}
+.pl-detail {
+  display: grid; grid-template-columns: 1fr 36%; align-items: center; gap: 14px; overflow-wrap: anywhere;
+  color: var(--text); font: inherit; text-align: left; font-weight: 600; cursor: pointer; border: 0; background: none; padding: 0;
+  &:hover { color: var(--accent); }
+  & .mini { height: 38px; }
+}
+.pl-profile .mini { margin-top: 12px; height: 100px; }
+.pl-targets { padding: 0; list-style: none; line-height: 1.8; font-size: var(--fs-md); }
+@media (max-width: 1040px) {
+  .planner .pl-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

@@ -20,6 +20,7 @@ import { openSettings } from './views/settings.js';
 import { autoConnect } from './devices.js';
 import { refreshServices } from './connections.js';
 import { scheduleSync } from './sync.js';
+import { forgetPlanner } from './builder/plans.js';
 import { storeDraft } from './builder/drafts.js';
 
 export { renderProfileChip, whoIsRiding, profileMenu };
@@ -147,6 +148,7 @@ function profileMenu() {
       if (await confirmDialog(t('deleteRiderQ', { name: p.name }), t('deleteRiderText'), t('delete'), true)) {
         const updated = await invoke('delete_profile', { id });
         storeDraft(id, null);
+        forgetPlanner(id);
         await afterProfileChange(updated);
       } else profileMenu();
     },

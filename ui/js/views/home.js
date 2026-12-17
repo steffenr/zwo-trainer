@@ -9,6 +9,7 @@ import { html, raw, tHtml, tText, mount } from '../html.js';
 import { badge } from '../components/indicators.js';
 import { $, library, state, bounds, planById, planProgress, lastRidden, lastRiddenText } from '../core.js';
 import { bindActions } from '../actions.js';
+import { planRecipe } from '../builder/plans.js';
 import { isPlan, planMeta, progressBar, weekDay } from './parts.js';
 
 export { renderHome, renderEmpty };
@@ -55,6 +56,7 @@ function planCard(p) {
   return html`<a class="plan-card card ${isActive ? 'active' : ''}" href="#/plan/${encodeURIComponent(p.id)}">
         <div class="pc-top"><h3>${p.name}</h3>${isActive ? badge(tHtml('badgeActive')) : pp.finished && badge(tHtml('badgeDone'), 'ok')}</div>
         <div class="meta">${raw(planMeta(p))}</div>
+        ${planRecipe(p.id) && badge(tHtml('plOwn'), 'muted')}
         ${p.description && html`<p class="pc-desc">${markdownSummary(p.description, 110)}</p>`}
         ${pp.started && progressBar(pp, p.id)}
       </a>`;
@@ -73,7 +75,11 @@ function renderHome() {
     <section class="section">
       <div class="section-head">
         <h2>${tHtml('plans')} <small>${plans.length}</small></h2>
-        <input type="search" id="plan-search" placeholder="${tText('filterPlans')}" autocomplete="off">
+        <div class="b-row">
+          <select id="plan-filter" aria-label="${tText('filterPlans')}"><option value="">${tHtml('allPlans')}</option><option value="own">${tHtml('plOwn')}</option></select>
+          <input type="search" id="plan-search" aria-label="${tText('filterPlans')}" placeholder="${tText('filterPlans')}" autocomplete="off">
+          <button class="btn primary" data-act="create-plan">+ ${tHtml('plCreate')}</button>
+        </div>
       </div>
       <div class="plan-grid" id="plan-grid"></div>
       ${collections > 0 && html`<p class="muted small coll-note">${tHtml('collNote', { n: collections, workouts: workoutsLink() })}</p>`}
@@ -81,11 +87,13 @@ function renderHome() {
   const grid = $('#plan-grid');
   const draw = (q = '') => {
     const ql = q.toLowerCase();
-    const shown = plans.filter((p) => !ql || p.name.toLowerCase().includes(ql) || p.id.toLowerCase().includes(ql));
+    const shown = plans.filter((p) => (!$('#plan-filter').value || planRecipe(p.id)) &&
+      (!ql || p.name.toLowerCase().includes(ql) || p.id.toLowerCase().includes(ql)));
     mount(grid, shown.length ? html`${shown.map(planCard)}` : html`<p class="muted">${tHtml('noPlansMatch')}</p>`);
   };
   draw();
   $('#plan-search').oninput = (e) => draw(e.target.value);
+  $('#plan-filter').onchange = () => draw($('#plan-search').value);
   bindActions(v);
 }
 
@@ -95,6 +103,6 @@ function renderEmpty() {
   const dir = html`<code>${library.root}</code>`;
   mount($('#view'), html`<section class="hero card empty"><h1>${tHtml(missing ? 'emptyChoose' : 'emptyNone')}</h1>
     <p>${tHtml(missing ? 'emptyMissing' : 'emptyNoFiles', { dir })} ${tHtml('emptyHint')}</p>
-    <div class="upnext-actions" style="margin-top:16px"><button class="btn primary" data-act="pick-dir">${tHtml('chooseFolder')}</button><button class="btn ghost" data-act="create-workout">+ ${tHtml('bCreate')}</button></div></section>`);
+    <div class="upnext-actions" style="margin-top:16px"><button class="btn primary" data-act="pick-dir">${tHtml('chooseFolder')}</button><button class="btn ghost" data-act="create-workout">+ ${tHtml('bCreate')}</button><button class="btn ghost" data-act="create-plan">+ ${tHtml('plCreate')}</button></div></section>`);
   bindActions($('#view'));
 }

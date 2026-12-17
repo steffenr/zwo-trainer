@@ -6,6 +6,7 @@
 // Import cycles with app.js (api, route, setMode …) and with the views (they bind their actions here, and
 // actions open the preview or redraw the history). Safe because nothing from those modules is used while
 // this module is evaluated: VIEW_ACTIONS only holds functions that run on a click.
+import { saveRecipe } from './builder/plans.js';
 import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
 import { html, tHtml, mount } from './html.js';
@@ -46,6 +47,7 @@ const VIEW_ACTIONS = {
   'start-plan': (el) => activatePlan(el.dataset.plan),
   'restart-plan': (el) => { delete state.plans[el.dataset.plan]; return activatePlan(el.dataset.plan); },
   'create-workout': () => { location.hash = '#/builder'; },
+  'create-plan': (el) => { location.hash = '#/planner' + (el.dataset.plan ? '/' + encodeURIComponent(el.dataset.plan) : ''); },
   'mode-workouts': () => setMode('workouts'),
   'pause-plan': async () => {
     if (await confirmDialog(t('leavePlanQ'), t('leavePlanText'), t('leavePlan'))) { state.activePlan = null; await api.saveState(); route(); }
@@ -228,6 +230,7 @@ async function trashItem(rel, isFolder) {
   const inFolder = (f) => (isFolder ? f.startsWith(`${rel}/`) : f === rel);
   state.favorites = favs().filter((f) => !inFolder(f));
   if (isFolder) {
+    saveRecipe(rel, null);
     delete state.plans[rel];
     if (state.activePlan === rel) state.activePlan = null;
     if (wf.folder === rel) wf.folder = '';
