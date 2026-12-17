@@ -38,6 +38,20 @@ const mode = (m, more) => (p) => { p.settings.mode = m; more?.(p); };
 export default [
   // ---------------------------------------------------------------- screens (1600 × 1000 frames)
   { name: 'home', about: 'Plans home: active plan, up next, plan cards', async run(s) { await s.open(); } },
+  {
+    name: 'planner', about: 'Offline plan preview with indoor and outdoor load, recovery weeks and workout profiles',
+    async run(s) {
+      await s.open('#/planner');
+      await s.page.locator('[name=hours]').fill('5');
+      await s.click('[data-act=next]');
+      await s.page.locator('[name=goal]').selectOption('ftp');
+      await s.click('[data-act=next]');
+      await s.page.locator('[name=day6]').selectOption('outdoor');
+      await s.page.locator('[name=minutes6]').selectOption('120');
+      await s.click('[data-act=next]');
+      await s.wait('[data-act=save-plan]');
+    },
+  },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
   {
     name: 'workouts', about: 'Workout library with Custom Workouts, plans and collections', rider: mode('workouts'),

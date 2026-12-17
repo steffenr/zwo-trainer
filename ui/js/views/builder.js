@@ -12,11 +12,11 @@ import { miniProfile, fmtTime } from '../render.js';
 import { fromWorkout, stats, weeklyHours, variants } from '../builder/model.js';
 import { editWorkout } from '../builder/editor.js';
 import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
+import { engineData } from '../builder/engine/data.js';
 import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
 
 const categories = ['auto', 'recovery', 'endurance', 'tempo', 'sweetspot', 'threshold', 'vo2max', 'anaerobic', 'sprint'];
 const label = (v) => t(`builder.${v}`);
-let data;
 
 function options(values, selected) {
   return values.map((v) => html`<option value="${v}" ${v === selected && 'selected'}>${label(v)}</option>`);
@@ -209,7 +209,7 @@ export function renderBuilder(host, file) {
       changed = false;
       button.setAttribute('aria-disabled', 'true');
       try {
-        data ??= await fetch(new URL('../builder/engine/data.json', import.meta.url)).then((r) => r.json());
+        const data = await engineData();
         if (changed || !form.isConnected || !active()) return;
         const seed = Math.floor(Math.random() * 2 ** 32);
         const { category, durMin, intensity, cadence } = prefs;

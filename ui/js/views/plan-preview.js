@@ -1,0 +1,85 @@
+// The preview and the shared Markdown overview use the same session totals.
+import { bounds, openModal } from '../core.js';
+import { bindActions } from '../actions.js';
+import { html, raw, tHtml } from '../html.js';
+import { t, getLocale } from '../i18n/index.js';
+import { dialogHead } from '../components/dialog.js';
+import { miniProfile, fmtDur } from '../render.js';
+import { expand } from '../builder/model.js';
+import { segmentText } from './parts.js';
+
+export function weekday(day) {
+  return new Date(2024, 0, day).toLocaleDateString(getLocale(), { weekday: 'long' }); // Jan 1 was Monday.
+}
+
+export function load(sessions) {
+  return { minutes: sessions.reduce((n, s) => n + s.minutes, 0), tss: sessions.reduce((n, s) => n + s.tss, 0) };
+}
+const metrics = ({ minutes, tss }) => `${fmtDur(minutes * 60)} · ${tss} TSS`;
+const totals = (sessions) => `${t('plSessions')} · ${sessions.length}  /  ${metrics(load(sessions))}`;
+const phase = (week) => t({ base: 'plBase', build: 'plBuild', peak: 'plPeak' }[week.phase]) +
+  (week.kind === 'recovery' ? ' · ' + t('bRecovery') : '');
+const heading = (week, i) => t('weekN', { n: i + 1 }) + ' · ' + phase(week);
+const short = (input, sessions) => input.days.some((d) => d.minutes > (sessions.find((s) => s.day === d.day)?.minutes || 0));
+
+export function overview({ plan, input }) {
+  const lines = [t('bGoal') + ' · ' + t(`builder.${input.goal}`), '', t('plEase')];
+  for (const [i, week] of plan.weeks.entries()) {
+    lines.push('', '## ' + heading(week, i), '', totals(week.sessions), '');
+    for (const s of week.sessions) {
+      lines.push(`- ${weekday(s.day)} · ${s.outdoor ? t('plEstimate') : s.name} · ${metrics(s)}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+function profile(segments, height) {
+  return raw(miniProfile(segments.map((s) => [s.duration, s.p0, s.p1]), bounds(), { width: height * 6, height }));
+}
+
+export function inspect(s, ftp) {
+  const { segments } = expand(s.blocks);
+  const modal = openModal(html`${dialogHead(s.name)}
+    <p class="meta">${metrics(s)} · ${s.intensity.toFixed(2)} IF</p>
+    <div class="pl-profile">${profile(segments, 100)}</div>
+    <ol class="pl-targets">${segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>`, 'wide');
+  bindActions(modal);
+}
+
+function sessionRow(s, week, index, undo) {
+  const pos = html`data-week="${week}" data-index="${index}"`;
+  return html`<div class="pl-session">
+    <strong>${weekday(s.day)}</strong>
+    ${s.outdoor ? html`<span>${tHtml('plEstimate')}</span><span class="meta">${metrics(s)}</span>` : html`
+      <button class="pl-detail" data-act="inspect" ${pos}>
+        <span>${s.name}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
+        ${profile(expand(s.blocks).segments, 38)}
+      </button>
+      ${!s.protocol && html`<div class="b-row">
+        <button class="btn sm" data-act="swap" ${pos}>${tHtml('plSwap')}<span class="sr-only"> ${s.name}</span></button>
+        ${undo?.week === week && undo.index === index && html`<button class="btn ghost sm" data-act="undo" ${pos}>${tHtml('bUndo')}</button>`}
+      </div>`}`}
+  </div>`;
+}
+
+export function preview({ plan, input, undo }, open) {
+  const sessions = plan.weeks.flatMap((w) => w.sessions);
+  const loads = plan.weeks.map((w) => load(w.sessions).tss);
+  const max = Math.max(...loads, 1);
+  const total = (key, rows) => html`<div><div class="eyebrow">${tHtml(key)}</div>
+    <strong>${metrics(load(rows))}</strong><div class="meta">${tHtml('plSessions')} · ${rows.length}</div></div>`;
+  return html`<section class="card pl-load">
+    <div class="pl-totals">${total('plIndoor', sessions.filter((s) => !s.outdoor))}
+      ${total('plEstimate', sessions.filter((s) => s.outdoor))}${total('plTotal', sessions)}</div>
+    <h2>${tHtml('plLoad')}</h2>
+    <div class="pl-bars">${plan.weeks.map((w, i) => html`<button data-act="week" aria-controls="week-${i}"
+      aria-label="${heading(w, i)} · ${loads[i]} TSS" class="${w.kind}">
+      <b>${loads[i]}</b><span style="height:${Math.round(72 * loads[i] / max)}px"></span>
+      ${i + 1}</button>`)}</div>
+  </section>
+  ${plan.weeks.map((w, i) => html`<details class="card pl-week" id="week-${i}" ${(open ? open.includes('week-' + i) : i === 0) && 'open'}>
+    <summary>${heading(w, i)} <span class="meta">${totals(w.sessions)}</span></summary>
+    ${short(input, w.sessions) && html`<p class="meta">${tHtml('plEase')}</p>`}
+    ${w.sessions.map((s, j) => sessionRow(s, i, j, undo))}
+  </details>`)}`;
+}

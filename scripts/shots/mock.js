@@ -61,13 +61,41 @@ export function tauriMock(data) {
     app_state: appState,
     save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
     switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },
-    scan_library: () => shots.missing ? { ...data.library, exists: false, plans: [], singles: [] } : data.library,
+    scan_library: () => {
+      if (shots.scanError) throw shots.scanError;
+      return shots.missing ? { ...data.library, exists: false, plans: [], singles: [] } : data.library;
+    },
     pick_zwo_dir: () => {
       if (shots.folder === null) return null;
       shots.missing = false;
       data.library.exists = true;
       profile.settings.zwoDir = data.library.root = shots.folder ?? data.library.root;
       return data.library.root;
+    },
+    save_plan: async (args) => {
+      shots.plan = structuredClone(args);
+      const { name: id, root, weeks, overview } = args;
+      if (shots.saveError) throw shots.saveError;
+      if (root !== data.library.root) throw 'Workouts folder changed.';
+      const taken = (name) => data.library.plans.some((p) => p.id === name);
+      if (taken(id)) {
+        let n = 2;
+        while (taken(id + ' (' + n + ')')) n++;
+        return { suggestion: id + ' (' + n + ')' };
+      }
+      const { expand } = await import('/js/builder/model.js');
+      const { classify, estimateTss } = await import('/js/zwo.js');
+      const workouts = weeks.flatMap((rows, i) => rows.map(({ day, blocks, name, protocol }) => {
+        const { duration, segments } = expand(blocks);
+        const file = id + '/Week' + String(i + 1).padStart(2, '0') + '_Day0' + day + '_' + name + '.zwo';
+        const tags = protocol ? ['zwoTrainer:test:' + protocol] : [];
+        data.workouts[file] = { file, workout: { name, duration, segments, tags } };
+        return { file, name, title: name, week: i + 1, day, duration, tss: estimateTss(segments),
+          zone: classify(segments), profile: segments.map((s) => [s.duration, s.p0, s.p1]) };
+      }));
+      data.library.plans.push({ id, name: id, description: overview, kind: 'plan', weeks: weeks.length,
+        workouts, count: workouts.length, duration: workouts.reduce((n, w) => n + w.duration, 0) });
+      return { id };
     },
     save_workout: async ({ root, document, source }) => {
       if (root !== data.library.root) throw 'Workouts folder changed. Choose it again.';
