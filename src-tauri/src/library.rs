@@ -64,7 +64,7 @@ fn description_file(folder_name: &str, md_files: &[String]) -> Option<String> {
 }
 
 /// Bytes read from a description file; the rest of a bigger file is never read.
-const MAX_DESCRIPTION: usize = 64 * 1024;
+pub(crate) const MAX_DESCRIPTION: usize = 64 * 1024;
 
 /// Upper bound for a workout file that is read into memory. Real `.zwo` files are a few KB; a
 /// multi-GB file in the folder (by accident or not) must not be loaded whole by the scan.
