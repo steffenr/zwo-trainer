@@ -1,6 +1,6 @@
 // Lazy route. app.js and actions.js are used only after boot.
-import { $, $$, library, state, ftp, weight, confirmDialog, toast, announce, planById } from '../core.js';
-import { api, loadLibrary } from '../app.js';
+import { $, $$, profiles, state, ftp, weight, confirmDialog, toast, announce, planById } from '../core.js';
+import { api, loadLibrary, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { html, mount, tHtml, tText } from '../html.js';
@@ -10,7 +10,7 @@ import { weeklyHours } from '../builder/model.js';
 import { planRecipe, readPlanDraft, writePlanDraft, saveRecipe } from '../builder/plans.js';
 import { engineData } from '../builder/engine/data.js';
 import { GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
-import { buildPlan, reservation, swapSession } from '../builder/engine/plan.js';
+import { buildPlan, reservation, sharedSession, swapSession } from '../builder/engine/plan.js';
 import { preview, overview, inspect, weekday, load } from './plan-preview.js';
 
 const steps = ['plRider', 'bGoal', 'plWeek', 'plPreview'];
@@ -104,7 +104,7 @@ export function renderBuilder(host, similar) {
     const trigger = document.activeElement;
     host.inert = true;
     try { await fn(); }
-    catch (e) { if (active()) toast(String(e)); }
+    catch (e) { if (active()) toast(fn === save ? String(e) : t('plEngineError')); }
     finally {
       host.inert = false;
       if (active() && trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -183,28 +183,29 @@ export function renderBuilder(host, similar) {
   }
 
   async function save() {
-    const { plan, input } = draft;
-    let root = library.root;
-    if (!library.exists) {
-      root = await invoke('pick_zwo_dir');
-      if (!root || !active()) return;
-      state.settings.zwoDir = root;
-      await loadLibrary({ redraw: false });
-      if (!active()) return;
-    }
-    const weeks = plan.weeks.map((w) => w.sessions.filter((s) => !s.outdoor)
+    const { plan } = draft;
+    const submitted = JSON.stringify(draft);
+    const input = structuredClone(draft.input);
+    const root = await saveRoot();
+    if (!root || !active()) return;
+    const shared = plan.weeks.map((w) => ({ ...w, sessions: w.sessions.map(sharedSession) }));
+    const markdown = overview(shared, input.goal);
+    const weeks = shared.map((w) => w.sessions.filter((s) => !s.outdoor)
       .map(({ day, name, blocks, protocol }) => ({ day, name, blocks, protocol })));
     let name = plan.name.trim(), saved;
     do {
-      saved = await invoke('save_plan', { root, name, weeks, overview: overview(draft) });
-      if (!active()) return;
+      saved = await invoke('save_plan', { root, name, weeks, overview: markdown });
       if (saved.suggestion) {
+        if (!active()) return;
         name = saved.suggestion;
         if (!await confirmDialog(t('bExists'), name, t('plSave')) || !active()) return;
       }
     } while (saved.suggestion);
-    saveRecipe(saved.id, input);
-    writePlanDraft(id, null);
+    // The rider may have switched profiles or edited the draft while publication was in flight.
+    if (!profiles.some((p) => p.id === id)) return;
+    saveRecipe(saved.id, input, id, root);
+    if (JSON.stringify(readPlanDraft(id)) === submitted) writePlanDraft(id, null);
+    if (!active()) return;
     host.replaceChildren();
     if (state.settings.mode !== 'plans') {
       state.settings.mode = 'plans';

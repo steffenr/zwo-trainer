@@ -5,7 +5,7 @@ import { t } from '../i18n/index.js';
 const drafts = new Map();
 const key = (id) => 'plan-draft-v1:' + id;
 const prefix = (id) => 'plan-recipe-v1:' + id + ':';
-const recipeKey = (folder) => prefix(state.id) + JSON.stringify([library.root, folder]);
+const recipeKey = (folder, id = state.id, root = library.root) => prefix(id) + JSON.stringify([root, folder]);
 
 export function planRecipe(folder) {
   try {
@@ -33,10 +33,11 @@ export function writePlanDraft(id, draft) {
   } catch { toast(t('bDraftError')); }
 }
 
-export function saveRecipe(folder, input) {
+export function saveRecipe(folder, input, id, root) {
+  const key = recipeKey(folder, id, root);
   try {
-    if (input) localStorage.setItem(recipeKey(folder), JSON.stringify(input));
-    else localStorage.removeItem(recipeKey(folder));
+    if (input) localStorage.setItem(key, JSON.stringify(input));
+    else localStorage.removeItem(key);
   } catch { toast(t('plStorage')); }
 }
 

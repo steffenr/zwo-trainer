@@ -1,6 +1,6 @@
 // Lazy route. Like library.js, imports app and actions only for calls made after boot.
 import { $, $$, library, state, planById, folderOf, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
-import { api, loadLibrary } from '../app.js';
+import { api, loadLibrary, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
@@ -113,14 +113,8 @@ export function renderBuilder(host, file) {
       setPowerUnit: (powerUnit) => savePreferences({ powerUnit }),
       persist,
       save: async (doc, ride, copy) => {
-        let target = library.root;
-        if (!library.exists) {
-          target = await invoke('pick_zwo_dir');
-          if (!target || !active()) return;
-          state.settings.zwoDir = target;
-          await loadLibrary({ redraw: false });
-          if (!active()) return;
-        }
+        const target = await saveRoot();
+        if (!target || !active()) return;
         const update = source && !copy && target === root;
         let scan = await api.library();
         if (!active()) return;

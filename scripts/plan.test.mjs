@@ -96,6 +96,17 @@ test('progress starts near a lighter training history and gives back easy days b
   assert.ok(beginner.weeks.every((week) => week.sessions.some((s) => !s.outdoor)));
 });
 
+test('maintenance holds ordinary weeks near the initial load and keeps recovery weeks lighter', () => {
+  const days = [1, 3, 5, 7].map((day) => ({ day, minutes: 120 }));
+  const { weeks } = buildPlan({ ...input, goal: 'maintain', hours: 3, days }, data);
+  const load = (week) => week.sessions.reduce((n, s) => n + s.tss, 0);
+  const initial = load(weeks[0]);
+  for (const week of weeks) {
+    if (week.kind === 'recovery') assert.ok(load(week) < initial);
+    else assert.ok(Math.abs(load(week) - initial) <= initial * .2, `${load(week)} vs ${initial}`);
+  }
+});
+
 test('swapping one ride preserves purpose, time and difficulty, leaves the reviewed plan untouched and excludes tests and outdoor rides', () => {
   const request = { ...input, tests: 'end' };
   const plan = JSON.parse(JSON.stringify(buildPlan(request, data)));

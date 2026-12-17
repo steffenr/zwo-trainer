@@ -41,7 +41,7 @@ import { detachDraft } from './builder/drafts.js';
 // Imported back by actions, riders, devices, connections, views/library, views/tests, views/settings,
 // ride/ride, ride/summary and sync (see the note on import cycles above).
 export {
-  api, route, applyTheme, applyLanguage, THEME_LABEL, pickDir, loadLibrary, applyAppState, setMode, refreshView,
+  api, route, applyTheme, applyLanguage, THEME_LABEL, pickDir, saveRoot, loadLibrary, applyAppState, setMode, refreshView,
 };
 
 // ------------------------------------------------------------------ app state from Rust
@@ -110,14 +110,23 @@ async function loadLibrary({ redraw = true } = {}) {
   if (redraw) route();
 }
 
-/** Ask Rust for a folder (native dialog); resolves the path or null. */
-async function pickDir() {
+/** Ask Rust for a folder. A builder can keep its current screen while saving. */
+async function pickDir({ redraw = true } = {}) {
+  const id = state.id;
   const dir = await invoke('pick_zwo_dir').catch((e) => toast(String(e)));
-  if (!dir) return;
-  if (dir !== library.root) detachDraft(state.id);
-  setState((await api.appState()).profile);
-  await loadLibrary();
-  toast(t('plansIn', { n: library.plans.length, dir: dir.split(/[\\/]/).pop() }));
+  if (!dir || state.id !== id) return;
+  if (!library.exists || dir !== library.root) detachDraft(id);
+  const { profile } = await api.appState();
+  if (state.id !== id || profile.id !== id) return;
+  setState(profile);
+  await loadLibrary({ redraw });
+  if (state.id !== id) return;
+  if (redraw) toast(t('plansIn', { n: library.plans.length, dir: dir.split(/[\\/]/).pop() }));
+  return dir;
+}
+
+function saveRoot() {
+  return library.exists ? library.root : pickDir({ redraw: false });
 }
 
 // ------------------------------------------------------------------ theme & language

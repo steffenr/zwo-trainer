@@ -30,8 +30,9 @@ Windows 10.0.26300, Intel Core i9-14900KS, Node 24.22.2, Chromium via Playwright
 | Generate | 94 ms | Enter through visible Save plan, including first data load and rendering |
 | Swap | 23 ms | Enter through visible Undo |
 | Build / swap without UI | 4.63 ms / 0.19 ms | Median over 31 seeds with data loaded, 75 kg, experience 2. First run 50.42 ms / 0.31 ms |
-| Save / save with rescan | 33.9 ms / 40.6 ms | Median of five release-mode Rust module runs with a temporary library, 24 actual generated ZWOs, sample Markdown and JSON decoding |
+| Save / save with rescan | 33.31 ms / 38.25 ms | Median of ten release-mode Rust module runs with a temporary library, 24 generated indoor ZWOs, sample Markdown and JSON decoding |
 | UI startup | 251–352 ms | Five fresh browser contexts from navigation to last visible card, mock scan response with 144 plans and 2,592 workouts |
-| Cold / cached native scan | 723–1,461 ms / 147–314 ms | 108 copies of a generated 24-workout plan, before removing redundant metadata reads |
+| Cold / cached native scan before tuning | 723–1,461 ms / 147–314 ms | 108 copies of a generated 24-workout plan, before removing redundant metadata reads |
+| Cold / cached native scan after tuning | 966.89 and 968.29 ms / 64.8–70.55 ms | Two cold scans of 2,592 workouts left little margin under one second |
 
 Run `scripts/shots/planner.mjs` for the first three measurements. The browser test uses the app’s mocked native boundary and a controlled clock, with elapsed times taken on the Node side. Native timings exclude the webview and IPC. These measurements do not measure packaged desktop launch. Cold scans varied above the one-second target under load. A transient Windows sharing error during repeated publication led to bounded retries of the same exclusive operation.

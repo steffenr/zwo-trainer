@@ -24,7 +24,7 @@ function testSegments(protocol, ftp) {
 
 export function reservation(protocol, ftp) {
   const segments = testSegments(protocol, ftp);
-  // A full ramp can exceed the editor and ZWO writer's 500% FTP limit.
+  // A full ramp can exceed the editor's 500% FTP limit in the planning preview.
   if (segments.some((s) => s.p0 > 5)) return Infinity;
   return Math.ceil(segments.reduce((n, s) => n + s.duration, 0) / 900) * 15;
 }
@@ -39,6 +39,19 @@ function testSession(day, protocol, ftp) {
     return single({ type, duration, p0, p1, cadence, texts: [] });
   });
   return { day, outdoor: false, category: 'test', protocol, name: testNames[protocol], ...measured(blocks, ftp) };
+}
+
+// Fixed watts divided by the planning FTP would disclose it in the ZWO and load estimates.
+export function sharedSession(session) {
+  const { protocol, blocks } = session;
+  if (protocol !== 'ramp' && protocol !== 'ramp-lite') return session;
+  const [easy, top] = protocol === 'ramp' ? [.4, 2] : [.32, 1.8];
+  const steps = blocks.length - 2;
+  const relative = blocks.map(({ steps: [step] }, i) => {
+    const power = i > steps ? easy : easy + (top - easy) * (i / steps);
+    return single({ ...step, p0: power, p1: i > steps ? easy * .8 : power });
+  });
+  return { ...session, ...measured(relative, 250) };
 }
 
 // Prefer a rested day and preserve the long ride unless it's the only slot that fits.
@@ -201,8 +214,8 @@ export function swapSession(input, ctx, weekIndex, session) {
   return null;
 }
 
-export function buildPlan(input, ctx) {
-  const { weeks: count, seed, tests = 'off', protocol = 'ramp', style: preference = 'auto',
+function validate(input) {
+  const { weeks: count, tests = 'off', style: preference = 'auto',
     ftp, weight, years = 1, hours = 4, intensity = 3 } = input;
   if (!validFtp(ftp) || (weight != null && (!Number.isFinite(weight) || weight < 30 || weight > 200)) ||
       !Number.isFinite(hours) || hours < 0 || hours > 168 || ![0, 1, 2, 3].includes(years) ||
@@ -215,6 +228,12 @@ export function buildPlan(input, ctx) {
         (minutes !== 0 && (!Number.isInteger(minutes) || minutes < 30 || minutes > 300 || minutes % 15 !== 0)))) {
     throw new RangeError('Invalid weekly schedule');
   }
+  if (!input.days.some((d) => d.minutes && !d.outdoor)) throw new RangeError('At least one indoor day is required');
+}
+
+export function buildPlan(input, ctx) {
+  validate(input);
+  const { weeks: count, seed, tests = 'off', protocol = 'ramp', ftp } = input;
   const opening = tests === 'both' || tests === 'beginning';
   const closing = tests === 'both' || tests === 'end';
   const goal = GOALS[input.goal];
@@ -222,7 +241,6 @@ export function buildPlan(input, ctx) {
   const style = resolveStyle(input);
   const days = input.days.filter((d) => d.minutes > 0).sort((a, b) => a.day - b.day);
   const indoor = days.filter((d) => !d.outdoor);
-  if (!indoor.length) throw new RangeError('At least one indoor day is required');
   const longest = days.reduce((a, b) => a.minutes >= b.minutes ? a : b);
   const used = new Set(), lastFormat = {}, usage = {};
   const capacity = days.reduce((sum, d) => sum + d.minutes / 60 * 50, 0);
@@ -235,11 +253,11 @@ export function buildPlan(input, ctx) {
     const light = week % 4 === 0 || (week === count && finalRecovery);
     const kind = light ? 'recovery' : 'load';
     const phase = phaseOf(week, count, goal);
-    const progress = light ? .05 : loads.length / (loadWeeks - 1);
+    const progress = light ? .05 : goal.noPeriodization ? .5 : loads.length / (loadWeeks - 1);
     const recent = loads.slice(-3);
     const target = light ? .55 * recent.reduce((a, b) => a + b, 0) / recent.length
-      : loads.length ? loads.at(-1) * (1 + ramp) : ath.startTss;
-    const buildUp = building && target < .6 * capacity ? (week <= 4 ? 1 : 2) : 0;
+      : loads.length && !goal.noPeriodization ? loads.at(-1) * (1 + ramp) : ath.startTss;
+    const buildUp = building && target < .6 * capacity ? (week <= 4 || goal.noPeriodization ? 1 : 2) : 0;
     const keys = keyCount(indoor.length, days.length, ath, style, kind, buildUp);
     const hasLong = (days.length >= 3 || goal.longRide) && (indoor.length > keys || longest.outdoor);
     const longDay = hasLong ? longest.day : null;

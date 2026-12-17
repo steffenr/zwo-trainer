@@ -12,7 +12,7 @@ import { powerAt, segmentAt } from '../zwo.js';
 import { zoneOf, zoneColor, zoneInk, fmtTime, Diagram, CompactGraph, Gauge, ProgressRing, motionOK } from '../render.js';
 import { invoke } from '../ble.js';
 import { gearTable, virtualSpeed, targetWatts } from '../vshift.js';
-import { protocolById, isTestWorkout, classifyTest, prepareTestWorkout } from '../tests.js';
+import { protocolById, plannedProtocol, isTestWorkout, classifyTest, prepareTestWorkout } from '../tests.js';
 import { t, pct } from '../i18n/index.js';
 import { loadSounds, countdown } from '../sound.js';
 import { html, tHtml, tText, mount } from '../html.js';
@@ -40,9 +40,8 @@ async function startRide(file, planId, savedWorkout) {
   // Save and ride uses the parsed bytes just published, even if the file changed during the scan.
   const workout = savedWorkout ?? (await api.workout(file)).workout;
   if (!workout.segments.length) return toast(t('noSegments'));
-  // Generated tests use the current rider's protocol, including absolute ramp watts.
-  const protocol = ['ramp', 'ramp-lite', '20min'].find((id) => workout.tags?.includes(`zwoTrainer:test:${id}`));
-  if (protocol) return startTest(protocol, file, planId);
+  const protocol = plannedProtocol(workout);
+  if (protocol) return startTest(protocol.id, file, planId);
   const info = savedWorkout ? null : workoutInfo(file);
   if (info && isTestWorkout(info)) {
     const kind = classifyTest(info.profile, info.title);

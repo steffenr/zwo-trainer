@@ -9,6 +9,7 @@
 // ride/ride.js (startRide). Safe because nothing from those modules is used while this module is evaluated,
 // only inside functions that run after boot.
 import { estimateTss } from '../zwo.js';
+import { plannedProtocol } from '../tests.js';
 import { ZONES, fmtDur, Diagram, motionOK } from '../render.js';
 import { t } from '../i18n/index.js';
 import { html, tHtml, tText, mount, raw } from '../html.js';
@@ -180,7 +181,9 @@ function renderWorkouts() {
 async function openPreview(file) {
   const info = workoutInfo(file);
   openModal(html`<div class="loading">${tHtml('loading')}</div>`, 'wide');
-  const { workout } = await api.workout(file);
+  const { workout: saved } = await api.workout(file);
+  const protocol = plannedProtocol(saved);
+  const workout = protocol?.build(ftp()) ?? saved;
   const planId = folderOf(file);
   const plan = planById(planId);
   const active = state.activePlan && planById(state.activePlan);
@@ -205,7 +208,7 @@ async function openPreview(file) {
   const weekDay = info?.week && showWeekDay(info) && html` · ${tHtml('weekDayLong', { w: info.week, d: info.day })}`;
   openModal(html`
     <div class="pv-head">
-      <div><div class="eyebrow">${plan ? plan.name : tHtml('workout')}${weekDay}</div><h2>${info?.title || workout.name}</h2>
+      <div><div class="eyebrow">${plan ? plan.name : tHtml('workout')}${weekDay}</div><h2>${protocol?.name || info?.title || workout.name}</h2>
       <div class="meta">${fmtDur(workout.duration)} · TSS ~${estimateTss(workout.segments)} · ${tHtml('nSegments', { n: workout.segments.length })}${workout.author && html` · ${workout.author}`}${lr && html` · <b class="lr">${lr}</b>`}</div></div>
       <div class="pv-tools">${starBtn(file)}<button class="more" data-act="more" data-file="${file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>${closeBtn()}</div>
     </div>

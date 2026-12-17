@@ -182,6 +182,8 @@ async function matrix(language, theme) {
   await fit();
   await next();
   await act('save-plan').waitFor();
+  const testName = { en: 'Ramp Test Lite', de: 'Rampentest Lite', fr: 'Test en rampe Lite' }[language];
+  assert.ok((await act('inspect').innerText()).includes(testName));
   assert.equal(await page.locator('[data-act=week]').count(), 16);
   assert.equal(await act('swap').count(), 0);
   await page.locator('[data-act=week]').last().press('Space');
@@ -196,20 +198,64 @@ async function matrix(language, theme) {
   const saved = await page.evaluate(() => window.__shots.plan);
   assert.equal(saved.root, '/new');
   assert.equal(saved.weeks.at(-1)[0].protocol, 'ramp-lite');
+  const ramp = saved.weeks[0][0];
+  assert.equal(ramp.name, 'Ramp Test Lite');
+  assert.ok(saved.overview.includes(testName));
+  assert.equal(ramp.blocks[0].steps[0].p0, .32);
+  assert.equal(ramp.blocks.at(-2).steps[0].p0, 1.8);
+  assert.equal(ramp.blocks.at(-1).steps[0].p0, .32);
   assert.ok(saved.weeks.every((week) => week.length === 1 && week[0].day === 7));
   assert.match(saved.overview, { en: /Sunday/, de: /Sonntag/, fr: /dimanche/ }[language]);
   await finish();
 }
 
-async function refreshError() {
-  const { page, act, next, finish } = await open('dark', 'en');
+async function leaveDuringSave(edit) {
+  const { page, s, field, act, next, finish } = await open('light', 'en');
   await act('create-plan').click();
   await next();
   await next();
   await next();
+  await page.evaluate(() => { window.__shots.planDelay = 5000; });
+  await act('save-plan').click();
+  if (edit) {
+    await page.getByRole('button', { name: 'Plans', exact: true }).click();
+    await act('create-plan').click();
+    await field('name').fill('Revised');
+  } else {
+    await s.click('#btn-profile');
+    await s.click('[data-id="p_jo"] [data-act=switch]');
+  }
+  await s.tick(6000);
+  if (edit) {
+    await page.reload();
+    assert.equal(await field('name').inputValue(), 'Revised');
+  } else {
+    await s.click('#btn-profile');
+    await s.click('[data-id="p_lena"] [data-act=switch]');
+    await page.locator('#plan-filter').selectOption('own');
+    assert.equal(await page.locator('#plan-grid a').count(), 1);
+    await act('create-plan').click();
+    await field('ftp').waitFor();
+  }
+  await finish();
+}
+
+async function refreshError() {
+  const { page, act, field, next, finish } = await open('dark', 'en');
+  await act('create-plan').click();
+  await next();
+  await next();
+  await field('tests').selectOption('beginning');
+  await page.route('**/engine/data.json', (route) => route.fulfill({ body: 'invalid' }), { times: 1 });
+  await next();
+  await page.getByText(/Could not generate/).first().waitFor();
+  await next();
   await page.evaluate(() => { window.__shots.scanError = 'refresh error'; });
   await act('save-plan').click();
   await page.getByText(/Plan saved in/).first().waitFor();
+  const ramp = await page.evaluate(() => window.__shots.plan.weeks[0].find((s) => s.protocol === 'ramp'));
+  assert.equal(ramp.blocks[0].steps[0].p0, .4);
+  assert.equal(ramp.blocks.at(-2).steps[0].p0, 2);
   await act('create-plan').click();
   await page.locator('[name=ftp]').waitFor();
   assert.equal(await act('save-plan').count(), 0);
@@ -217,6 +263,8 @@ async function refreshError() {
 }
 
 try {
+  await leaveDuringSave(false);
+  await leaveDuringSave(true);
   await workflow();
   await refreshError();
   for (const language of ['en', 'de', 'fr']) for (const theme of ['light', 'dark']) await matrix(language, theme);

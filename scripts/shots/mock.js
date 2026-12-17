@@ -95,6 +95,7 @@ export function tauriMock(data) {
       }));
       data.library.plans.push({ id, name: id, description: overview, kind: 'plan', weeks: weeks.length,
         workouts, count: workouts.length, duration: workouts.reduce((n, w) => n + w.duration, 0) });
+      if (shots.planDelay) await new Promise((resolve) => setTimeout(resolve, shots.planDelay));
       return { id };
     },
     save_workout: async ({ root, document, source }) => {

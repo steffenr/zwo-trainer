@@ -216,6 +216,12 @@ export const PROTOCOLS = [
 
 export const protocolById = (id) => PROTOCOLS.find((p) => p.id === id);
 
+/** Generated plan tests use the current rider's protocol in previews and rides. */
+export function plannedProtocol(workout) {
+  const id = ['ramp', 'ramp-lite', '20min'].find((key) => workout.tags?.includes(`zwoTrainer:test:${key}`));
+  return protocolById(id);
+}
+
 // ------------------------------------------------------------------ VO2max
 /**
  * VO2max estimates (need body weight):

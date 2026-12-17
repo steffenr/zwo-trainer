@@ -107,6 +107,8 @@ async function discardAndSkip({ page, s, click, profile, file, plan }) {
 async function outsidePlan({ page, s, button, click, profile, file, plan }) {
   await click('Workouts');
   await page.getByText('Ramp Test', { exact: true }).click();
+  await page.getByRole('dialog').locator('.seg').first().click();
+  assert.match(await page.getByRole('dialog').innerText(), /100 W/);
   await page.getByRole('dialog').getByRole('button', { name: 'Ride', exact: true }).click();
   for (const source of ['library', 'standalone']) {
     if (source === 'standalone') {

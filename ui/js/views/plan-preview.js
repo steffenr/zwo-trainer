@@ -2,14 +2,15 @@
 import { bounds, openModal } from '../core.js';
 import { bindActions } from '../actions.js';
 import { html, raw, tHtml } from '../html.js';
-import { t, getLocale } from '../i18n/index.js';
+import { t, fmtLocale } from '../i18n/index.js';
+import { protocolById } from '../tests.js';
 import { dialogHead } from '../components/dialog.js';
 import { miniProfile, fmtDur } from '../render.js';
 import { expand } from '../builder/model.js';
 import { segmentText } from './parts.js';
 
 export function weekday(day) {
-  return new Date(2024, 0, day).toLocaleDateString(getLocale(), { weekday: 'long' }); // Jan 1 was Monday.
+  return new Date(2024, 0, day).toLocaleDateString(fmtLocale(), { weekday: 'long' }); // Jan 1 was Monday.
 }
 
 export function load(sessions) {
@@ -22,12 +23,14 @@ const phase = (week) => t({ base: 'plBase', build: 'plBuild', peak: 'plPeak' }[w
 const heading = (week, i) => t('weekN', { n: i + 1 }) + ' · ' + phase(week);
 const short = (input, sessions) => input.days.some((d) => d.minutes > (sessions.find((s) => s.day === d.day)?.minutes || 0));
 
-export function overview({ plan, input }) {
-  const lines = [t('bGoal') + ' · ' + t(`builder.${input.goal}`), '', t('plEase')];
-  for (const [i, week] of plan.weeks.entries()) {
+const sessionName = (s) => s.protocol ? protocolById(s.protocol).name : s.name;
+
+export function overview(weeks, goal) {
+  const lines = [t('bGoal') + ' · ' + t(`builder.${goal}`), '', t('plEase')];
+  for (const [i, week] of weeks.entries()) {
     lines.push('', '## ' + heading(week, i), '', totals(week.sessions), '');
     for (const s of week.sessions) {
-      lines.push(`- ${weekday(s.day)} · ${s.outdoor ? t('plEstimate') : s.name} · ${metrics(s)}`);
+      lines.push(`- ${weekday(s.day)} · ${s.outdoor ? t('plEstimate') : sessionName(s)} · ${metrics(s)}`);
     }
   }
   return lines.join('\n') + '\n';
@@ -39,7 +42,7 @@ function profile(segments, height) {
 
 export function inspect(s, ftp) {
   const { segments } = expand(s.blocks);
-  const modal = openModal(html`${dialogHead(s.name)}
+  const modal = openModal(html`${dialogHead(sessionName(s))}
     <p class="meta">${metrics(s)} · ${s.intensity.toFixed(2)} IF</p>
     <div class="pl-profile">${profile(segments, 100)}</div>
     <ol class="pl-targets">${segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>`, 'wide');
@@ -52,7 +55,7 @@ function sessionRow(s, week, index, undo) {
     <strong>${weekday(s.day)}</strong>
     ${s.outdoor ? html`<span>${tHtml('plEstimate')}</span><span class="meta">${metrics(s)}</span>` : html`
       <button class="pl-detail" data-act="inspect" ${pos}>
-        <span>${s.name}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
+        <span>${sessionName(s)}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
         ${profile(expand(s.blocks).segments, 38)}
       </button>
       ${!s.protocol && html`<div class="b-row">
