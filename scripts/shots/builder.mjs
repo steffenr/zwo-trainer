@@ -25,8 +25,19 @@ async function checkSawtooth({ page, s, button, click, name }) {
   const repeat = field('Repetitions'), minutes = field('Duration · min');
   const selected = (name) => page.getByRole('button', { name, pressed: true });
   const block = selected(/3 × Sawtooth.*100% → 150%.*3:00/);
+  const icon = block.locator('svg[aria-hidden=true]');
+  const ramps = () => page.locator('.b-chart').evaluate((chart) => {
+    const ftp = chart.querySelector('.grid.ftp').getBoundingClientRect().y;
+    return [...chart.querySelectorAll('.seg')].map((bar) => {
+      const { left, right, bottom } = bar.getBoundingClientRect();
+      // Sample just inside each edge, using the FTP line to read the chart to the nearest 10%.
+      const power = (x) => [160, 150, 140, 130, 120, 110, 100, 90].find((pct) =>
+        bar.contains(document.elementFromPoint(x, bottom - (bottom - ftp) * (pct - 5) / 100)));
+      return [power(left + 4), power(right - 4)];
+    });
+  });
   const profile = async () => ({
-    paths: await page.locator('.b-chart .seg.current > path').evaluateAll((paths) => paths.map((p) => p.getAttribute('d'))),
+    ramps: await ramps(),
     totals: await page.locator('.b-metrics').innerText(),
     fields: await Promise.all(['Repetitions', 'Duration · min', 's', 'Start · % FTP', 'End · % FTP'].map((k) => field(k).inputValue())),
   });
@@ -34,10 +45,9 @@ async function checkSawtooth({ page, s, button, click, name }) {
   await click('+ Start blank');
   await name.fill('Three climbs');
   await click('+ Sawtooth');
-  assert.ok(await block.isVisible());
-  assert.ok(await block.locator('svg[aria-hidden=true]').isVisible());
+  assert.ok(await icon.isVisible());
   const preset = await profile();
-  assert.equal(preset.paths.length, 3);
+  assert.deepEqual(preset.ramps, Array(3).fill([100, 150]));
   assert.match(preset.totals, /3:00\s+8\s+TSS\s+1\.23\s+IF/);
   assert.deepEqual(preset.fields, ['3', '1', '0', '100', '150']);
   await click('Undo');
@@ -52,8 +62,7 @@ async function checkSawtooth({ page, s, button, click, name }) {
   await field('Start · % FTP').fill('100');
   await field('End · % FTP').fill('150');
   await repeat.fill('3');
-  assert.ok(await block.isVisible());
-  assert.ok(await block.locator('svg[aria-hidden=true]').isVisible());
+  assert.ok(await icon.isVisible());
   assert.deepEqual(await profile(), preset);
   await repeat.fill('1');
   assert.ok(await selected(/Ramp.*1:00/).isVisible());
@@ -110,6 +119,7 @@ async function checkSawtooth({ page, s, button, click, name }) {
   await start.fill('375');
   await end.fill('250');
   assert.ok(await selected(/3 × Sawtooth.*150% → 100%/).isVisible());
+  assert.deepEqual(await ramps(), Array(3).fill([150, 100]));
   await click('Undo');
   await click('Undo');
   await click('+ Steady state');

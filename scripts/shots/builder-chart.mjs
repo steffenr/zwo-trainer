@@ -34,7 +34,7 @@ async function checkChart(browser, base, theme, language, viewport) {
   async function grab(index, fraction = .25) {
     const bar = bars.nth(index);
     await chart.scrollIntoViewIfNeeded();
-    const box = await shape(bar.locator(':scope > path'));
+    const box = await shape(bar.locator('path:visible'));
     const x = box.x + box.width * fraction, y = box.y + box.height * .8;
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -49,7 +49,7 @@ async function checkChart(browser, base, theme, language, viewport) {
     const middleRamp = await grab(2, .75);
     await middleRamp.move(0, -middleRamp.box.height / 10);
     for (const index of [1, 2, 3]) {
-      const bar = await shape(bars.nth(index).locator(':scope > path'));
+      const bar = await shape(bars.nth(index).locator('path:visible'));
       assert.ok(Math.abs(bar.height - middleRamp.box.height * .9) < 1);
     }
     if (cancel) await page.keyboard.press('Escape');
