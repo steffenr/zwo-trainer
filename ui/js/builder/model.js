@@ -11,6 +11,7 @@ export const isRamp = (s) => ['warmup', 'cooldown', 'ramp'].includes(s.type);
 const step = (type, duration, p0, p1 = p0, cadence = null) => ({ type, duration, p0, p1, cadence, texts: [] });
 export const single = (s) => ({ repeat: 1, steps: [s] });
 export const blockTime = (b) => b.steps.reduce((n, s) => n + s.duration, 0) * b.repeat;
+export const MAX_STEP_SECS = 86400, MAX_WORKOUT_SECS = 172800;
 
 export function newBlock(type) {
   switch (type) {
@@ -64,14 +65,14 @@ export function expand(blocks, { preview = false } = {}) {
       for (const [j, s] of b.steps.entries()) {
         const free = ['freeride', 'maxeffort'].includes(s.type);
         if (!Object.hasOwn(types, s.type) || s.type === 'intervals' ||
-            !Number.isInteger(s.duration) || s.duration < 1 || s.duration > 86400 ||
+            !Number.isInteger(s.duration) || s.duration < 1 || s.duration > MAX_STEP_SECS ||
             (free ? s.p0 !== null || s.p1 !== null : ![s.p0, s.p1].every((p) => Number.isFinite(p) && p >= 0 && p <= 5)) ||
             (!isRamp(s) && s.p0 !== s.p1) ||
             [s.cadence, s.cadenceLow, s.cadenceHigh].some((c) => c != null && (!Number.isInteger(c) || c < 1 || c > 300)) ||
             s.cadenceLow > s.cadenceHigh) return null;
         segments.push({ ...s, i, j, start: duration, label: String(i + 1) });
         duration += s.duration;
-        if (duration > 172800 || segments.length > 30000) return null;
+        if (duration > MAX_WORKOUT_SECS || segments.length > 30000) return null;
       }
     }
   }

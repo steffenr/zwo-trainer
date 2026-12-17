@@ -8,9 +8,9 @@
 // moreMenu, markEntry, toggleFav here; its preview action and ⋯ menu use openPreview and `wf`), and through
 // ride/ride.js (startRide). Safe because nothing from those modules is used while this module is evaluated,
 // only inside functions that run after boot.
-import { powerAt, estimateTss } from '../zwo.js';
-import { ZONES, FREE_COLOR, zoneOf, fmtTime, fmtDur, Diagram, motionOK } from '../render.js';
-import { t, pct } from '../i18n/index.js';
+import { estimateTss } from '../zwo.js';
+import { ZONES, fmtDur, Diagram, motionOK } from '../render.js';
+import { t } from '../i18n/index.js';
 import { html, tHtml, tText, mount, raw } from '../html.js';
 import { badge } from '../components/indicators.js';
 import { closeBtn } from '../components/dialog.js';
@@ -22,10 +22,10 @@ import {
 } from '../core.js';
 import { api, setMode, refreshView } from '../app.js';
 import { bindActions, moreMenu, markEntry, toggleFav } from '../actions.js';
-import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText } from './parts.js';
+import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText, zoneBreakdown } from './parts.js';
 import { startRide } from '../ride/ride.js';
 
-export { wf, renderWorkouts, openPreview, zoneBreakdown };
+export { wf, renderWorkouts, openPreview };
 
 // ------------------------------------------------------------------ workouts mode
 const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set(), collapsed: new Set() };
@@ -213,18 +213,4 @@ async function openPreview(file) {
     plan: leave(async () => { if (mode() !== 'plans') await setMode('plans'); location.hash = `#/plan/${encodeURIComponent(planId)}`; }),
     skip: leave(async () => { if (await confirmDialog(t('skipQ', { title: info.title }), t('skipText'), t('skip'))) markEntry(active.id, file, { status: 'skipped' }); }),
   });
-}
-
-/** Seconds per zone of a workout, for the zone bar and legend in the preview. */
-function zoneBreakdown(workout) {
-  const secs = [0, 0, 0, 0, 0];
-  let free = 0;
-  for (const s of workout.segments) {
-    if (s.p0 === null) { free += s.duration; continue; }
-    const n = Math.max(1, Math.round(s.duration / 5));
-    for (let i = 0; i < n; i++) secs[zoneOf(powerAt(s, ((i + 0.5) / n) * s.duration), bounds()).id - 1] += s.duration / n;
-  }
-  const total = workout.duration || 1;
-  return html`<div class="zones-bar">${ZONES.map((z, i) => secs[i] > 0 && html`<i style="flex:${secs[i]};background:${z.color}" title="${z.short} ${z.name}: ${fmtTime(secs[i])}"></i>`)}${free > 0 && html`<i style="flex:${free};background:${FREE_COLOR}" title="${tText('freeRide')} ${fmtTime(free)}"></i>`}</div>
-  <div class="zones-legend">${ZONES.map((z, i) => html`<span><i style="background:${z.color}"></i>${z.short} ${z.name} <b>${pct(Math.round((secs[i] / total) * 100))}</b></span>`)}</div>`;
 }

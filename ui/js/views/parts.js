@@ -2,7 +2,7 @@
 // (isPlan, planMeta, showWeekDay), the plan description block, favourites (favs, isFav, starBtn), the plan
 // progress bar, the "W3 D2" tag, one workout row (workoutRow) and one segment in words (segmentText, also
 // the ride chart's tooltip). Imports only core.js and leaf modules, so it is not part of an import cycle.
-import { zoneOf, fmtTime, fmtDur, miniProfile } from '../render.js';
+import { ZONES, FREE_COLOR, zoneBands, zoneOf, fmtTime, fmtDur, miniProfile } from '../render.js';
 import { renderMarkdown, markdownPlain, smartTrim } from '../markdown.js';
 import { t, pct } from '../i18n/index.js';
 import { html, raw, tHtml, tText } from '../html.js';
@@ -11,7 +11,7 @@ import { state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, jus
 
 export {
   isPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
-  workoutRow, segmentText,
+  workoutRow, segmentText, zoneBreakdown,
 };
 
 /** Folder shown under Plans? Rider override first, then folders already ridden as a plan, then
@@ -99,4 +99,20 @@ function segmentText(s) {
   const kind = tHtml({ steady: 'segSteady', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'segOn', off: 'segOff', freeride: 'freeRide', maxeffort: 'maxEffort' }[s.type] || 'segment');
   const z = s.p0 !== null ? zoneOf((s.p0 + s.p1) / 2, bounds()) : null;
   return html`<b>${s.label}${s.reps > 0 && ` (${s.rep}/${s.reps})`}</b> ${kind} · ${fmtTime(s.duration)} · ${targetText(s)}${s.cadence > 0 && ` · ${s.cadence} rpm`}${z && html` · <span style="color:var(--z${z.id}-ink)">${z.short} ${z.name}</span>`}`;
+}
+
+/** Seconds per zone of a workout, for the zone bar and legend in the editor and library preview. */
+function zoneBreakdown(workout, { showTime = false } = {}) {
+  const secs = [0, 0, 0, 0, 0];
+  let free = 0;
+  for (const s of workout.segments) {
+    if (s.p0 === null) { free += s.duration; continue; }
+    // Count even the narrow bands merged away for display in the chart.
+    for (const { id, from, to } of zoneBands(s, bounds(), 0)) secs[id - 1] += (to - from) * s.duration;
+  }
+  const total = workout.duration || 1;
+  return html`<div class="zones-bar">${ZONES.map((z, i) => secs[i] > 0 && html`<i style="flex:${secs[i]};background:${z.color}" title="${z.short} ${z.name}: ${fmtTime(secs[i])}"></i>`)}${free > 0 && html`<i style="flex:${free};background:${FREE_COLOR}" title="${tText('freeRide')} ${fmtTime(free)}"></i>`}</div>
+  <div class="zones-legend">${ZONES.map((z, i) => html`<span><i style="background:${z.color}"></i>${z.short} ${z.name}
+    ${showTime && fmtTime(secs[i])} <b>${pct(Math.round((secs[i] / total) * 100))}</b></span>`)}
+    ${showTime && free > 0 && html`<span><i style="background:${FREE_COLOR}"></i>${tHtml('freeRide')} ${fmtTime(free)}</span>`}</div>`;
 }
