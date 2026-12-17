@@ -55,10 +55,13 @@ async function checkChart(browser, base, theme, language, viewport) {
   await field('sec').fill('0');
   if (language === 'en') {
     async function checkTimes() {
-      const bounds = await shape(chart);
-      const labels = await xLabels.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+      // ResizeObserver replaces the labels, so measure the live set and chart together.
+      const { bounds, labels } = await chart.evaluate((el) => ({
+        bounds: el.getBoundingClientRect().toJSON(),
+        labels: [...el.querySelectorAll('.dg-labels span')].map((lab) => lab.getBoundingClientRect().toJSON()),
+      }));
       for (const [i, label] of labels.entries()) {
-        assert.ok(label.right <= bounds.right + 1 && (!i || label.x > labels[i - 1].right),
+        assert.ok(label.width > 0 && label.x >= bounds.left && label.right <= bounds.right + 1 && (!i || label.x > labels[i - 1].right),
           `Label ${i} spans ${label.x}–${label.right} in a chart ending at ${bounds.right}`);
       }
       return labels.length;
