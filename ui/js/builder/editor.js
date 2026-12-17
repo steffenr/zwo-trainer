@@ -102,8 +102,9 @@ function fields(b, j, watts) {
     <div class="b-row">${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;
 }
 
-export function editWorkout(host, initial, existing, { back, persist, save, powerUnit, setPowerUnit }) {
-  let watts = powerUnit === 'watts';
+export function editWorkout(host, initial, existing, { back, persist, save, preferences, savePreferences }) {
+  let watts = preferences?.powerUnit === 'watts';
+  let xAxis = preferences?.xAxis === 'blocks' ? 'blocks' : 'time';
   let doc = initial, i = 0, j = 0, clipboard, chart, input, drag, moving, busy = false;
   const undo = [], redo = [];
   const q = (selector) => $(selector, host);
@@ -120,21 +121,23 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     <button class="btn primary" data-act="saveRide">▶ ${tHtml('bRide')}</button>
   </fieldset>
   <div class="card b-overview">
-    <div class="b-metrics"></div>
+    <div class="b-row b-axes">
+      <div class="b-metrics grow"></div>
+      ${segCtl('b-unit', [['percent', '% FTP', { 'data-act': 'unit' }], ['watts', tHtml('watts'), { 'data-act': 'unit' }]],
+        watts ? 'watts' : 'percent', { label: tText('bPowerUnit') })}
+      ${segCtl('b-axis', [['blocks', tHtml('bBlocks'), { 'data-act': 'axis' }], ['time', tHtml('bTime'), { 'data-act': 'axis' }]],
+        xAxis, { label: tText('bAxis') })}
+    </div>
     <div class="b-chart"></div>
-    <details><summary>${tHtml('details')}</summary><div class="b-extra"></div></details>
     <div class="b-messages">
       <div class="b-row b-selected"></div>
       <div class="b-cues" aria-live="polite"></div>
     </div>
     <form class="b-compose" hidden></form>
-    <div class="b-row small muted b-foot"><span>${tHtml('bDrag')}</span><span class="grow"></span>${ftp()} W FTP</div>
     <div class="b-notes small" role="status"></div>
+    <details><summary><span class="small muted">${ftp()} W FTP</span>${tHtml('details')}</summary><div class="b-extra"></div></details>
   </div>
   <div class="b-row b-add">${Object.keys(types).filter((key) => key !== 'maxeffort').map((key) => html`<button class="btn sm" data-act="add" data-type="${key}">+ ${tHtml(types[key])}</button>`)}
-    <span class="grow"></span>
-    ${segCtl('b-unit', [['percent', '% FTP', { 'data-act': 'unit' }], ['watts', tHtml('watts'), { 'data-act': 'unit' }]],
-      watts ? 'watts' : 'percent', { label: tText('bPowerUnit') })}
   </div>
   <div class="b-grid">
     <section class="card b-list"><div class="b-row b-tools"></div><div class="b-rows"></div></section>
@@ -143,10 +146,11 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
 
   const form = q('.b-compose');
   function showForm(open) {
+    clearHover();
     form.hidden = !open;
     q('.b-messages').hidden = open;
     q('.b-head').disabled = open;
-    for (const el of $$('.b-add, .b-chart, .b-grid', host)) el.inert = open;
+    for (const el of $$('.b-add, .b-chart, .b-grid, .b-axes', host)) el.inert = open;
   }
   function closeCue() {
     showForm(false);
@@ -206,13 +210,13 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
   };
 
   function overview() {
+    clearHover();
     const w = expand(doc.blocks, { preview: true });
     const valid = w?.duration && !w.invalidCue && doc.name.trim() && !q('input:invalid');
     for (const el of $$('[data-act^="save"]', host)) el.disabled = !valid || busy;
     q('[data-act=undo]').disabled = !undo.length;
     q('[data-act=redo]').disabled = !redo.length;
     chart?.ro.disconnect();
-    const plot = q('.b-chart');
     if (!w?.duration) {
       mount(plot, html`<div class="b-empty">${IC.bars} ${tHtml(doc.blocks.length ? 'bInvalid' : 'bAddHint')}</div>`);
       for (const key of ['.b-metrics','.b-extra','.b-notes']) q(key).replaceChildren();
@@ -240,7 +244,8 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
       const target = step()[drag.power];
       if (target > axes.maxP) axes.maxP = target * 1.25;
     }
-    chart = new Diagram(plot, w, { bounds: bounds(), ftp: ftp(), axes });
+    chart = new Diagram(plot, w, { bounds: bounds(), ftp: ftp(),
+      axes: { ...axes, xAxis, powerUnit: watts ? 'watts' : 'percent' } });
     chart.segEls.forEach((g, k) => {
       const s = w.segments[k];
       g.classList.toggle('current', s.i === i && s.j === j);
@@ -252,13 +257,8 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
       const values = (s) => html`<strong>${fmtTime(s.duration)}</strong>
         <div>${s.p0 == null ? kind(s) : html`${isRamp(s) && tHtml(power === 'p1' ? 'bEnd' : 'bStart')}
           ${powerText(s[power])} FTP · ${powerText(s[power], true)}`}</div>`;
-      const tip = document.createElement('div');
-      tip.className = 'b-comparison';
-      tip.setAttribute('role', 'tooltip');
-      tip.style[drag.side] = '0';
-      mount(tip, html`<span>${tHtml('bOriginal')}</span>${values(drag.s)}
+      tooltip('b-comparison', drag.side, html`<span>${tHtml('bOriginal')}</span>${values(drag.s)}
         <span>${tHtml('bCurrent')}</span>${values(step())}`);
-      plot.append(tip);
     }
   }
 
@@ -319,15 +319,18 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     changed();
     q('.b-block.on')?.scrollIntoView({ block: 'nearest' });
   }
-  function move(from, to) {
+  function move(from, to, grabbedStep) {
     if (!doc.blocks[to] || from === to) return;
     checkpoint();
     const [block] = doc.blocks.splice(from, 1);
     doc.blocks.splice(to, 0, block);
     i = to;
-    j = 0;
+    j = grabbedStep ?? 0;
     changed();
-    q('.b-block.on button').focus();
+    q('.b-block.on button').focus({ preventScroll: grabbedStep != null });
+  }
+  function dropAt(from, slot, grabbedStep) {
+    move(from, slot > from ? slot - 1 : slot, grabbedStep);
   }
   async function submit(el) {
     if (busy || el.disabled) return;
@@ -337,18 +340,25 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     catch (e) { toast(t('couldNotSave', { e })); }
     finally { busy = false; host.inert = false; }
   }
-  const units = q('#b-unit');
-  units.onkeydown = rovingKey;
+  q('.b-axes').onkeydown = rovingKey;
   bindActions(host, {
     unit: (el) => {
       if (el.classList.contains('on')) return;
       const targets = q('.b-targets');
       const invalid = targets?.querySelector('input:invalid');
       if (invalid) return invalid.reportValidity();
-      selectSeg(units, el);
+      selectSeg(q('#b-unit'), el);
       watts = el.dataset.v === 'watts';
-      setPowerUnit(el.dataset.v);
+      savePreferences({ powerUnit: el.dataset.v });
       if (targets) mount(targets, powerFields(step(), watts));
+      overview();
+    },
+    axis: (el) => {
+      if (el.classList.contains('on')) return;
+      selectSeg(q('#b-axis'), el);
+      xAxis = el.dataset.v;
+      savePreferences({ xAxis });
+      overview();
     },
     back, save: submit, saveAs: submit, saveRide: submit,
     undo: () => restore(undo, redo), redo: () => restore(redo, undo),
@@ -490,10 +500,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     item.classList.remove('b-moving');
     copy?.remove();
     line?.remove();
-    if (drop && line && !line.hidden) {
-      const from = +item.dataset.i;
-      move(from, slot > from ? slot - 1 : slot);
-    }
+    if (drop && line && !line.hidden) dropAt(+item.dataset.i, slot);
   }
   list.onlostpointercapture = list.onpointercancel = list.onpointerup = (e) => {
     if (e.type === 'lostpointercapture' && e.target !== list) return;
@@ -501,11 +508,89 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
   };
 
   const plot = q('.b-chart');
-  const controls = $$('.b-head, .b-messages, .b-add, .b-grid', host);
+  function tooltip(cls, side, content) {
+    const tip = document.createElement('div');
+    tip.className = 'b-tip ' + cls;
+    tip.setAttribute('role', 'tooltip');
+    tip.style[side] = '0';
+    plot.append(mount(tip, content));
+  }
+  let hovered, hoverTimer;
+  function clearHover() {
+    clearTimeout(hoverTimer);
+    hovered = null;
+    q('.b-hover')?.remove();
+  }
+  function hover(e) {
+    const g = e.target.closest('.seg');
+    if (g === hovered) return;
+    clearHover();
+    if (!g || e.buttons || e.pointerType === 'touch') return;
+    hovered = g;
+    hoverTimer = setTimeout(() => {
+      const s = chart.w.segments[+g.dataset.i];
+      const rect = chart.svg.getBoundingClientRect();
+      const target = (p) => `${powerText(p)} FTP · ${powerText(p, true)}`;
+      tooltip('b-hover', e.clientX < rect.left + rect.width / 2 ? 'right' : 'left', html`
+        <strong>${s.label} · ${kind(s)} · ${fmtTime(s.duration)}</strong>
+        ${s.p0 != null && html`<div>${target(s.p0)}${isRamp(s) && ' → ' + target(s.p1)}</div>`}
+        <span>${tHtml(s.p0 == null ? 'bDragDuration' : 'bDrag')}</span>
+        <span>${tHtml('bDragFine')} · ${tHtml('bDragMove', { key: OS === 'mac' ? '⌘' : t('bCtrl') })}</span>`);
+    }, 300);
+  }
+  plot.onpointerleave = clearHover;
+  function startMove() {
+    const { svg, H } = chart;
+    const ghost = drag.ghost = document.createElementNS(svg.namespaceURI, 'g');
+    ghost.classList.add('b-ghost');
+    chart.segEls.forEach((g, k) => {
+      if (chart.w.segments[k].i !== drag.s.i) return;
+      const copy = g.cloneNode(true);
+      copy.removeAttribute('class');
+      // Reuse the original ramp's clip paths without duplicating their ids.
+      copy.querySelector('defs')?.remove();
+      ghost.append(copy);
+    });
+    const line = drag.line = document.createElementNS(svg.namespaceURI, 'line');
+    line.classList.add('b-insertion');
+    line.setAttribute('y2', H);
+    svg.append(ghost, line);
+  }
+  function positionMove(e) {
+    const { x, y, ghost, line } = drag;
+    const rect = chart.svg.getBoundingClientRect();
+    const dx = (e.clientX - x) * chart.W / rect.width;
+    const dy = (e.clientY - y) * chart.H / rect.height;
+    ghost.setAttribute('transform', `translate(${dx} ${dy})`);
+    const offset = (e.clientX - rect.left) * chart.W / rect.width;
+    const valid = offset >= 0 && offset <= chart.W && e.clientY >= rect.top && e.clientY <= rect.bottom;
+    line.style.display = valid ? '' : 'none';
+    if (!valid) return;
+    let start = 0, slot = 0;
+    for (const block of doc.blocks) {
+      const length = blockTime(block);
+      if (offset < chart.x(start + length / 2)) break;
+      start += length;
+      slot++;
+    }
+    line.setAttribute('transform', `translate(${chart.x(start)} 0)`);
+    return slot;
+  }
+  const controls = $$('.b-head, .b-axes, .b-messages, .b-add, .b-grid', host);
   plot.onpointerdown = (e) => {
     const g = e.target.closest('.seg');
     if (!g || drag || moving || e.button !== 0) return;
+    clearHover();
     const s = chart.w.segments[+g.dataset.i];
+    plot.setPointerCapture(e.pointerId);
+    for (const el of controls) el.inert = true;
+    if (OS === 'mac' ? e.metaKey : e.ctrlKey) {
+      e.preventDefault();
+      drag = { id: e.pointerId, s, x: e.clientX, y: e.clientY };
+      startMove();
+      positionMove(e);
+      return;
+    }
     const rect = chart.svg.getBoundingClientRect();
     const bar = g.getBoundingClientRect();
     const spare = Math.floor((MAX_WORKOUT_SECS - chart.w.duration) / doc.blocks[s.i].repeat);
@@ -518,12 +603,12 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
       dy: chart.maxP / (rect.height * (1 - chart.top / chart.H)),
       power: isRamp(s) && e.clientX > bar.left + bar.width / 2 ? 'p1' : 'p0' };
     i = s.i; j = s.j;
-    plot.setPointerCapture(e.pointerId);
-    for (const el of controls) el.inert = true;
     draw();
   };
   plot.onpointermove = (e) => {
+    if (!drag && !moving) return hover(e);
     if (drag?.id !== e.pointerId) return;
+    if (drag.ghost) return positionMove(e);
     const { x, y, dx, dy, power, s } = drag;
     const horizontal = e.clientX - x, vertical = y - e.clientY;
     if (!drag.key) {
@@ -549,11 +634,16 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     const n = Math.round(delta / unit);
     return Math.max(lo, Math.min(hi, start + n * unit));
   }
-  function finishDrag(commit) {
-    const { before, s, key } = drag;
+  function finishDrag(drop) {
+    const { before, s, key, ghost, line } = drag;
+    const slot = ghost && drop ? positionMove(drop) : null;
     drag = null;
     for (const el of controls) el.inert = false;
-    if (!commit) {
+    if (ghost) {
+      ghost.remove();
+      line.remove();
+      if (slot != null) dropAt(s.i, slot, s.j);
+    } else if (!drop) {
       ({ doc, i, j } = before);
       draw();
     } else if (key && s[key] !== step()[key]) {
@@ -562,13 +652,13 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
     } else if (key) draw();
   }
   plot.onpointerup = plot.onpointercancel = plot.onlostpointercapture = (e) => {
-    if (drag?.id === e.pointerId) finishDrag(e.type === 'pointerup');
+    if (drag?.id === e.pointerId) finishDrag(e.type === 'pointerup' ? e : null);
   };
 
   const shortcut = (e) => {
     if (modal.open || busy || !host.isConnected || $('#popover')) return;
     if (drag) {
-      if (e.key === 'Escape') finishDrag(false);
+      if (e.key === 'Escape') finishDrag();
       return;
     }
     if (moving) {
@@ -601,6 +691,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
   document.addEventListener('keydown', shortcut);
   draw();
   return () => {
+    clearHover();
     finishMove();
     chart?.ro.disconnect();
     document.removeEventListener('keydown', shortcut);

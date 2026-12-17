@@ -365,14 +365,21 @@ async function checkPowerUnits(browser, base) {
   const click = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
   const percent = page.getByRole('radio', { name: '% FTP' });
   const watts = page.getByRole('radio', { name: 'Watts' });
+  const time = page.getByRole('radio', { name: 'Time' });
+  const blocks = page.getByRole('radio', { name: 'Blocks' });
   await s.open('#/builder');
   await click('+ Start blank');
   await watts.click();
+  await watts.press('Tab');
+  assert.ok(await time.isChecked() && await time.evaluate((el) => el.matches(':focus-visible')));
+  await time.press('ArrowLeft');
+  assert.ok(await blocks.isChecked());
   await click('Rider: Lena');
   await click(/Jo/);
   await click(/Create workout/);
   await click('+ Start blank');
   assert.ok(await percent.isChecked());
+  assert.ok(await time.isChecked());
   await click('Rider: Jo');
   await click(/Lena/);
   await click(/Create workout/);
@@ -380,6 +387,7 @@ async function checkPowerUnits(browser, base) {
   await click('Show suggestions');
   await click('Resume editing');
   assert.ok(await watts.isChecked());
+  assert.ok(await blocks.isChecked());
 
   await click('+ Ramp');
   const field = (name) => page.getByRole('spinbutton', { name, exact: true });
@@ -478,6 +486,8 @@ async function checkMessages(browser, base) {
   await click('+ Steady state');
   await click('Add message');
   await chartVisible();
+  for (const radio of await page.locator('.b-overview').getByRole('radio').all()) await radio.focus();
+  assert.ok((await page.locator('.b-compose').boundingBox()).y < (await page.locator('.b-notes').boundingBox()).y);
   assert.ok(await message.evaluate((el) => el === document.activeElement));
   assert.equal(await field('Minutes').inputValue(), '00');
   assert.equal(await field('Seconds').inputValue(), '00');

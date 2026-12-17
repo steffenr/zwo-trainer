@@ -17,8 +17,13 @@ async function checkChart(browser, base, theme, language, viewport) {
   const extra = page.locator('.b-extra');
   const shape = (item) => item.evaluate((el) => el.getBoundingClientRect().toJSON());
   assert.ok((await shape(metrics)).bottom <= (await shape(chart)).top);
-  assert.ok((await shape(chart)).bottom <= (await shape(details)).top, 'Details follows the chart');
-  assert.equal(await details.innerText(), language === 'fr' ? 'Détails' : 'Details');
+  const notes = page.locator('.b-notes');
+  const selected = page.locator('.b-selected');
+  assert.ok((await shape(chart)).bottom <= (await shape(selected)).top);
+  assert.ok((await shape(selected)).bottom <= (await shape(notes)).top);
+  assert.ok((await shape(notes)).bottom <= (await shape(details)).top);
+  assert.match(await details.innerText(), /D[eé]tails/);
+  assert.equal(await details.locator('span').innerText(), '200 W FTP');
   assert.equal(await extra.isVisible(), false);
   await details.press('Enter');
   assert.match(await metrics.innerText(), /5:00.*TSS.*0\.75.*IF.*150.*W/s);
@@ -31,6 +36,39 @@ async function checkChart(browser, base, theme, language, viewport) {
   const bars = chart.locator('.seg');
   const original = chart.locator('.b-original');
   const tip = chart.getByRole('tooltip');
+  const yLabels = chart.locator('.dg-yaxis span');
+  const xLabels = chart.locator('.dg-labels span:visible');
+  const ftpLine = chart.locator('.grid.ftp');
+  const reference = await shape(ftpLine);
+  const steadyBar = await shape(bars.first());
+  assert.ok(Math.abs((steadyBar.bottom - reference.y) * .75 - steadyBar.height) < 1);
+  assert.ok((await yLabels.allTextContents()).every((text) => /^\d+\s*%$/.test(text)));
+  await page.locator('#b-unit .on').press('ArrowRight');
+  assert.equal(await field('p0').inputValue(), '150');
+  assert.ok((await yLabels.allTextContents()).every((text) => /^\d+ W$/.test(text)));
+  assert.deepEqual(await shape(ftpLine), reference);
+  await page.locator('#b-unit .on').press('ArrowLeft');
+  assert.equal(await xLabels.first().innerText(), '0 min');
+  if (language === 'en') {
+    async function checkTimes() {
+      const bounds = await shape(chart);
+      const labels = await xLabels.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+      for (const [i, label] of labels.entries()) {
+        assert.ok(label.right <= bounds.right + 1 && (!i || label.x > labels[i - 1].right),
+          `Label ${i} spans ${label.x}–${label.right} in a chart ending at ${bounds.right}`);
+      }
+      return labels.length;
+    }
+    await s.resize(900, 640);
+    await field('min').fill('240');
+    await xLabels.filter({ hasText: '240 min' }).waitFor();
+    const narrow = await checkTimes();
+    await s.resize(1920, 1080);
+    await page.waitForFunction((n) => document.querySelectorAll('.dg-labels span').length > n, narrow);
+    assert.ok(await checkTimes() > narrow && narrow >= 3);
+    await s.resize(...viewport);
+    await field('min').fill('5');
+  }
   async function grab(index, fraction = .25) {
     const bar = bars.nth(index);
     await chart.scrollIntoViewIfNeeded();
@@ -44,7 +82,28 @@ async function checkChart(browser, base, theme, language, viewport) {
     assert.equal(await tip.count(), 0);
     assert.equal(await original.count(), 0);
   }
+  async function hover(index) {
+    await bars.nth(index).hover();
+    assert.equal(await tip.count(), 0);
+    await s.tick(500);
+    assert.ok(await tip.isVisible());
+    const text = await tip.innerText();
+    assert.match(text, /Ctrl|Strg|⌘/);
+    assert.match(text, /Shift|Umschalt|Maj/);
+    return text;
+  }
   await s.click('[data-type=sawtooth]');
+  assert.match(await hover(0), /1.*(Steady state|Konstante Belastung|Effort constant).*5:00.*75\s*%.*150 W/s);
+  assert.equal(await field('repeat').inputValue(), '3');
+  await metrics.hover();
+  await checkClean();
+  assert.match(await hover(2), /2.*Ramp.*1:00.*100\s*%.*200 W.*150\s*%.*300 W/s);
+  await page.mouse.down();
+  await checkClean();
+  await page.mouse.up();
+  await page.locator('#b-axis .on').press('ArrowLeft');
+  assert.deepEqual(await xLabels.allTextContents(), ['1', '2', '2', '2']);
+  await page.locator('#b-axis .on').press('ArrowRight');
   for (const cancel of [true, false]) {
     const middleRamp = await grab(2, .75);
     await middleRamp.move(0, -middleRamp.box.height / 10);
@@ -121,8 +180,8 @@ async function checkChart(browser, base, theme, language, viewport) {
 
   const pending = await grab(0);
   await pending.move(-pending.box.width / 5, 0);
-  // Minutes normally follows Details in the tab order.
-  await details.focus();
+  // Minutes normally follows the horizontal axis selector in the tab order.
+  await page.locator('#b-axis .on').focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Escape');
@@ -163,6 +222,9 @@ async function checkChart(browser, base, theme, language, viewport) {
 
   await s.click('[data-type=freeride]');
   await field('sec').fill('13');
+  const freeHelp = await hover(2);
+  assert.match(freeHelp, /3.*(Free ride|Freies Fahren|Sortie libre).*5:13/s);
+  assert.doesNotMatch(freeHelp, /FTP| W\b|%|power|Leistung|puissance/i);
   const free = await grab(2);
   await free.move(0, 20);
   await page.mouse.up();
@@ -204,6 +266,7 @@ async function checkChart(browser, base, theme, language, viewport) {
   assert.equal(await field('sec').inputValue(), '30');
   // Repeated edits must stay within the 48-hour limit for the full workout.
   await field('min').fill('950');
+  await chart.locator('.dg-free span').waitFor({ state: 'hidden' });
   const long = await grab(5);
   await long.move(long.box.width / 2, 0);
   assert.ok(await tip.isVisible());

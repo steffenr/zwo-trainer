@@ -109,8 +109,8 @@ export function renderBuilder(host, file) {
     if (!resume) persist(document);
     cleanup = editWorkout(host, document, !!source, {
       back,
-      powerUnit: state.settings.builder?.powerUnit,
-      setPowerUnit: (powerUnit) => savePreferences({ powerUnit }),
+      preferences: state.settings.builder,
+      savePreferences,
       persist,
       save: async (doc, ride, copy) => {
         const target = await saveRoot();
