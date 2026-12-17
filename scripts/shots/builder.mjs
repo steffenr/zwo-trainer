@@ -3,6 +3,201 @@ import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 import { rider } from './rider.mjs';
 
+async function checkBuilder(browser, base, check, { theme = 'light', mode = 'workouts', otherProfiles = [] } = {}) {
+  const fixture = loadFixture();
+  const { page, context, errors } = await newShotPage(browser, { base, theme, fixture: { ...fixture, otherProfiles },
+    tweakRider: (p) => { p.settings.mode = mode; },
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, theme);
+  const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' });
+  const click = (name) => button(name).click();
+  const name = page.getByRole('textbox', { name: 'Name' });
+  try {
+    await check({ page, s, button, click, name, root: fixture.library.root });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  } finally { await context.close(); }
+}
+
+async function checkDrafts({ page, s, button, click, name }) {
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await name.fill('Lena');
+  await click('+ Intervals');
+  await page.getByRole('spinbutton', { name: 'Repetitions' }).fill('4');
+  await click('Add message');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Breathe');
+  await click('Add');
+  await page.reload();
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Lena');
+  await name.fill('Saved locally');
+  await click('Back');
+  await page.evaluate(() => { Storage.prototype.getItem = () => { throw new DOMException('Denied', 'SecurityError'); }; });
+  await click(/Create workout/);
+  await button('+ Start blank').waitFor();
+  assert.ok(await button('Resume editing').isVisible());
+  await click('+ Start blank');
+  assert.ok(await page.getByRole('dialog').getByText('Saved locally').isVisible());
+  await click('Cancel');
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Saved locally');
+  await page.reload();
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Saved locally');
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; });
+  await name.fill('Lena intervals');
+  assert.match(await page.locator('#toast').innerText(), /Local draft storage unavailable/);
+  await click('Rider: Lena');
+  await click(/Jo/);
+  await click(/Create workout/);
+  assert.equal(await button('Resume editing').count(), 0);
+  await click('+ Start blank');
+  await name.fill('Jo recovery');
+  await click('Rider: Jo');
+  await click(/Lena/);
+  await click(/Create workout/);
+  await click('+ Start blank');
+  assert.ok(await page.getByRole('dialog').getByText('Lena intervals', { exact: true }).isVisible());
+  await click('Cancel');
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Lena intervals');
+  assert.equal(await page.getByRole('spinbutton', { name: 'Repetitions' }).inputValue(), '4');
+  assert.ok(await page.getByText('Breathe', { exact: true }).isVisible());
+  await click('Save');
+  await click(/Create workout/);
+  assert.equal(await button('Resume editing').count(), 0);
+  await click('Rider: Lena');
+  await click(/Jo/);
+  await click(/Create workout/);
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Jo recovery');
+}
+
+async function editOriginal({ s, click, name }) {
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await click('+ Ramp');
+  await name.fill('Original');
+  await click('Save');
+  await click('More actions');
+  await click('Edit');
+  await name.fill('Variation');
+}
+
+async function saveVariation({ page, click, name, button }) {
+  assert.equal(await name.inputValue(), 'Variation');
+  assert.equal(await button('Save a copy').count(), 0);
+  await click('Save');
+  await page.getByText('Variation', { exact: true }).waitFor();
+  assert.ok(await page.getByText('Original', { exact: true }).isVisible());
+}
+
+async function checkMissingFolder(ui) {
+  const { page, s, click, name } = ui;
+  await editOriginal(ui);
+  await click('Settings');
+  await s.click('#tab-app');
+  await page.evaluate(() => { window.__shots.missing = true; });
+  await s.click('[data-act=rescan]');
+  await click('Done');
+  await click('Resume editing');
+  await page.evaluate(() => { window.__shots.folder = null; });
+  await click('Save');
+  assert.equal(await name.inputValue(), 'Variation');
+  await page.evaluate(() => { Object.assign(window.__shots, { folder: '/other', saveError: 'Disk full' }); });
+  await click('Save');
+  assert.equal(await page.locator('#toast').innerText(), 'Could not save: Disk full');
+  await page.evaluate(() => { Object.assign(window.__shots, { folder: null, saveError: null }); });
+  await click('Back');
+  await click(/Create workout/);
+  await click('Resume editing');
+  await saveVariation(ui);
+}
+
+async function switchFolders({ page, s, root, click }) {
+  await click('Settings');
+  await s.click('#tab-app');
+  // Both roots have the same relative paths and revisions.
+  for (const dir of ['/other', root]) {
+    await page.evaluate((dir) => { window.__shots.folder = dir; }, dir);
+    await s.click('[data-act=dir]');
+    await page.getByRole('dialog').getByText(dir, { exact: true }).waitFor();
+  }
+  await click('Done');
+}
+
+async function checkFolderChange(ui) {
+  const { page, s, click, button, name } = ui;
+  await editOriginal(ui);
+  await click('Back');
+  await switchFolders(ui);
+  await click('+ Create workout');
+  await click('Resume editing');
+  await saveVariation(ui);
+  await page.evaluate(() => { window.__shots.loadDelay = 2000; });
+  await button('More actions').first().click();
+  await click('Edit');
+  await click('+ Start blank');
+  await name.fill('New draft');
+  await s.tick(2500);
+  assert.equal(await name.inputValue(), 'New draft');
+}
+
+async function checkRestart(ui) {
+  const { page, click, button, name } = ui;
+  await editOriginal(ui);
+  await click('Back');
+  await click('+ Create workout');
+  await click('Resume editing');
+  assert.ok(await button('Save a copy').isVisible());
+  await click('Back');
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+  });
+  await switchFolders(ui);
+  await page.reload();
+  await click('+ Create workout');
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Variation');
+  assert.equal(await button('Save a copy').count(), 0);
+}
+
+async function checkPlanCopy({ page, s, click, name }) {
+  const progress = page.getByText('4 done · 0 skipped · 14 to go');
+  await s.open('#/plan/base-builder-6wk');
+  assert.ok(await progress.isVisible());
+  await page.getByRole('button', { name: 'More actions' }).first().click();
+  await page.getByRole('button', { name: 'Edit a copy' }).click();
+  assert.match(await page.getByRole('dialog').innerText(), /Other XML details may be lost/);
+  await click('Edit a copy');
+  assert.equal(await name.inputValue(), 'Aerobic Foundation (copy)');
+  await name.fill('Shorter');
+  await click('Save');
+  await s.click('[data-mode=plans]');
+  await page.getByRole('link', { name: 'Base Builder 6wk', exact: true }).click();
+  await progress.waitFor();
+  assert.equal(await page.getByText('Aerobic Foundation', { exact: true }).count(), 4);
+
+  await s.click('[data-mode=workouts]');
+  await page.getByText('Shorter', { exact: true }).waitFor();
+  await click('More actions');
+  await click('Edit');
+  await name.fill('Shorter again');
+  await click('Back');
+  await click('Folder actions');
+  await s.click('[data-act=set-kind][data-kind=plan]');
+  await page.getByRole('heading', { name: 'My Workouts', level: 1 }).waitFor();
+  await s.click('[data-mode=workouts]');
+  await click('+ Create workout');
+  await click('Resume editing');
+  assert.equal(await page.getByRole('button', { name: 'Save a copy' }).count(), 0);
+  await click('Save');
+  await page.getByText('Shorter again', { exact: true }).waitFor();
+  assert.ok(await page.getByText('Shorter', { exact: true }).isVisible());
+}
+
 async function checkPowerUnits(browser, base) {
   const other = { ...rider(), id: 'p_jo', name: 'Jo' };
   other.settings.mode = 'workouts';
@@ -294,6 +489,13 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkBuilder(browser, server.base, checkRestart);
+  await checkBuilder(browser, server.base, checkPlanCopy, { theme: 'dark', mode: 'plans' });
+  await checkBuilder(browser, server.base, checkMissingFolder);
+  await checkBuilder(browser, server.base, checkFolderChange);
+  const other = { ...rider(), id: 'p_jo', name: 'Jo' };
+  other.settings.mode = 'workouts';
+  await checkBuilder(browser, server.base, checkDrafts, { otherProfiles: [other] });
   await checkMessages(browser, server.base);
   await checkPowerUnits(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
@@ -424,8 +626,41 @@ try {
       await s.click('.b-head [data-act=back]');
       await act('create-workout');
     }
+    const [replace, storage, failed, unreadable] = {
+      en: [/Replace unsaved draft/, /Save before closing the app/, /Could not save/, /couldn’t check for a draft/],
+      de: [/Ungespeicherten Entwurf ersetzen/, /Vor dem Schließen der App speichern/, /Speichern fehlgeschlagen/, /nicht prüfen, ob ein Entwurf vorliegt/],
+      fr: [/Remplacer le brouillon non enregistré/, /Enregistrez avant de fermer l’application/, /Enregistrement impossible/, /Impossible de vérifier si un brouillon existe/],
+    }[language];
+    await act('blank');
+    assert.match(await page.getByRole('dialog').innerText(), replace);
+    await s.key('Escape');
+    // On restart the first read fails, then storage recovers before the rider starts a new workout.
+    await s.open();
+    await page.evaluate(() => {
+      window.getItem = Storage.prototype.getItem;
+      Storage.prototype.getItem = () => { throw new DOMException('Denied', 'SecurityError'); };
+    });
+    await act('create-workout');
+    await s.wait('[data-act=blank]');
+    assert.match(await page.locator('#toast').innerText(), storage);
+    await page.evaluate(() => { Storage.prototype.getItem = window.getItem; });
+    await act('blank');
+    assert.match(await page.getByRole('dialog').innerText(), unreadable);
+    await s.key('Escape');
+    await page.reload();
     await act('resume');
     assert.equal(await field('name').inputValue(), name);
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+      window.__shots.saveError = 'Disk full';
+    });
+    await field('name').fill('Retry');
+    assert.match(await page.locator('#toast').innerText(), storage);
+    await s.click('.b-head [data-act=save]');
+    assert.match(await page.locator('#toast').innerText(), failed);
+    assert.equal(await field('name').inputValue(), 'Retry');
+    await page.evaluate(() => { window.__shots.saveError = null; });
+    await field('name').fill(name);
     await s.click('.b-head [data-act=save]');
     await page.waitForSelector('.wrow[data-file^="My Workouts/"]');
     await s.click('.wrow[data-file^="My Workouts/"] .more');

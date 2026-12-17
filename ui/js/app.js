@@ -36,6 +36,7 @@ import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
 import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
 import { initUpdates } from './updates.js';
+import { detachDraft } from './builder/drafts.js';
 
 // Imported back by actions, riders, devices, connections, views/library, views/tests, views/settings,
 // ride/ride, ride/summary and sync (see the note on import cycles above).
@@ -100,17 +101,20 @@ function applyAppState(a) {
 }
 
 /** Scan the workouts folder (scan_library in Rust; cached by mtime) and re-index it. */
-async function loadLibrary() {
+async function loadLibrary({ redraw = true } = {}) {
   renderModeSwitch();
-  setLibrary(await api.library());
+  const id = state.id, scanned = await api.library();
+  if (state.id !== id) return;
+  setLibrary(scanned);
   indexLibrary();
-  route();
+  if (redraw) route();
 }
 
 /** Ask Rust for a folder (native dialog); resolves the path or null. */
 async function pickDir() {
   const dir = await invoke('pick_zwo_dir').catch((e) => toast(String(e)));
   if (!dir) return;
+  if (dir !== library.root) detachDraft(state.id);
   setState((await api.appState()).profile);
   await loadLibrary();
   toast(t('plansIn', { n: library.plans.length, dir: dir.split(/[\\/]/).pop() }));

@@ -20,6 +20,7 @@ import { openSettings } from './views/settings.js';
 import { autoConnect } from './devices.js';
 import { refreshServices } from './connections.js';
 import { scheduleSync } from './sync.js';
+import { storeDraft } from './builder/drafts.js';
 
 export { renderProfileChip, whoIsRiding, profileMenu };
 
@@ -145,7 +146,7 @@ function profileMenu() {
       const { id, p } = rowOf(el);
       if (await confirmDialog(t('deleteRiderQ', { name: p.name }), t('deleteRiderText'), t('delete'), true)) {
         const updated = await invoke('delete_profile', { id });
-        try { localStorage.removeItem('workout-draft-v1:' + id); } catch { toast(t('bDraftError')); }
+        storeDraft(id, null);
         await afterProfileChange(updated);
       } else profileMenu();
     },
