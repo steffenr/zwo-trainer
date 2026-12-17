@@ -91,6 +91,7 @@ export const en = {
   bResume: 'Resume editing',
   bNew: 'New workout',
   bIntervals: 'Intervals',
+  bSawtooth: 'Sawtooth',
   bRecovery: 'Recovery',
   bSelectBlock: 'Select block {n} for grouping',
   bAddHint: 'Add a block below to start your workout.',

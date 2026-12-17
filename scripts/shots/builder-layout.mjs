@@ -3,35 +3,63 @@ import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 
 const aligned = (a, b) => assert.ok(Math.abs(a - b) <= 1, `Misaligned: ${a} vs ${b}`);
+const keyboardSizes = [[900, 640], [1360, 880], [1920, 1080]];
 
 async function showSuggestions(s) {
   await s.click('[data-act=generate]');
   await s.wait('[data-act=use]');
 }
 
-async function checkKeyboard(s) {
-  const { page } = s;
-  const focused = () => page.evaluate(() => {
+function focused(page) {
+  return page.evaluate(() => {
     const el = document.activeElement, style = getComputedStyle(el), box = el.getBoundingClientRect();
     const visible = box.top > document.querySelector('.topbar').getBoundingClientRect().bottom && box.bottom < innerHeight;
     const ring = el.matches(':focus-visible') && (style.outlineStyle !== 'none' || style.boxShadow !== 'none');
-    return { control: el.dataset.act || el.name || el.tagName, visible, ring };
+    return { control: el.dataset.field || el.dataset.act || el.name || el.tagName, visible, ring };
   });
+}
+
+async function checkKeyboard(s) {
+  const { page } = s;
   await s.click('.b-generator summary');
   const advanced = ['goal', 'riderType', 'years', 'hours', ...Array(5).fill('weaknesses'), 'cadence', 'generate'];
   const tab = async (control, key = 'Tab') => {
     await s.key(key);
-    assert.deepEqual(await focused(), { control, visible: true, ring: true });
+    assert.deepEqual(await focused(page), { control, visible: true, ring: true });
   };
   for (const control of advanced) await tab(control);
   await s.key('Enter');
   await s.wait('[data-act=use]');
-  assert.deepEqual(await focused(), { control: 'generate', visible: true, ring: true });
+  assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
   for (let i = 0; i < 3; i++) await tab('use');
   for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'durMin', 'category', 'resume', 'blank', 'template', 'back']) {
     await tab(control, 'Shift+Tab');
   }
   await s.click('.b-generator summary');
+}
+
+async function checkSawtooth(s, language) {
+  const { page } = s;
+  const label = { en: 'Sawtooth', de: 'Sägezahn', fr: 'Dents de scie' }[language];
+  const add = page.getByRole('button', { name: '+ ' + label, exact: true });
+  const selected = (n) => page.getByRole('button', { name: new RegExp(n + ' × ' + label), pressed: true });
+  for (const [width, height] of keyboardSizes) {
+    await s.resize(width, height);
+    await page.locator('[data-type=ramp]').press('Tab');
+    assert.ok(await add.evaluate((el) => el.matches(':focus-visible')));
+    assert.deepEqual(await focused(page), { control: 'add', visible: true, ring: true });
+    await s.key('Enter');
+    assert.ok(await selected(3).isVisible());
+    for (let i = 0; i < 15 && (await focused(page)).control !== 'repeat'; i++) await s.key('Tab');
+    assert.deepEqual(await focused(page), { control: 'repeat', visible: true, ring: true });
+    await s.key('ArrowUp');
+    assert.ok(await selected(4).isVisible());
+    assert.deepEqual(await page.locator('.b-add, .b-add button, .b-block, .b-block button, .b-block button > *, .b-properties')
+      .evaluateAll((els) => els.filter((el) => el.clientWidth && (el.scrollWidth > el.clientWidth + 1 ||
+        el.scrollHeight > el.clientHeight + 1)).map((el) => el.innerText)), []);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await s.click('[data-act=remove]');
+  }
 }
 
 async function checkLayout(page, expanded, advancedColumns) {
@@ -101,6 +129,7 @@ try {
     page.setDefaultTimeout(5000);
     await s.open('#/builder');
     await s.click('[data-act=blank]');
+    await checkSawtooth(s, language);
     await s.click('[data-type=steady]');
     const power = await page.locator('.b-fields:has([data-field=p0]) label').last().boundingBox();
     const cadence = await page.locator('[data-field=cadence]').boundingBox();
@@ -124,7 +153,7 @@ try {
       assert.equal(await page.inputValue('[name=durMin]'), '65');
       assert.equal(await page.locator('[data-act=use]').count(), 0, 'stale results after changing duration while loading');
     }
-    for (const [width, height] of [[900, 640], [1360, 880], [1920, 1080]]) {
+    for (const [width, height] of keyboardSizes) {
       await s.resize(width, height);
       await checkKeyboard(s);
     }

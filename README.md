@@ -165,10 +165,12 @@ Choose **Workouts → + Create workout**. You can also create your first workout
 - **Generate** a session by choosing a workout type, duration (30–180 minutes in five-minute steps) and intensity. Under **Advanced**, set a goal, rider type, experience and cadence drills. Choose **Pick for me** as the workout type to set focus areas. Adjust the weekly hours estimate from the last six weeks to include other riding.
   Choose **Show suggestions** to compare up to three profiles, their durations, TSS and intensity factors. Choose **New suggestions** for another set. Changing any generator setting clears the suggestions. Select a card to edit it, or press Tab from the generator button to reach the first card and Enter to open it.
   Each card shows an English series name above its main set. For example, **Golden Zone: Sweet Spot 3x10min** has three ten-minute efforts. Mixed sets can show total work time, such as **Tempo 2 efforts, 19min45s**. Endurance and recovery titles include the total ride time. You can rename the workout in the editor. Editing intervals or changing the app language keeps your title.
-- **Start blank** and add warm-up, steady, interval, ramp, recovery, free ride and cool-down blocks.
+- **Start blank** and add warm-up, steady, interval, ramp, sawtooth, recovery, free ride and cool-down blocks.
 - **Use a template** or choose **⋯ → Edit a copy** on a library workout. Only supported steps, cadence targets and messages carry over. The original and any plan progress stay intact.
 
 Drag a block by its handle. The original dims while a translucent copy follows the pointer. The highlighted line shows where the block will land. Hold near the top or bottom of the visible list to scroll, even when part of the list is offscreen. Press Escape to cancel and keep the current selection. You can also select a block and use **↑** or **↓**. Use **Undo** once to reverse a move.
+
+Choose **+ Sawtooth** beside **+ Ramp** for three one-minute ramps from 100% to 150% FTP. Each ramp starts immediately at 100% FTP. The duration fields apply to one ramp and the block list shows the total time. Set the end below the start for descending ramps. Repeating a single **Ramp** also gives it the **Sawtooth** label. Set **Repetitions** to 1 to return to **Ramp**. The saved `.zwo` contains standard ramps that reopen as one editable block in zwoTrainer.
 
 Select adjacent blocks with their checkboxes and choose **Group** to repeat a sequence. Edit each step using the buttons in the properties panel. Changes and messages apply to every repetition. Choose **Ungroup** first to change just one. Groups have one level.
 
