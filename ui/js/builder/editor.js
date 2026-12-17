@@ -301,25 +301,86 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
   // Pointer capture also works on webviews where the native window handles file drops.
   const list = q('.b-rows');
   list.onpointerdown = (e) => {
-    moving = null;
     const item = e.target.closest('.b-block');
-    if (!item || e.button !== 0 || e.target.matches('input')) return;
-    moving = { index: +item.dataset.i, start: e.clientY };
+    if (!item || moving || e.button !== 0 || e.target.matches('input')) return;
+    e.target.setPointerCapture(e.pointerId);
+    moving = { item, id: e.pointerId, startX: e.clientX, startY: e.clientY };
   };
   list.onpointermove = (e) => {
-    if (!moving || !(e.buttons & 1) || Math.abs(moving.start - e.clientY) < 5) return;
-    list.setPointerCapture(e.pointerId);
-    const rect = list.getBoundingClientRect();
-    if (e.clientY < rect.top + 16) list.scrollTop -= 12;
-    if (e.clientY > rect.bottom - 16) list.scrollTop += 12;
-    q('.b-drop')?.classList.remove('b-drop');
-    document.elementFromPoint(e.clientX, e.clientY)?.closest('.b-block')?.classList.add('b-drop');
+    if (moving?.id !== e.pointerId) return;
+    const { item, startX, startY } = moving;
+    if (!moving.copy) {
+      if (Math.abs(startY - e.clientY) < 5) return;
+      list.setPointerCapture(e.pointerId);
+      const rect = item.getBoundingClientRect();
+      const copy = moving.copy = item.cloneNode(true);
+      copy.inert = true;
+      copy.classList.add('b-floating');
+      copy.style.width = rect.width + 'px';
+      copy.style.left = rect.left + 'px';
+      copy.style.top = rect.top + 'px';
+      const line = moving.line = document.createElement('div');
+      line.className = 'b-drop';
+      host.append(copy, line);
+      item.classList.add('b-moving');
+      document.addEventListener('scroll', updateDrop, true);
+    }
+    moving.copy.style.transform = `translate(${e.clientX - startX}px, ${e.clientY - startY}px)`;
+    moving.pointer = e;
+    updateDrop();
   };
-  list.onpointercancel = list.onpointerup = (e) => {
-    const target = q('.b-drop');
-    target?.classList.remove('b-drop');
-    if (target && moving && e.type === 'pointerup') move(moving.index, +target.dataset.i);
+  function updateDrop() {
+    if (!moving?.copy) return;
+    cancelAnimationFrame(moving.frame);
+    const { clientX, clientY } = moving.pointer;
+    const target = document.elementFromPoint(clientX, clientY)?.closest('.b-block');
+    const { line } = moving;
+    line.hidden = !target;
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    const top = Math.max(box.top, $('.topbar').getBoundingClientRect().bottom);
+    const bottom = Math.min(box.bottom, innerHeight);
+    // At the midpoint, favour the direction of travel even with rounded pointer coordinates.
+    const delta = clientY - (rect.top + rect.height / 2);
+    const lowerHalf = Math.abs(delta) < 1 ? +target.dataset.i > +moving.item.dataset.i : delta > 0;
+    // Use a visible boundary, allowing for rounded scroll offsets.
+    const canBefore = rect.top >= top - 1, canAfter = rect.bottom <= bottom + 1;
+    const after = canAfter && (!canBefore || lowerHalf);
+    line.hidden = !canBefore && !canAfter;
+    const half = line.offsetHeight / 2;
+    moving.slot = +target.dataset.i + Number(after);
+    line.style.left = rect.left + 'px';
+    line.style.width = rect.width + 'px';
+    line.style.top = Math.max(top + half, Math.min(bottom - half, after ? rect.bottom : rect.top)) + 'px';
+
+    const dy = clientY < top + 16 ? -12 : clientY > bottom - 16 ? 12 : 0;
+    if (dy) moving.frame = requestAnimationFrame(() => {
+      // Expose the clipped edge of the list before scrolling its contents.
+      const pageStep = dy < 0 ? Math.max(dy, box.top - top) : Math.min(dy, box.bottom - bottom);
+      const scroller = Math.abs(pageStep) > 1 ? document.scrollingElement : list;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += scroller === list ? dy : pageStep;
+      if (before !== scroller.scrollTop) updateDrop();
+    });
+  }
+  function finishMove(drop = false) {
+    if (!moving) return;
+    document.removeEventListener('scroll', updateDrop, true);
+    const { item, copy, line, slot } = moving;
+    cancelAnimationFrame(moving.frame);
     moving = null;
+    item.classList.remove('b-moving');
+    copy?.remove();
+    line?.remove();
+    if (drop && line && !line.hidden) {
+      const from = +item.dataset.i;
+      move(from, slot > from ? slot - 1 : slot);
+    }
+  }
+  list.onlostpointercapture = list.onpointercancel = list.onpointerup = (e) => {
+    if (e.type === 'lostpointercapture' && e.target !== list) return;
+    if (moving?.id === e.pointerId) finishMove(e.type === 'pointerup');
   };
 
   const plot = q('.b-chart');
@@ -359,6 +420,14 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
 
   const shortcut = (e) => {
     if (modal.open || busy || !host.isConnected || $('#popover')) return;
+    if (moving) {
+      if (e.key === 'Escape') {
+        // Before the drag threshold, the pressed button still owns the pending click.
+        list.setPointerCapture(moving.id);
+        finishMove();
+      }
+      return;
+    }
     const key = e.key.toLowerCase();
     if (e.target.matches('input[type=number][data-field=cadence]') && ['arrowup','arrowdown'].includes(key)) {
       e.preventDefault();
@@ -376,5 +445,9 @@ export function editWorkout(host, initial, existing, { back, persist, save, powe
   };
   document.addEventListener('keydown', shortcut);
   draw();
-  return () => { chart?.ro.disconnect(); document.removeEventListener('keydown', shortcut); };
+  return () => {
+    finishMove();
+    chart?.ro.disconnect();
+    document.removeEventListener('keydown', shortcut);
+  };
 }

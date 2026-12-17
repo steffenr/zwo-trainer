@@ -93,12 +93,26 @@
 }
 .b-rows { max-height: 48vh; overflow-y: auto; }
 .b-block {
+  transition-property: background-color, border-color, opacity; transition-duration: .15s;
   cursor: grab; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-md); flex-wrap: nowrap;
-  &.on { border-color: var(--accent); background: var(--accent-soft); }
-  &.b-drop { border-top: 2px solid var(--accent); }
+  &.on { border-color: var(--accent); background: var(--accent-soft); --muted: var(--text-2); }
+  &.b-moving, &.b-floating { --muted: var(--text); }
+  & .b-index, & .muted { transition: color .15s; }
+  @media (prefers-reduced-motion: reduce) {
+    &, & .b-index, & .muted { transition-property: none; }
+  }
+  &.b-moving { opacity: .7; }
+  &.b-floating {
+    position: fixed; z-index: 5; pointer-events: none; opacity: .85;
+    border-color: var(--accent); background: var(--surface); box-shadow: var(--shadow);
+  }
   &:hover:not(.on) { background: var(--surface-2); }
   & button { background: none; border: none; color: inherit; font: inherit; flex: 1; min-width: 0; padding: 12px 0; cursor: pointer; text-align: left; }
   & .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+}
+.b-drop {
+  position: fixed; z-index: 6; pointer-events: none; transition-property: none;
+  height: 3px; margin-top: -1.5px; background: var(--accent);
 }
 .b-handle { touch-action: none; padding: 8px 0; }
 .b-index { font-size: var(--fs-sm); color: var(--muted); min-width: 2ch; }
