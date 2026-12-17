@@ -52,8 +52,9 @@ async function checkReorder(browser, base, theme) {
   await button('+ Warm-up').click();
   await button('+ Intervals').click();
   await button('Add message').click();
-  const cue = page.getByRole('textbox', { name: 'Message' });
-  await cue.fill('Push');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Push');
+  await button('Add').click();
+  const cue = page.getByText('Push', { exact: true });
   await button('+ Cool-down').click();
   await list.scrollIntoViewIfNeeded();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -91,8 +92,10 @@ async function checkReorder(browser, base, theme) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const efforts = page.locator('.b-chart .seg.current');
   assert.equal(await efforts.count(), 3);
-  assert.equal(await cue.inputValue(), 'Push');
+  assert.ok(await cue.isVisible());
   const firstX = (await efforts.first().boundingBox()).x;
+  // Selecting the intervals reveals their message above the list.
+  await list.scrollIntoViewIfNeeded();
   await grab(0);
   await point(2, .25);
   await checkContrast(rows.first());
@@ -136,7 +139,7 @@ async function checkReorder(browser, base, theme) {
   await button('Move down').press('Space');
   assert.ok(await focused());
   assert.deepEqual(await order(), intervalsLast);
-  assert.equal(await cue.inputValue(), 'Push');
+  assert.ok(await cue.isVisible());
 
   for (let n = 0; n < 10; n++) await button('+ Ramp').click();
   await list.scrollIntoViewIfNeeded();

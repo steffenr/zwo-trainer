@@ -51,9 +51,13 @@ export function fromWorkout({ segments }) {
   return blocks;
 }
 
-export function expand(blocks) {
+export const validCue = (x, duration) => x.msg.trim() && Number.isFinite(x.t) && x.t >= 0 && x.t < duration;
+
+export function expand(blocks, { preview = false } = {}) {
   let duration = 0;
   const segments = [];
+  const invalidCue = blocks.some((b) => b.steps.some((s) => s.texts.some((x) => !validCue(x, s.duration))));
+  if (invalidCue && !preview) return null;
   for (const [i, b] of blocks.entries()) {
     if (!Number.isInteger(b.repeat) || b.repeat < 1 || b.repeat > 1000 || !b.steps.length) return null;
     for (let r = 0; r < b.repeat; r++) {
@@ -64,14 +68,14 @@ export function expand(blocks) {
             (free ? s.p0 !== null || s.p1 !== null : ![s.p0, s.p1].every((p) => Number.isFinite(p) && p >= 0 && p <= 5)) ||
             (!isRamp(s) && s.p0 !== s.p1) ||
             [s.cadence, s.cadenceLow, s.cadenceHigh].some((c) => c != null && (!Number.isInteger(c) || c < 1 || c > 300)) ||
-            s.cadenceLow > s.cadenceHigh || s.texts.some((x) => !x.msg.trim() || !(x.t >= 0 && x.t < s.duration))) return null;
+            s.cadenceLow > s.cadenceHigh) return null;
         segments.push({ ...s, i, j, start: duration, label: String(i + 1) });
         duration += s.duration;
         if (duration > 172800 || segments.length > 30000) return null;
       }
     }
   }
-  return { segments, duration };
+  return { segments, duration, invalidCue };
 }
 
 export function stats({ segments, duration }, ftp) {

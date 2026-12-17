@@ -150,7 +150,9 @@ Choose **Workouts → + Create workout**. You can also create your first workout
 
 Drag a block by its handle. The original dims while a translucent copy follows the pointer. The highlighted line shows where the block will land. Hold near the top or bottom of the visible list to scroll, even when part of the list is offscreen. Press Escape to cancel and keep the current selection. You can also select a block and use **↑** or **↓**. Use **Undo** once to reverse a move.
 
-Select adjacent blocks with their checkboxes and choose **Group** to repeat a sequence. Edit each step using the buttons in the properties panel. **Ungroup** makes every repetition independent. Groups have one level. A timed message repeats with its step.
+Select adjacent blocks with their checkboxes and choose **Group** to repeat a sequence. Edit each step using the buttons in the properties panel. Changes and messages apply to every repetition. Choose **Ungroup** first to change just one. Groups have one level.
+
+Select a step. Below the chart you can adjust its duration or choose **Add message**. Type the message and set **Show after** in minutes and seconds from the start of the step. Leave it at **00:00** to show the message right away. Choose **Add** to confirm or **Cancel** (Esc) to discard. Use **Edit** or **Remove** beside a message to change it later. If you shorten a step, the editor keeps any messages that fall outside it and shows the first timing error in the list. Move each one before the end of the step or remove it to save. For a three-minute step, **02:59** works and **03:00** is too late.
 
 Drag a bar vertically for power or horizontally for duration. On a ramp, drag the left or right half to adjust that endpoint. Hold Shift to change the increments from 5 to 1 percentage point and from 30 to 5 seconds. In the cadence field, ↑ and ↓ adjust the current value by 5 rpm or 1 rpm with Shift, within 1–300 rpm. Enter exact minutes and seconds in the panel. Changing a duration changes the total workout time.
 

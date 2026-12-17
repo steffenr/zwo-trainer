@@ -106,6 +106,149 @@ async function checkPowerUnits(browser, base) {
   await context.close();
 }
 
+async function checkMessages(browser, base) {
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'dark', fixture: loadFixture(),
+    viewport: [900, 640], tweakRider: (p) => { p.settings.mode = 'workouts'; },
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, 'dark');
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const click = (name) => button(name).click();
+  const field = (name) => page.getByRole('spinbutton', { name, exact: true });
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  const chartVisible = async (...items) => {
+    const top = await page.getByRole('banner').boundingBox();
+    for (const item of [page.locator('.b-chart .diagram-svg'), page.locator(':focus'), ...items]) {
+      const box = await item.boundingBox();
+      assert.ok(box && box.y >= top.y + top.height && box.y + box.height <= page.viewportSize().height, String(item));
+    }
+  };
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await click('+ Steady state');
+  await click('Add message');
+  await chartVisible();
+  assert.ok(await message.evaluate((el) => el === document.activeElement));
+  assert.equal(await field('Minutes').inputValue(), '00');
+  assert.equal(await field('Seconds').inputValue(), '00');
+  await message.fill('  ');
+  assert.ok(await button('Add').isDisabled());
+  assert.equal(await message.getAttribute('aria-invalid'), 'true');
+  await message.fill('Discard me');
+  assert.equal(await button('Cancel').getAttribute('aria-keyshortcuts'), 'Escape');
+  await message.press('Escape');
+  assert.equal(await page.getByText('Discard me').count(), 0);
+  await chartVisible();
+  await click('Add message');
+  await message.fill('Go!');
+  await click('Add');
+  assert.ok(await page.getByText('00:00', { exact: true }).isVisible());
+  assert.ok(await page.getByText('Go!', { exact: true }).isVisible());
+  await click('Undo');
+  assert.equal(await page.getByText('Go!').count(), 0);
+  await click('Redo');
+  assert.ok(await page.getByText('Go!', { exact: true }).isVisible());
+  const canSave = async (enabled) => {
+    for (const name of ['Save', '▶ Save and ride']) assert.equal(await button(name).isEnabled(), enabled);
+  };
+  for (const reminder of ['Relax', 'Breathe', 'Drink']) {
+    await click('Add message');
+    await message.fill(reminder);
+    await message.press('Enter');
+  }
+  await click('Add message');
+  await message.fill('Finish strong');
+  await field('Seconds').fill('0.0000001');
+  await click('Add');
+  assert.ok(await page.getByText('00:00.0000001', { exact: true }).isVisible());
+  await button('Edit').last().click();
+  assert.equal(await field('Seconds').inputValue(), '00.0000001');
+  await field('Minutes').fill('4');
+  await field('Seconds').fill('59.9999999');
+  await click('Apply');
+  await chartVisible();
+  await button('Edit').last().click();
+  assert.equal(await field('Seconds').inputValue(), '59.9999999');
+  await field('Seconds').fill('30');
+  await click('Apply');
+  await canSave(true);
+  await field('Duration · min').fill('');
+  assert.equal(await page.getByText(/NaN/).count(), 0);
+  await field('Duration · min').fill('3');
+  assert.ok(await page.getByText('Finish strong', { exact: true }).isVisible());
+  assert.ok(await page.getByText('04:30', { exact: true }).isVisible());
+  const error = page.getByText(/before 03:00/);
+  await chartVisible(error);
+  assert.ok(await error.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el === document.elementFromPoint(box.x + 1, box.y + box.height / 2);
+  }));
+  await canSave(false);
+  await button('Remove').last().click();
+  await canSave(true);
+  await click('Undo');
+  await canSave(false);
+  await button('Edit').last().click();
+  await chartVisible();
+  assert.equal(await message.inputValue(), 'Finish strong');
+  await message.fill('Discard me');
+  await click('Cancel');
+  assert.ok(await page.getByText('Finish strong', { exact: true }).isVisible());
+  await button('Edit').last().click();
+  await field('Minutes').fill('3');
+  await field('Seconds').fill('0');
+  assert.ok(await button('Apply').isDisabled());
+  assert.equal(await field('Minutes').getAttribute('aria-invalid'), 'true');
+  await chartVisible();
+  await field('Minutes').fill('2');
+  await field('Seconds').fill('60');
+  assert.ok(await button('Apply').isDisabled());
+  assert.equal(await field('Seconds').getAttribute('aria-invalid'), 'true');
+  await field('Seconds').fill('59');
+  assert.equal(await field('Seconds').getAttribute('aria-invalid'), 'false');
+  await click('Apply');
+  assert.ok(await page.getByText('02:59', { exact: true }).isVisible());
+  await canSave(true);
+  await click('Undo');
+  assert.ok(await page.getByText('04:30', { exact: true }).isVisible());
+  await canSave(false);
+  await click('Redo');
+  await canSave(true);
+
+  while (await button('Remove').count() > 1) await button('Remove').last().click();
+  await field('s').fill('12');
+  await field('Duration · min').fill('0');
+  await field('Repetitions').fill('2');
+  assert.ok(await page.getByText(/every repetition.*Ungroup/).isVisible());
+  await click('Ungroup');
+  const second = page.getByRole('button', { name: /2 Steady state/ });
+  await second.click();
+  assert.ok(await page.getByText('Go!', { exact: true }).isVisible());
+  await click('Edit');
+  await message.fill('Last one!');
+  await field('Seconds').fill('2');
+  await click('Apply');
+  await click('Save');
+  await click('More actions');
+  await click('Edit');
+  await page.getByText('Go!', { exact: true }).waitFor();
+  assert.equal(await page.getByText('Last one!').count(), 0);
+  await second.click();
+  assert.ok(await page.getByText('Last one!', { exact: true }).isVisible());
+  assert.ok(await page.getByText('00:02', { exact: true }).isVisible());
+  await click('▶ Save and ride');
+  await page.locator('#btn-play').click();
+  await s.tick(2500);
+  assert.ok(await page.getByText('Go!', { exact: true }).isVisible());
+  await s.tick(11000);
+  assert.equal(await page.getByText('Last one!').count(), 0);
+  await s.tick(1000);
+  assert.ok(await page.getByText('Last one!', { exact: true }).isVisible());
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  await context.close();
+}
+
 async function checkSidebar(s) {
   const { page } = s;
   const side = page.locator('.wk-side');
@@ -151,9 +294,12 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkMessages(browser, server.base);
   await checkPowerUnits(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
     const fixture = loadFixture();
+    const template = fixture.library.plans[0].workouts[0].file;
+    if (language === 'en') fixture.workouts[template].workout.segments[0].texts = [{ t: 0, msg: 'First\nSecond' }];
     if (language === 'fr') Object.assign(fixture.library, { plans: [], singles: [], exists: false });
     const theme = language === 'de' ? 'dark' : 'light';
     const { page, context, errors } = await newShotPage(browser, { base: server.base, theme, fixture,
@@ -172,10 +318,19 @@ try {
     await act('create-workout');
     if (language === 'en') {
       await act('template');
-      await act('import');
+      await s.click(`[data-act=import][data-file="${template}"]`);
       await s.click('#modal [data-r="1"]');
       await page.waitForSelector('.b-block');
       assert.equal(await page.locator('[data-act=saveAs]').count(), 0);
+      await field('min').fill('62');
+      await act('editCue');
+      await page.getByRole('spinbutton', { name: 'Minutes' }).fill('61');
+      await page.getByRole('spinbutton', { name: 'Seconds' }).fill('15.5');
+      await page.getByRole('button', { name: 'Apply' }).click();
+      assert.equal(await page.getByText(/^First/).textContent(), 'First\nSecond');
+      assert.ok(await page.getByText('1:01:15.5', { exact: true }).isVisible());
+      await field('min').fill('60');
+      assert.ok(await page.getByText(/before 1:00:00/).isVisible());
       await s.click('.b-head [data-act=back]');
       await act('create-workout');
       await act('blank');
@@ -239,10 +394,13 @@ try {
     await page.getByRole('spinbutton', { name: power + ' · W' }).fill('265');
     assert.equal(await page.getByRole('status', { name: power + ' · % FTP' }).textContent(), percent);
     await act('cue');
-    await field('msg0').fill('A -- B <&>');
-    await field('t0').fill('180');
-    assert.ok(await page.isDisabled('.b-head [data-act=save]'));
-    await field('t0').fill('10');
+    const [message, seconds, add] = {
+      en: ['Message', 'Seconds', 'Add'], de: ['Hinweis', 'Sekunden', 'Hinzufügen'], fr: ['Message', 'Secondes', 'Ajouter'],
+    }[language];
+    await page.getByRole('textbox', { name: message }).fill('A -- B <&>');
+    await page.getByRole('spinbutton', { name: seconds }).fill('10');
+    await page.getByRole('button', { name: add, exact: true }).click();
+    assert.ok(await page.getByText('A -- B <&>', { exact: true }).isVisible());
     await act('split');
     await s.click('[data-mark="1"]');
     await s.click('[data-mark="2"]');
