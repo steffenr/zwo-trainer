@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 import { protocolById } from '../../ui/js/tests.js';
 
-async function checkRide(id, check, theme = 'light') {
+async function checkRide(id, check, theme = 'light', language = 'en') {
   const fixture = loadFixture();
   const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
   const workout = protocolById(id).build(250);
@@ -13,7 +13,7 @@ async function checkRide(id, check, theme = 'light') {
   Object.assign(plan.workouts[0], { file, title: name, name, duration, profile: segments.map((s) => [s.duration, s.p0, s.p1]) });
   fixture.workouts[file] = { file, workout };
   const { page, context, errors } = await newShotPage(browser, { fixture, theme,
-    tweakRider(p) { p.plans[plan.id].entries = {}; p.history = []; p.tests = []; },
+    tweakRider(p) { p.settings.language = language; p.plans[plan.id].entries = {}; p.history = []; p.tests = []; },
   });
   const s = helpers(page, server.base, theme);
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -27,6 +27,55 @@ async function checkRide(id, check, theme = 'light') {
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
   } finally { await context.close(); }
+}
+
+async function openDraft(page, s, protocol) {
+  await s.resize(900, 640);
+  await page.locator('[data-act=create-plan]').first().press('Enter');
+  await page.locator('[name=ftp]').fill('250');
+  const next = () => page.locator('[data-act=next]').press('Enter');
+  await next();
+  await next();
+  await page.locator('[name=tests]').selectOption('beginning');
+  await page.locator('[name=protocol]').selectOption(protocol);
+  await next();
+}
+
+async function draftRamp({ page, s, button }) {
+  await openDraft(page, s, 'ramp-lite');
+  const row = button(/Ramp Test Lite/);
+  await row.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Ramp Test Lite' });
+  assert.match(await dialog.innerText(), /Week 1 · Tuesday/i);
+  assert.match(await dialog.innerText(), /TSS.*IF.*39 segments/);
+  assert.match(await dialog.innerText(), /FTP 250 W/);
+  assert.match(await dialog.innerText(), /Z4 Threshold\s+\d+%/);
+  assert.equal(await dialog.getByRole('button').count(), 1);
+  assert.doesNotMatch(await dialog.innerText(), /free ride|doesn.t count/i);
+  // 80 W warm-up, then 90 W, 100 W, …, 250 W.
+  await dialog.locator('.seg').nth(17).click();
+  assert.match(await dialog.innerText(), /100% · 250 W · Z4/);
+  assert.equal(await dialog.getByRole('listitem').count(), 0);
+  await dialog.getByText('All segments').press('Enter');
+  const list = await dialog.getByRole('list').innerText();
+  assert.match(list, /Steady · 1:00 · 100% · 250 W · Z4/);
+  assert.match(list, /Cool-down · 5:00 · 32–26% · 80–64 W/);
+  await s.key('Escape');
+  assert.ok(await row.evaluate((el) => el === document.activeElement));
+}
+
+async function draftEffort({ page, s, button, click }) {
+  await openDraft(page, s, '20min');
+  const row = button(/Test de 20 minutes/);
+  await row.click();
+  const dialog = page.getByRole('dialog', { name: 'Test de 20 minutes' });
+  assert.match(await dialog.innerText(), /Semaine 1 · samedi/i);
+  await dialog.getByText('Tous les segments').press('Space');
+  const list = await dialog.getByRole('list').innerText();
+  assert.match(list, /Effort maximal · 20:00/);
+  assert.match(list, /175 W · 110 rpm/);
+  await click('Fermer');
+  assert.ok(await row.evaluate((el) => el === document.activeElement));
 }
 
 async function rideRamp({ page, s, click, target }, warmup) {
@@ -71,8 +120,14 @@ async function decline(ride) {
   assert.equal(saved.plans[plan.id].entries[file].status, 'done');
 }
 
-async function incomplete({ page, s, button, click, profile, file, plan }) {
-  await click('Start workout');
+async function incomplete({ page, s, button, click, profile, file, plan, target }) {
+  await click('Details');
+  const dialog = page.getByRole('dialog', { name: '20-Minute Test' });
+  assert.ok(await dialog.getByRole('button', { name: 'Skip' }).isVisible());
+  await dialog.locator('.seg').nth(1).click();
+  assert.match(await dialog.innerText(), /70% · 186 W · 110 rpm/);
+  await dialog.getByRole('button', { name: 'Start workout' }).click();
+  assert.equal(await target(), 172);
   await click('Start');
   await s.tick(500);
   await click('End workout');
@@ -133,12 +188,14 @@ async function outsidePlan({ page, s, button, click, profile, file, plan }) {
 const browser = await loadPlaywright('scripts/shots/plan-ride.mjs').chromium.launch();
 const server = await startServer();
 try {
+  await checkRide('ramp-lite', draftRamp);
+  await checkRide('20min', draftEffort, 'dark', 'fr');
   await checkRide('ramp', outsidePlan);
   await checkRide('20min', incomplete);
   await checkRide('ramp-lite', decline, 'dark');
   await checkRide('20min', discardAndSkip, 'dark');
   await checkRide('ramp', accept);
-  console.log('Plan rides passed for all three protocols, FTP choices, progress and trainer targets.');
+  console.log('Draft previews and plan rides passed for scheduled tests, FTP choices, progress and trainer targets.');
 } finally {
   server.close();
   await browser.close();

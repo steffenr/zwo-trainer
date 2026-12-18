@@ -1,13 +1,12 @@
 // The preview and the shared Markdown overview use the same session totals.
-import { bounds, openModal } from '../core.js';
+import { bounds } from '../core.js';
 import { bindActions } from '../actions.js';
 import { html, raw, tHtml } from '../html.js';
 import { t, fmtLocale } from '../i18n/index.js';
 import { protocolById } from '../tests.js';
-import { dialogHead } from '../components/dialog.js';
 import { miniProfile, fmtDur } from '../render.js';
 import { expand } from '../builder/model.js';
-import { segmentText } from './parts.js';
+import { segmentText, workoutPreview } from './parts.js';
 
 export function weekday(day) {
   return new Date(2024, 0, day).toLocaleDateString(fmtLocale(), { weekday: 'long' }); // Jan 1 was Monday.
@@ -36,16 +35,24 @@ export function overview(weeks, goal) {
   return lines.join('\n') + '\n';
 }
 
-function profile(segments, height) {
-  return raw(miniProfile(segments.map((s) => [s.duration, s.p0, s.p1]), bounds(), { width: height * 6, height }));
+function profile(session) {
+  const { segments } = expand(session.blocks);
+  return raw(miniProfile(segments.map((s) => [s.duration, s.p0, s.p1]), bounds(), { width: 228, height: 38 }));
 }
 
-export function inspect(s, ftp) {
-  const { segments } = expand(s.blocks);
-  const modal = openModal(html`${dialogHead(sessionName(s))}
-    <p class="meta">${metrics(s)} · ${s.intensity.toFixed(2)} IF</p>
-    <div class="pl-profile">${profile(segments, 100)}</div>
-    <ol class="pl-targets">${segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>`, 'wide');
+export function inspect(s, ftp, trigger) {
+  const workout = expand(s.blocks);
+  // Safari doesn't focus clicked buttons. Give the native dialog a return target.
+  trigger.focus({ preventScroll: true });
+  const modal = workoutPreview(workout, ftp, {
+    eyebrow: html`${tHtml('weekN', { n: +trigger.dataset.week + 1 })} · ${weekday(s.day)}`,
+    title: sessionName(s),
+    meta: html`${metrics(s)} · ${s.intensity.toFixed(2)} IF · ${tHtml('nSegments', { n: workout.segments.length })}`,
+    details: html`<details class="pl-targets">
+      <summary>${tHtml('allSegments')}</summary>
+      <ol role="list">${workout.segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>
+    </details>`,
+  });
   bindActions(modal);
 }
 
@@ -56,7 +63,7 @@ function sessionRow(s, week, index, undo) {
     ${s.outdoor ? html`<span>${tHtml('plEstimate')}</span><span class="meta">${metrics(s)}</span>` : html`
       <button class="pl-detail" data-act="inspect" ${pos}>
         <span>${sessionName(s)}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
-        ${profile(expand(s.blocks).segments, 38)}
+        ${profile(s)}
       </button>
       ${!s.protocol && html`<div class="b-row">
         <button class="btn sm" data-act="swap" ${pos}>${tHtml('plSwap')}<span class="sr-only"> ${s.name}</span></button>

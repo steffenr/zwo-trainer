@@ -12,7 +12,7 @@ These were public views and guides. Signed-in planners were unavailable.
 | [TrainerRoad Plan Builder](https://support.trainerroad.com/hc/trainerroad-support/articles/36185898667291-how-to-edit-your-training-plan-schedule) | The weekly schedule guide shows workout type and volume controls followed by review. | Keep type and time together under each weekday. Use native selects for keyboard access. |
 | [Zwift Training Plans](https://www.zwift.com/eu-de/news/20036-zwift-training-plans) | The public walkthrough explains plan length and highlights the upcoming workout. | Keep Up next and the app’s existing sequence. Weekdays serve as guidance. |
 | [Intervals.icu](https://forum.intervals.icu/t/annual-training-plan-builder/122085) | The illustrated timeline opens a selected week below the load chart. | Give each bar a week number, a visible TSS value and a button that focuses the matching disclosure. |
-| [TrainingPeaks plan previews](https://help.trainingpeaks.com/hc/en-us/articles/204072494-How-to-sell-your-Training-Plans-in-the-TrainingPeaks-Store) | Public previews combine a description, weekly chart and example workouts. | Put totals above the chart and open the first week initially. Every proposed indoor ride has a profile and text targets. |
+| [TrainingPeaks plan previews](https://help.trainingpeaks.com/hc/en-us/articles/204072494-How-to-sell-your-Training-Plans-in-the-TrainingPeaks-Store) | Public previews combine a description, weekly chart and example workouts. | Put totals above the chart and open the first week initially. Open the interactive workout preview for each indoor ride and list its targets under **All segments**. |
 
 ## Publication and recovery
 

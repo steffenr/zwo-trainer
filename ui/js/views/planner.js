@@ -260,7 +260,7 @@ export function renderBuilder(host, similar) {
 
   bindActions(host, {
     reset: () => replace(), back: () => go(draft.step - 1), next, 'save-plan': next,
-    again: () => pending(generate), inspect: (el) => inspect(session(el), draft.input.ftp),
+    again: () => pending(generate), inspect: (el) => inspect(session(el), draft.input.ftp, el),
     swap: (el) => pending(() => change(el)), undo: (el) => pending(() => change(el)),
     week: (el) => {
       const target = $('#' + el.getAttribute('aria-controls'), host);

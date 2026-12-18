@@ -447,6 +447,7 @@ export const en = {
   workout: 'Workout',
   weekDayLong: 'Week {w} · Day {d}',
   nSegments: { one: '{n} segment', other: '{n} segments' },
+  allSegments: 'All segments',
   tapSegment: 'Tap a segment for details · FTP {ftp} W',
   maxEffort: 'Max effort',
   segSteady: 'Steady',

@@ -446,6 +446,7 @@ export const fr = {
   workout: 'Séance',
   weekDayLong: 'Semaine {w} · Jour {d}',
   nSegments: { one: '{n} segment', other: '{n} segments' },
+  allSegments: 'Tous les segments',
   tapSegment: 'Touchez un segment pour les détails · FTP {ftp} W',
   maxEffort: 'Effort maximal',
   segSteady: 'Constant',

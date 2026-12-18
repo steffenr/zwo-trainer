@@ -100,6 +100,14 @@ async function checkSaved(browser, base) {
   await button('Save').click();
   await button('My Workouts 1').waitFor();
   assert.equal(await button('My workouts 1').count(), 0);
+  await page.getByText('New workout', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New workout' });
+  await dialog.locator('.seg').first().click();
+  assert.match(await dialog.innerText(), /75% · 199 W/);
+  for (const name of ['Favorite', 'More actions', 'Ride']) {
+    assert.ok(await dialog.getByRole('button', { name, exact: true }).isVisible());
+  }
+  await s.key('Escape');
   await button('More actions').click();
   await button('Open its folder').click();
   assert.ok(await button('Folder actions').isVisible());

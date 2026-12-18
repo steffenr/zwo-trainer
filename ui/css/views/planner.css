@@ -48,8 +48,11 @@
   &:hover { color: var(--accent); }
   & .mini { height: 38px; }
 }
-.pl-profile .mini { margin-top: 12px; height: 100px; }
-.pl-targets { padding: 0; list-style: none; line-height: 1.8; font-size: var(--fs-md); }
+.pl-targets {
+  margin-top: 16px; font-size: var(--fs-md);
+  & summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+  & ol { margin: 8px 0 0; padding: 0; list-style: none; line-height: 1.8; }
+}
 @media (max-width: 1040px) {
   .planner .pl-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
