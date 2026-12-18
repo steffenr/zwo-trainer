@@ -123,7 +123,7 @@ node --test scripts/plan.test.mjs                      # plan lengths, goals, lo
 npx -y -p playwright node scripts/shots/planner.mjs    # creation, recovery, isolation, activation and layouts
 npx -y -p playwright node scripts/shots/plan-ride.mjs  # draft and saved previews, scheduled tests, progress and trainer targets
 node --test scripts/builder.test.mjs                   # generator, grouping, metrics and import
-npx -y -p playwright node scripts/shots/builder.mjs     # offline en/de/fr workflow, drafts, templates, save recovery, Custom Workouts, simulated trainer target and timed cue
+npx -y -p playwright node scripts/shots/builder.mjs     # offline en/de/fr workflow, field and block shortcuts, drafts, templates, save recovery, Custom Workouts, simulated trainer target and timed cue
 npx -y -p playwright node scripts/shots/builder-chart.mjs  # chart preview, snapping, cancellation, draft, history and Details in both themes and all languages
 npx -y -p playwright node scripts/shots/builder-reorder.mjs  # block preview, scrolling, cancellation, draft, history and keyboard focus in both themes
 npx -y -p playwright node scripts/shots/builder-layout.mjs  # Create workout layout, keyboard focus and stale results across sizes, languages and themes

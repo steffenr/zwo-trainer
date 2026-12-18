@@ -21,6 +21,70 @@ async function checkBuilder(browser, base, check, { theme = 'light', mode = 'wor
   } finally { await context.close(); }
 }
 
+async function checkShortcuts({ page, s, button, click, name }) {
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await click('+ Steady state');
+  const blocks = page.locator('.b-block');
+  await name.press('ControlOrMeta+z');
+  assert.equal(await blocks.count(), 1);
+  const power = page.getByRole('spinbutton', { name: 'Power · % FTP' });
+  const cadence = page.getByRole('spinbutton', { name: 'Cadence' });
+  await power.press('Meta+d');
+  await power.press('ControlOrMeta+a');
+  await power.press('ControlOrMeta+c');
+  await cadence.press('ControlOrMeta+v');
+  assert.equal(await cadence.inputValue(), '75');
+  await cadence.press('ControlOrMeta+z');
+  assert.equal(await cadence.inputValue(), '');
+  await cadence.press('ControlOrMeta+Shift+z');
+  assert.equal(await cadence.inputValue(), '75');
+  assert.equal(await blocks.count(), 1);
+
+  await page.getByRole('checkbox', { name: 'Select block 1' }).press('Meta+c');
+  const copied = page.locator('#toast').filter({ hasText: 'Block copied' });
+  assert.ok(await copied.isVisible());
+  await s.tick(4000);
+  await click('+ Ramp');
+  await click('Add message');
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.pressSequentially('Push');
+  await message.press('ControlOrMeta+z');
+  assert.equal(await message.inputValue(), '');
+  await message.press('ControlOrMeta+Shift+z');
+  await click('Add');
+  // Chromium inherits user-select: none on the cue list.
+  await page.getByText('Push', { exact: true }).evaluate((el) => {
+    el.style.userSelect = 'text';
+    getSelection().selectAllChildren(el);
+  });
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'Push');
+  for (const key of ['Control+c', 'Meta+c']) {
+    await s.key(key);
+    assert.ok(await copied.isHidden());
+  }
+  await name.press('ControlOrMeta+a');
+  await name.press('ControlOrMeta+v');
+  assert.equal(await name.inputValue(), 'Push');
+  await button('Copy').press('Control+v');
+  assert.equal(await blocks.count(), 3);
+  assert.match(await blocks.last().innerText(), /Steady state.*75%/s);
+  assert.equal(await cadence.inputValue(), '75');
+
+  await s.key('Control+d');
+  assert.equal(await blocks.count(), 4);
+  await s.key('Meta+z');
+  assert.equal(await blocks.count(), 3);
+  await s.key('Control+y');
+  assert.equal(await blocks.count(), 4);
+  await click('Settings');
+  await button('Done').press('Control+d');
+  await s.key('Escape');
+  assert.equal(await blocks.count(), 4);
+  await name.press('Meta+s');
+  await page.locator('.wrow').getByText('Push', { exact: true }).waitFor();
+}
+
 async function checkSawtooth({ page, s, button, click, name }) {
   const field = (name) => page.getByRole('spinbutton', { name, exact: true });
   const repeat = field('Repetitions'), minutes = field('Duration · min');
@@ -1037,6 +1101,7 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkBuilder(browser, server.base, checkShortcuts);
   await checkBuilder(browser, server.base, checkFolderPickedInPlanner);
   await checkBuilder(browser, server.base, checkSawtooth);
   await checkBuilder(browser, server.base, checkRestart);
