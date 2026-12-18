@@ -130,7 +130,7 @@ pub struct LoadedWorkout {
     pub workout: zwo::Workout,
 }
 
-/// Parsed-file cache keyed by absolute path, invalidated by mtime.
+/// Parsed-file cache keyed by absolute path, invalidated by mtime or a change of library root.
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, (SystemTime, WorkoutInfo)>>);
 
@@ -235,7 +235,7 @@ impl Cache {
         check_size(meta.len())?;
         let mtime = meta.modified().map_err(|e| e.to_string())?;
         if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
-            if *t == mtime {
+            if *t == mtime && info.file == rel {
                 return Ok(info.clone());
             }
         }

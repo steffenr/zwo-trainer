@@ -525,6 +525,23 @@ mod tests {
     }
 
     #[test]
+    fn changing_library_root_reclassifies_the_same_workout() {
+        let root = temp_root();
+        let file = save(&root, sample(), None).unwrap().file;
+        let cache = library::Cache::default();
+        let folder = root.join(FOLDER);
+        assert!(!cache.scan(&folder).singles[0].built);
+        let scan = cache.scan(&root);
+        let workout = &scan.plans[0].workouts[0];
+        assert_eq!(workout.file, file);
+        assert!(workout.built);
+        let scan = cache.scan(&folder);
+        assert_eq!(scan.singles[0].file, file.split_once('/').unwrap().1);
+        assert!(!scan.singles[0].built);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn roundtrip_copy_and_conflict() {
         let root = temp_root();
         let saved = save(&root, sample(), None).unwrap();
