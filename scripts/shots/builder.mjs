@@ -21,6 +21,68 @@ async function checkBuilder(browser, base, check, { theme = 'light', mode = 'wor
   } finally { await context.close(); }
 }
 
+async function checkGrouping({ page, s, button, click, name }) {
+  const mark = (n) => page.getByRole('checkbox', { name: `Select block ${n} for grouping` });
+  const repeat = page.getByRole('spinbutton', { name: 'Repetitions' });
+  const power = page.getByRole('spinbutton', { name: 'Power · % FTP' });
+  await s.open('#/builder');
+  await click('+ Start blank');
+  await click('+ Warm-up');
+  await click('+ Steady state');
+  await click('+ Recovery');
+  await mark(1).check();
+  await mark(3).check();
+  assert.ok(await button('Group').isDisabled());
+  await click(/1 Warm-up/);
+  await click('+ Ramp');
+  assert.ok(!await mark(3).isChecked());
+  assert.ok(await button('Group').isDisabled());
+  await mark(2).check();
+  await click('Undo');
+  assert.ok(!await mark(2).isChecked());
+  assert.ok(await button('Group').isDisabled());
+  await click(/2 Steady state/);
+  await mark(2).check();
+  await mark(3).check();
+  await name.clear();
+  for (const [label, invalid, valid] of [['s', '60', '30'], ['Duration · min', '1.5', '2']]) {
+    const field = page.getByRole('spinbutton', { name: label, exact: true });
+    await field.fill(invalid);
+    assert.ok(await button('Group').isDisabled());
+    await field.fill(valid);
+    assert.ok(await button('Group').isEnabled());
+  }
+  for (const [field, value] of [[repeat, '10'], [power, '123']]) {
+    await field.clear();
+    assert.ok(await button('Group').isDisabled());
+    await page.keyboard.type(value);
+    assert.equal(await field.inputValue(), value);
+    assert.ok(await field.evaluate((el) => el.matches(':focus')));
+    assert.ok(await mark(2).isChecked());
+    assert.ok(await mark(3).isChecked());
+    assert.ok(await button('Group').isEnabled());
+  }
+  await click('Group');
+  assert.ok(await mark(2).isDisabled());
+  assert.ok(await button('Group').isDisabled());
+  assert.equal(await repeat.inputValue(), '2');
+  assert.equal(await power.inputValue(), '123');
+  await power.fill('105');
+  await click('10 · Steady state');
+  assert.equal(await power.inputValue(), '123');
+  await click('11 · Recovery');
+  assert.equal(await power.inputValue(), '50');
+  await click('Undo');
+  await click('Undo');
+  assert.equal(await repeat.inputValue(), '10');
+  assert.equal(await power.inputValue(), '123');
+  await repeat.fill('1');
+  await mark(2).check();
+  await repeat.fill('3');
+  await mark(2).uncheck();
+  assert.ok(await mark(2).isDisabled());
+}
+
 async function checkShortcuts({ page, s, button, click, name }) {
   await s.open('#/builder');
   await click('+ Start blank');
@@ -1101,6 +1163,7 @@ async function checkSidebar(s) {
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/builder.mjs').chromium.launch();
 try {
+  await checkBuilder(browser, server.base, checkGrouping);
   await checkBuilder(browser, server.base, checkShortcuts);
   await checkBuilder(browser, server.base, checkFolderPickedInPlanner);
   await checkBuilder(browser, server.base, checkSawtooth);

@@ -58,12 +58,14 @@ function groupType(b) {
   if (b.repeat > 1) return b.steps[0].type === 'ramp' ? 'bSawtooth' : 'bIntervals';
 }
 
+const markDisabled = (group, checked) => !!group && !checked;
+
 function dragHints(hasPower) {
   const key = OS === 'mac' ? '⌘' : t('bCtrl');
   return [tText(hasPower ? 'bDrag' : 'bDragDuration'), `${tText('bDragFine')} · ${tText('bDragMove', { key })}`];
 }
 
-function row(b, i, selected) {
+function row(b, i, selected, checked) {
   const first = b.steps[0];
   const group = groupType(b);
   const label = group ? html`${b.repeat} × ${tHtml(group)}` : tHtml(types[first.type]);
@@ -71,7 +73,7 @@ function row(b, i, selected) {
   const power = (s) => s.p0 == null ? kind(s) : powerText(s.p0) + (isRamp(s) ? ' → ' + powerText(s.p1) : '');
   return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
     <span class="muted b-handle" aria-hidden="true">⠿</span>
-    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${disabled(group)}>
+    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${checked && 'checked'} ${disabled(markDisabled(group, checked))}>
     <button class="b-row" data-act="select" aria-pressed="${String(selected)}"
       aria-description="${dragHints(b.steps.some((s) => s.p0 != null)).join(' ')}">
       <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
@@ -129,7 +131,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
   const current = () => doc.blocks[i];
   const step = () => current().steps[j];
   const snapshot = () => structuredClone({ doc, i, j });
-  const marked = () => $$('[data-mark]:checked', host).map((el) => +el.dataset.mark);
+  const marked = () => $$('[data-mark]:checked', list).map((el) => +el.dataset.mark);
   const noticeAttr = copyOnly && html`aria-describedby="b-copy-notice"`;
   mount(host, html`<fieldset class="b-row b-head">
     ${tool('back','back','←')}
@@ -294,7 +296,9 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
 
   function tools() {
     const marks = marked();
-    const group = marks.length > 1 && marks.at(-1) - marks[0] === marks.length - 1;
+    const group = marks.length > 1 && marks.at(-1) - marks[0] === marks.length - 1 &&
+      (!marks.includes(i) || !q('.b-selected input:invalid, .b-properties input:invalid')) &&
+      expand(marks.map((n) => doc.blocks[n]));
     mount(q('.b-tools'), html`<h3>${tHtml('bBlocks')}</h3><span class="grow"></span>
       ${tool('up','moveUp','↑',i === 0)}${tool('down','moveDown','↓',i >= doc.blocks.length - 1)}
       ${tool('copy','bCopy',null,!current())}${tool('paste','bPaste',null,!clipboard)}
@@ -302,7 +306,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       ${tool('remove','delete',IC.x,!current())}`);
   }
 
-  function draw(partial = false) {
+  function draw({ partial, resetMarks } = {}) {
     if (!partial) {
       input = null;
       q('[data-field=name]').value = doc.name;
@@ -315,7 +319,8 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
         ${tool('cue', 'bCue', html`${IC.chat} ${tHtml('bCue')}`)}`);
       if (s) drawMessages();
     }
-    mount(q('.b-rows'), doc.blocks.map((b, n) => row(b, n, n === i)));
+    const marks = new Set(resetMarks ? [] : marked());
+    mount(q('.b-rows'), doc.blocks.map((b, n) => row(b, n, n === i, marks.has(n))));
     tools();
     overview();
   }
@@ -330,15 +335,15 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     if (undo.length > 60) undo.shift();
     redo.length = 0;
   }
-  function changed(partial = false) {
+  function changed(options) {
     persist(doc);
-    draw(partial);
+    draw(options);
   }
   function restore(from, to) {
     if (!from.length) return;
     to.push(snapshot());
     ({ doc, i, j } = from.pop());
-    changed();
+    changed({ resetMarks: true });
   }
   function insert(block, at = i + 1) {
     if (!block) return;
@@ -346,7 +351,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     i = Math.min(at, doc.blocks.length);
     j = 0;
     doc.blocks.splice(i, 0, structuredClone(block));
-    changed();
+    changed({ resetMarks: true });
     q('.b-block.on')?.scrollIntoView({ block: 'nearest' });
   }
   function move(from, to, grabbedStep) {
@@ -356,7 +361,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     doc.blocks.splice(to, 0, block);
     i = to;
     j = grabbedStep ?? 0;
-    changed();
+    changed({ resetMarks: true });
     q('.b-block.on button').focus({ preventScroll: grabbedStep != null });
   }
   function dropAt(from, slot, grabbedStep) {
@@ -408,15 +413,16 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       doc.blocks.splice(i, 1);
       i = Math.max(0, Math.min(doc.blocks.length - 1, i));
       j = 0;
-      changed();
+      changed({ resetMarks: true });
     },
     group: () => {
       const indexes = marked();
       checkpoint();
       i = indexes[0]; j = 0;
-      const steps = doc.blocks.splice(i, indexes.length).flatMap((b) => b.steps);
+      const steps = doc.blocks.splice(i, indexes.length).flatMap((b) =>
+        Array.from({ length: b.repeat }, () => structuredClone(b.steps[0])));
       doc.blocks.splice(i, 0, { repeat: 2, steps });
-      changed();
+      changed({ resetMarks: true });
     },
     split: () => {
       const w = expand([current()], { preview: true });
@@ -425,7 +431,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       const parts = w.segments.map((s) => single(structuredClone(current().steps[s.j])));
       doc.blocks.splice(i, 1, ...parts);
       j = 0;
-      changed();
+      changed({ resetMarks: true });
     },
     cue: compose, editCue: compose, cancelCue: closeCue,
     uncue: (el) => { checkpoint(); step().texts.splice(+el.dataset.k, 1); changed(); },
@@ -433,7 +439,10 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
 
   host.addEventListener('focusout', () => { input = null; });
   host.oninput = ({ target: el }) => {
-    if (el.hasAttribute('data-mark')) return tools();
+    if (el.hasAttribute('data-mark')) {
+      el.disabled = markDisabled(groupType(doc.blocks[+el.dataset.mark]), el.checked);
+      return tools();
+    }
     const key = el.dataset.field;
     if (!key) return;
     if (input !== el) checkpoint();
@@ -457,7 +466,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       q('[data-for=' + key + ']').textContent = powerText(p, !watts);
     }
     el.setAttribute('aria-invalid', String(!el.validity.valid));
-    changed(true);
+    changed({ partial: true });
   };
 
   // Pointer capture also works on webviews where the native window handles file drops.
