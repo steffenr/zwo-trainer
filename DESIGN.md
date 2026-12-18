@@ -302,6 +302,8 @@ Keep **+ Create plan** with the Plans search and creator filter, and beside Crea
 
 In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Use the existing zone profile with text targets in the workout dialog. Let translated actions wrap while keeping names and profiles readable.
 
+When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
+
 Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
 
 ## Single-workout builder
