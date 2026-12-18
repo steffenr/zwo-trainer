@@ -28,6 +28,84 @@ async function open(theme, language, empty = false) {
   return { page, s, field, act, next, finish };
 }
 
+async function reviewWeeks() {
+  const { page, s, act, next, finish } = await open('light', 'en');
+  await act('create-plan').press('Enter');
+  await next();
+  await next();
+  await next();
+  const fourth = page.getByRole('button', { name: /^Week 4 .*Recovery/ });
+  const sixth = page.getByRole('button', { name: /^Week 6 / });
+  await sixth.press('Enter');
+  await fourth.press('Space');
+  const focus = page.locator(':focus');
+  assert.match(await focus.innerText(), /^Week 4 /);
+  assert.notEqual(await sixth.getAttribute('aria-current'), 'true');
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const before = await focus.innerText();
+  assert.match(before, /^Swap/);
+  const position = await page.evaluate(() => scrollY);
+  const checkReview = async (load, total) => {
+    assert.equal(await fourth.getAttribute('aria-current'), 'true');
+    assert.equal(await page.getByText('Tuesday', { exact: true }).filter({ visible: true }).count(), 3);
+    assert.equal(await page.evaluate(() => scrollY), position);
+    assert.ok((await fourth.innerText()).includes(String(load)));
+    assert.match(await page.locator('summary').filter({ hasText: /^Week 4 / }).innerText(), new RegExp(load + ' TSS'));
+    assert.equal(await page.getByText('27h 35m · ' + total + ' TSS', { exact: true }).count(), 2);
+    assert.match(await focus.innerText(), /^Swap/);
+  };
+  await checkReview(60, 1495);
+  await page.keyboard.press('Enter');
+  await act('undo').waitFor();
+  await checkReview(57, 1492);
+  assert.notEqual(await focus.innerText(), before);
+  await page.getByText('Swapped', { exact: true }).waitFor();
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /Week 4 · 57 TSS/);
+  await page.keyboard.press('Tab');
+  assert.equal(await focus.innerText(), 'Undo');
+  await page.keyboard.press('Space');
+  await checkReview(60, 1495);
+  assert.equal(await focus.innerText(), before);
+  assert.equal(await act('undo').count(), 0);
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /restored.*Week 4 · 60 TSS/);
+  await finish();
+}
+
+async function unavailableSwap() {
+  const { page, s, act, next, finish } = await open('dark', 'en');
+  // With only the fallback workouts, the recovery ride has no alternative.
+  await page.route('**/engine/data.json', async (route) => {
+    const response = await route.fetch();
+    const { rules } = await response.json();
+    await route.fulfill({ json: { rules, library: [] } });
+  });
+  await act('create-plan').click();
+  await next();
+  await next();
+  await next();
+  await act('swap').click();
+  await act('undo').waitFor();
+  await page.getByRole('button', { name: /^Week 4 / }).press('Enter');
+  await page.keyboard.press('Tab');
+  const workout = await page.locator(':focus').innerText();
+  await page.keyboard.press('Tab');
+  const button = await page.locator(':focus').innerText();
+  await page.keyboard.press('Enter');
+  const message = 'No different workout fits this duration and difficulty.';
+  await page.locator('#view').getByText(message).waitFor();
+  await s.tick(100);
+  assert.equal(await page.locator('#live').textContent(), message);
+  assert.equal(await page.locator(':focus').innerText(), button);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator(':focus').innerText(), workout);
+  assert.ok(await act('undo').isVisible());
+  await finish();
+}
+
 async function recovery() {
   const { page, s, field, act, next, finish } = await open('light', 'en');
   const restore = page.getByRole('button', { name: 'Restore previous answers' });
@@ -193,6 +271,8 @@ async function workflow() {
   const review = () => page.locator('#view').innerText();
   const original = await review();
   assert.match(original, /Outdoor estimate/);
+  assert.equal(await page.getByRole('button', { name: /^Swap/ }).count(), 2);
+  assert.equal(await page.getByRole('button', { name: /Outdoor estimate/ }).count(), 0);
   await act('inspect').click();
   assert.match(await page.getByRole('dialog').innerText(), /IF[\s\S]* W/);
   await s.key('Escape');
@@ -396,6 +476,8 @@ async function refreshError() {
 }
 
 try {
+  await reviewWeeks();
+  await unavailableSwap();
   await recovery();
   await draftStorage();
   await leaveDuringSave(false);
@@ -403,7 +485,7 @@ try {
   await workflow();
   await refreshError();
   for (const language of ['en', 'de', 'fr']) for (const theme of ['light', 'dark']) await matrix(language, theme);
-  console.log('Planner workflow, recovery and 18 layouts passed.');
+  console.log('Planner workflow, review, recovery and 18 layouts passed.');
 } finally {
   await browser.close();
   server.close();

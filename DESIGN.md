@@ -300,7 +300,9 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 
 Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Use the same card and field spacing as Create workout. The four numbered steps use an underline and `aria-current` for the current step. The seven days wrap to four columns below 1041 px.
 
-In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Let translated actions wrap while keeping names and profiles readable.
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Outline the selected bar and mark its week with an accent border. Open and focus that summary while keeping other weeks open.
+
+Keep **Swap** and **Undo** on the workout row. Mark the latest swap with a badge under the weekday. Show any lack of alternatives in the row. Preserve focus and scroll position as totals change and announce the revised week and TSS. Let translated actions wrap while keeping names and profiles readable.
 
 Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Follow the interactive diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
 

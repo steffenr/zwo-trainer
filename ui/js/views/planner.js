@@ -266,6 +266,14 @@ export function renderBuilder(host, similar) {
     go(0);
   }
 
+  function highlightWeek(bar) {
+    for (const current of $$('[aria-current=true]', host)) current.removeAttribute('aria-current');
+    const target = $('#' + bar.getAttribute('aria-controls'), host);
+    bar.setAttribute('aria-current', 'true');
+    target.setAttribute('aria-current', 'true');
+    return target;
+  }
+
   async function change(el) {
     if (draft.step !== 3 || stale()) return;
     const week = +el.dataset.week, index = +el.dataset.index;
@@ -273,15 +281,25 @@ export function renderBuilder(host, similar) {
     const undo = el.dataset.act === 'undo';
     const replacement = undo ? draft.undo.session : swapSession({ ...draft.input, seed: draft.seed }, await engineData(), week, current);
     if (!active()) return;
-    if (!replacement) return toast(t('plNone'));
+    if (!replacement) {
+      const message = t('plNone');
+      $('.pl-none', el.closest('.pl-session')).textContent = message;
+      return announce(message);
+    }
     if (draft.swaps != null) draft.swaps += undo ? -1 : 1;
     draft.undo = undo ? null : { week, index, session: current };
     draft.plan.weeks[week].sessions[index] = replacement;
     persist();
+    const selected = $('.pl-week[aria-current=true]', host)?.id;
     const open = $$('details[open]', host).map((d) => d.id);
+    const y = window.scrollY;
     show(`[data-act=swap][data-week="${week}"][data-index="${index}"]`, open);
+    if (selected) highlightWeek($(`[aria-controls="${selected}"]`, host));
+    window.scrollTo(0, y);
 
-    announce(t('plChanged', { n: load(draft.plan.weeks[week].sessions).tss }));
+    announce(t(undo ? 'plRestored' : 'plChanged', {
+      week: t('weekN', { n: week + 1 }), n: load(draft.plan.weeks[week].sessions).tss,
+    }));
   }
 
   bindActions(host, {
@@ -293,7 +311,7 @@ export function renderBuilder(host, similar) {
     again: () => pending(generate), inspect: (el) => inspect(session(el), draft.input.ftp, el),
     swap: (el) => pending(() => change(el)), undo: (el) => pending(() => change(el)),
     week: (el) => {
-      const target = $('#' + el.getAttribute('aria-controls'), host);
+      const target = highlightWeek(el);
       target.open = true;
       $('summary', target).focus();
       target.scrollIntoView({ block: 'start' });
