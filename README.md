@@ -126,7 +126,9 @@ In **Preview**, open an indoor session to see its power zones. Click a bar or Ta
 
 Optional FTP tests replace an indoor ride at the beginning, end or both. At 250 W, allow 30 minutes for Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test. Ramp tests include room for a five-minute cool-down. Tests run at the current rider’s FTP. Saving an incomplete test advances the plan without changing FTP. **Discard** keeps it pending and **Count as skipped** moves on. Only accepting a valid result changes FTP. Later workouts use the new FTP automatically.
 
-**Save plan** writes indoor workouts and a weekly Markdown overview to a new folder. The overview includes outdoor estimates in the language selected at save time. Day 1 is Monday and day 7 is Sunday. Weekdays guide order without calendar deadlines. Only indoor files count towards progress. Accept the suggested number or choose a different name if a folder exists. Saving opens the plan. Choose **Start plan** when ready.
+**Save plan** writes indoor workouts and a weekly Markdown overview to a new folder. The overview includes outdoor estimates in the language selected at save time. Day 1 is Monday and day 7 is Sunday. Weekdays guide order without calendar deadlines. Only indoor files count towards progress. If a file or folder already uses the name, accept the suggested number or cancel and enter another name. Saving opens the plan. Choose **Start plan** when ready.
+
+If saving fails, your preview stays available. Follow the message beside **Save plan** to check write permissions or free up space, then try again. If the plan still can’t be saved safely, choose a writable local workouts folder in **Settings → App**. Return to **Create plan** and select **Save plan** again. If the app says the plan was saved but it’s missing from the list, use **Settings → App → Rescan**. You don’t need to save again.
 
 To keep your planning FTP private, shared ramp ZWOs and overview estimates use a standard relative power profile. The planner previews the test at your planning FTP. Saved workout details and rides use the current rider’s test protocol, so targets and duration can differ from the shared file.
 
@@ -199,6 +201,8 @@ Use Ctrl (Command on Mac) with Z to undo, Shift+Z or Y to redo, C / V to copy / 
 Each rider has one local draft. Choose **Create workout → Resume editing** to recover your title, blocks, groups and messages. Starting another workout asks before replacing a draft, even if the app can’t read it. Cancelling the folder picker or a failed save keeps the draft available. If local storage is unavailable, you can still resume edits made during this session. **Save before closing the app** to keep those edits. Generator preferences follow the rider through profile sync. Drafts stay on this device. You can sync the workouts folder separately.
 
 **Save** writes a standard `.zwo` to **My Workouts** inside the selected workouts folder. Riders using this folder share the files. Repetitions become individual steps for other apps. The editor restores your groups, targets, cadence and messages when you reopen the file. The workout keeps its full title and punctuation even if the filename needs shortening or different characters.
+
+On a case-insensitive drive, the editor reuses an existing folder such as **my workouts** or **MY WORKOUTS** and keeps its spelling. On a case-sensitive drive these folders stay separate, and the editor saves to **My Workouts**. Linked builder workouts still appear under **Custom Workouts** with **Edit a copy**. Saving requires a local **My Workouts** folder.
 
 When saving a new workout or a copy, the editor checks for matching titles across the whole library, including plans and loose files. If the title is in use, confirm the suggested number, such as **Golden Zone: Sweet Spot 3x10min (2)**, or cancel to choose another name. Workouts in plans always open as copies.
 

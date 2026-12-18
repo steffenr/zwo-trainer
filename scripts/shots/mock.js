@@ -103,7 +103,7 @@ export function tauriMock(data) {
       if (shots.saveError) throw shots.saveError;
       const { expand } = await import('/js/builder/model.js');
       const { classify, estimateTss } = await import('/js/zwo.js');
-      const id = 'My Workouts';
+      const id = data.builderFolder ?? 'My Workouts';
       const file = source?.file || id + '/' + document.name + '.zwo';
       const { name, blocks } = document;
       const { duration, segments } = expand(blocks);

@@ -18,7 +18,11 @@ These were public views and guides. Signed-in planners were unavailable.
 
 The native command accepts the selected root, proposed folder name, public overview and ordered indoor documents only. Each week has one to seven sessions. The writer reuses the builder’s validation and the Rust parser. It omits editor metadata and adds a protocol tag to generated tests. Only files in My Workouts can be updated by the editor.
 
-The writer stages under a hidden `.plan-…` directory in the same library. Native exclusive rename publishes the directory in one operation. An interruption can leave a hidden directory that the scanner ignores. Retry from the saved draft after checking disk space and permissions. If the app says publication succeeded and refresh failed, rescan the library first. A name conflict requires confirmation of a new name.
+The writer stages under a hidden `.plan-…` directory in the same library. Native exclusive rename publishes the directory in one operation. A competing file or directory stays untouched, even if the directory is empty. The rider can confirm a free name or cancel. On failure the writer attempts to remove the staging directory. The scanner ignores hidden directories left by an interruption.
+
+The preview shows how to retry after a write error. Permission and storage failures have separate messages. Other I/O failures, including an unsupported exclusive rename, prompt the rider to retry and switch to a local workouts folder if the problem persists. After successful publication, a failed refresh calls for a rescan only.
+
+For #35, all seven baseline native plan tests passed in 20 runs on Windows NTFS at `6e60be6`. The reported invalid-argument failure did not reproduce on that volume. The temporary-library test injects `InvalidInput` and unsupported-operation errors (including Windows error 50 and macOS error 45 on their respective platforms) at the rename step to check recovery. The retry and the file and empty-directory collision tests use the real exclusive rename.
 
 ## Measurements
 
