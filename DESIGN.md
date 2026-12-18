@@ -338,7 +338,7 @@ Place warnings below the messages. End the card with **Details** on the left and
 
 When a resumed edit can only create a new file, keep a notice below the header in the draft row style. Associate it with both save buttons and keep it visible through title changes.
 
-For an external edit or a duplicate title on a new workout or copy, use one confirmation dialog with the proposed copy title, **Cancel** and **Save a copy**. On cancellation or a failed save, keep the editor and the rider’s original title. Explain how to retry a failed save in the toast. If the original is in a recovery file, show its full path in a dialog with **OK**. Wrap long titles and paths inside the dialog.
+For an external edit or a duplicate title on a new workout or copy, use one confirmation dialog with the proposed copy title, **Cancel** and **Save a copy**. On cancellation or a failed save, keep the editor and the rider’s original title. Explain how to retry a failed save in the toast. If the original is in a recovery file, show its full path in a dialog with **OK**. Say whether the rider’s edits were saved or still need to be saved as a copy. Wrap long titles and paths inside the dialog.
 
 The chart uses the existing ride diagram, with an outline on each occurrence of the selected step. After a short hover, show the block number, group and step types, step duration and any targets in both units. Include the applicable drag gestures and platform keys in the tooltip and the block button’s accessible description. Clear the tooltip on exit or drag start.
 
