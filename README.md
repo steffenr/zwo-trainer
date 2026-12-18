@@ -186,7 +186,9 @@ In the list, drag a block by its handle or select it and use **↑** or **↓**.
 
 Choose **+ Sawtooth** beside **+ Ramp** for three one-minute ramps from 100% to 150% FTP. Each ramp starts immediately at 100% FTP. The duration fields apply to one ramp and the block list shows the total time. Set the end below the start for descending ramps. Repeating a single **Ramp** also gives it the **Sawtooth** label. Set **Repetitions** to 1 to return to **Ramp**. The saved `.zwo` contains standard ramps that reopen as one editable block in zwoTrainer.
 
-Select adjacent blocks with their checkboxes and choose **Group** to repeat a sequence. Edit each step using the buttons in the properties panel. Changes and messages apply to every repetition. Choose **Ungroup** first to change just one. Groups have one level.
+Check adjacent blocks and choose **Group** to repeat a sequence. Blocks stay checked while you edit their settings. If you increase **Repetitions** on a checked block, each repetition becomes a separate step in the sequence. Changing the block list or using **Undo** or **Redo** clears the checks.
+
+Edit each step using the buttons in the properties panel. Changes and messages apply to every repetition of the sequence. Choose **Ungroup** first to change just one. Groups have one level.
 
 Select a step. Below the chart you can adjust its duration or choose **Add message**. Type the message and set **Show after** in minutes and seconds from the start of the step. Leave it at **00:00** to show the message right away. Choose **Add** to confirm or **Cancel** (Esc) to discard. Use **Edit** or **Remove** beside a message to change it later. If you shorten a step, the editor keeps any messages that fall outside it and shows the first timing error in the list. Move each one before the end of the step or remove it to save. For a three-minute step, **02:59** works and **03:00** is too late.
 
