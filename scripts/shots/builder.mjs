@@ -115,11 +115,7 @@ async function checkShortcuts({ page, s, button, click, name }) {
   assert.equal(await message.inputValue(), '');
   await message.press('ControlOrMeta+Shift+z');
   await click('Add');
-  // Chromium inherits user-select: none on the cue list.
-  await page.getByText('Push', { exact: true }).evaluate((el) => {
-    el.style.userSelect = 'text';
-    getSelection().selectAllChildren(el);
-  });
+  await page.getByText('Push', { exact: true }).dblclick({ position: { x: 10, y: 8 } });
   assert.equal(await page.evaluate(() => getSelection().toString()), 'Push');
   for (const key of ['Control+c', 'Meta+c']) {
     await s.key(key);

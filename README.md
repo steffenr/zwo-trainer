@@ -200,7 +200,7 @@ While you drag, a translucent shape with a dashed outline marks the original bar
 
 Duration, estimated TSS, intensity factor and average power appear above the chart. Expand **Details** beside your FTP at the bottom of the card for normalized power, peak power, estimated energy and the time and percentage spent in each zone. Details and the library preview split ramps at your power zone boundaries. TSS uses the same estimate as the library. IF uses a 30-second rolling power average. Untargeted blocks count as 60% FTP for these estimates, including peak power. Above 100 expanded steps the FIT recording still contains the ride, but omits the planned steps.
 
-Outside text and number fields, hold **Ctrl** (**Command** on Mac) with **Z** to undo, **Shift+Z** or **Y** to redo, **C** or **V** to copy or paste a block, and **D** to duplicate it. Copying selected text leaves the copied block available to paste later.
+Outside text and number fields, hold **Ctrl** (**Command** on Mac) with **Z** to undo, **Shift+Z** or **Y** to redo, **C** or **V** to copy or paste a block, and **D** to duplicate it. You can select and copy message text directly below the chart. The copied block stays available to paste later.
 
 While editing a field, use the usual text shortcuts. **Ctrl+S** (**Command+S** on Mac) still saves the workout unless a message editor or dialog is open. Hover over the buttons to see their shortcuts.
 
@@ -250,7 +250,7 @@ If you restart the app or change the workouts folder, even temporarily, the edit
 - **History:** every result with its change against the previous FTP and a small trend chart.
 - **W/kg and VO2max** need your weight. VO2max comes from 8-minute power (ACSM: `10.8 · W/kg + 7` ml/kg/min) or, after a ramp, from peak power (Hawley & Noakes: `0.01141 · W + 0.435` L/min).
 
-**Scheduled tests** use your current FTP in the preview and ride when the file’s tags and intervals identify one complete Ramp Test, Ramp Test Lite or 20-minute test. zwoTrainer ignores unsupported or mismatched tags. If no test matches or more than one matches, it handles the file like any other library workout.
+**Scheduled tests** use your current FTP in the preview and ride when the file’s tags and intervals identify one complete Ramp Test, Ramp Test Lite or 20-minute test. Each one-minute ramp step must match the shared test’s power progression. If a step is missing, zwoTrainer ignores the tag and handles the file like any other library workout. The same applies to unsupported, mismatched or ambiguous tags.
 
 **Tests in your library:** test-themed ZWO files (FTP Test, Ramp Test, Critical Power, Best effort, Benchmarking, …) are recognised automatically, including inside plans. Their free-ride blocks are the all-out efforts (Zwift's convention). Ramp-test files that lack the actual ramp (a known WhatsOnZwift export issue) offer to start the built-in Ramp Test instead.
 

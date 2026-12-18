@@ -237,17 +237,17 @@ const seg = (duration, p0, type = 'steady') => ({ type, duration, p0, p1: p0, te
 const tagged = (...ids) => (segments) => plannedProtocol({ tags: ids.map((id) => `zwoTrainer:test:${id}`), segments })?.id;
 
 test('scheduled ramps require the full rising sequence for the tagged protocol', () => {
-  for (const [id, count] of [['ramp', 15], ['ramp-lite', 22]]) {
-    const steps = Array.from({ length: count }, (_, i) => seg(60, .5 + i * .05));
-    const segments = [seg(300, .4, 'warmup'), ...steps, seg(300, .4, 'cooldown')];
+  for (const [id, count, easy, top] of [['ramp', 15, .4, 2], ['ramp-lite', 22, .32, 1.8]]) {
+    const steps = Array.from({ length: count }, (_, i) => seg(60, +(easy + (top - easy) * (i + 1) / count).toFixed(6)));
+    const segments = [seg(300, easy, 'warmup'), ...steps, seg(300, easy, 'cooldown')];
     const match = tagged(id);
     assert.equal(match(segments), id);
-    if (count === 22) assert.equal(tagged('ramp', 'ramp-lite')(segments), undefined);
+    assert.equal(tagged('ramp', 'ramp-lite')(segments), id);
     assert.equal(match(segments.toSpliced(1, 1)), undefined);
     assert.equal(match(segments.with(2, steps[0])), undefined);
-    assert.equal(match(segments.with(1, seg(59, .5))), undefined);
-    assert.equal(match(segments.with(1, seg(60, .5, 'ramp'))), undefined);
-    assert.equal(match(segments.with(0, seg(299, .4, 'warmup'))), undefined);
+    assert.equal(match(segments.with(1, { ...steps[0], duration: 59 })), undefined);
+    assert.equal(match(segments.with(1, { ...steps[0], type: 'ramp' })), undefined);
+    assert.equal(match(segments.with(0, seg(299, easy, 'warmup'))), undefined);
     assert.equal(match(segments.slice(0, -1)), undefined);
   }
 });

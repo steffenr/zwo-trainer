@@ -7,10 +7,11 @@ import { expand } from '../../ui/js/builder/model.js';
 
 const data = JSON.parse(readFileSync(new URL('../../ui/js/builder/engine/data.json', import.meta.url)));
 
-function scheduled(protocol) {
+function scheduled(protocol, missingStep = false) {
   const plan = buildPlan({ goal: 'ftp', ftp: 250, weeks: 4, seed: 1, tests: 'beginning', protocol,
     days: [{ day: 1, minutes: 75 }] }, data);
   const { name, blocks } = sharedSession(plan.weeks[0].sessions[0]);
+  if (missingStep) blocks.splice(5, 1);
   return { name, tags: [`zwoTrainer:test:${protocol}`], ...expand(blocks) };
 }
 
@@ -38,16 +39,20 @@ async function checkRide(workout, check, theme = 'light', language = 'en') {
   } finally { await context.close(); }
 }
 
-async function steadyRide({ page, s, click, target, profile, file }) {
+async function ordinaryRide({ page, s, click, target, profile, file }, count, watts, preview) {
   await click('Details');
   const dialog = page.getByRole('dialog');
-  assert.equal(await dialog.getByRole('slider').getAttribute('aria-valuemax'), '1');
-  await dialog.locator('.seg').click();
-  assert.match(await dialog.innerText(), /70% · 186 W/);
+  assert.equal(await dialog.getByRole('slider').getAttribute('aria-valuemax'), String(count));
+  await dialog.locator('.seg').first().click();
+  assert.ok((await dialog.innerText()).includes(preview));
   await dialog.getByRole('button', { name: 'Start workout' }).click();
-  assert.equal(await target(), 186);
+  assert.equal(await target(), watts);
   await click('Start');
   await s.tick(2000);
+  if (count > 1) {
+    await click('End workout');
+    await click('Save as done');
+  }
   await click('Done');
   const saved = await profile();
   assert.equal(saved.history[0].file, file);
@@ -227,7 +232,16 @@ try {
   for (const id of [null, 'ramp', 'ramp-lite', '20min', '8min']) {
     const tags = id ? [`zwoTrainer:test:${id}`] : [];
     await checkRide({ name: 'Steady', tags, duration: 60,
-      segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] }, steadyRide, id === 'ramp-lite' ? 'dark' : 'light');
+      segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] },
+    (ride) => ordinaryRide(ride, 1, 186, '70% · 186 W'), id === 'ramp-lite' ? 'dark' : 'light');
+  }
+  for (const [id, count, watts] of [['ramp', 21, 106], ['ramp-lite', 38, 85]]) {
+    const workout = scheduled(id, true);
+    // Keep the title neutral so library test detection doesn't interfere.
+    for (const tags of [[], workout.tags]) {
+      await checkRide({ ...workout, name: 'Intervals', tags },
+        (ride) => ordinaryRide(ride, count, watts, `${watts} W`));
+    }
   }
   await checkRide(scheduled('ramp-lite'), draftRamp);
   await checkRide(scheduled('20min'), draftEffort, 'dark', 'fr');
