@@ -77,6 +77,10 @@ async function checkKeyboard(s) {
   await s.key('Enter');
   await s.wait('[data-act=use]');
   assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
+  await page.fill('[name=durMin]', '65');
+  await s.key('Enter');
+  await s.wait('[data-act=use]');
+  assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
   assert.ok(await page.locator('[data-act=use]').first().evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
   for (let i = 0; i < 3; i++) await tab('use');
   for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'durMin', 'range', 'category', 'resume', 'blank', 'template', 'back']) {

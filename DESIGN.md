@@ -306,7 +306,7 @@ In Preview, separate the indoor, estimated outdoor and combined totals. Each wee
 
 Keep **Swap** and **Undo** on the workout row. Mark the latest swap with a badge under the weekday. Show any lack of alternatives in the row. Preserve focus and scroll position as totals change and announce the revised week and TSS. Let translated actions wrap while keeping names and profiles readable.
 
-Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Follow the interactive diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
+Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Give the diagram one Tab stop in both previews. Click a segment or use the arrow keys to highlight it, show its targets and announce the selection. Follow the diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
 
 When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
 

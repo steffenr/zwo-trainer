@@ -122,7 +122,7 @@ On an indoor workout, **Swap** looks for a different workout of the same kind an
 
 Use **Back** or select a completed step to review your answers. Changing them marks the preview out of date. Change them back or choose **Restore previous answers** to return to the same workouts, swaps and Undo. To use the new answers, choose **Regenerate** on Training week. The app asks before replacing swapped workouts. If you cancel or generation fails, the draft keeps both your edits and the previous preview.
 
-In **Preview**, open an indoor session to see its power zones. Select a chart bar for the target at your planning FTP, or expand **All segments** to compare durations, power, cadence and zones. **Close** or Esc returns to the same session. Ride and file actions become available after saving the plan.
+In **Preview**, open an indoor session to see its power zones. Click a bar or Tab to the chart and use the arrow keys to inspect targets at your planning FTP. Expand **All segments** to compare durations, power, cadence and zones. **Close** or Esc returns to the same session. Ride and file actions become available after saving the plan.
 
 Optional FTP tests replace an indoor ride at the beginning, end or both. At 250 W, allow 30 minutes for Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test. Ramp tests include room for a five-minute cool-down. Tests run at the current rider’s FTP. Saving an incomplete test advances the plan without changing FTP. **Discard** keeps it pending and **Count as skipped** moves on. Only accepting a valid result changes FTP. Later workouts use the new FTP automatically.
 

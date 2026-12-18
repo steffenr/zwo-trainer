@@ -52,8 +52,19 @@ async function draftRamp({ page, s, button }) {
   assert.match(await dialog.innerText(), /Z4 Threshold\s+\d+%/);
   assert.equal(await dialog.getByRole('button').count(), 1);
   assert.doesNotMatch(await dialog.innerText(), /free ride|doesn.t count/i);
+  const chart = dialog.getByRole('slider', { name: 'Segment' });
+  await s.key('Tab');
+  assert.ok(await chart.evaluate((el) => el.matches(':focus-visible')));
+  assert.match(await chart.getAttribute('aria-valuetext'), /80 W/);
   // 80 W warm-up, then 90 W, 100 W, …, 250 W.
   await dialog.locator('.seg').nth(17).click();
+  await s.tick(100);
+  assert.match(await page.locator('#modal-live').textContent(), /100% · 250 W · Z4/);
+  await chart.press('ArrowRight');
+  assert.match(await chart.getAttribute('aria-valuetext'), /260 W/);
+  await s.tick(100);
+  assert.match(await page.locator('#modal-live').textContent(), /260 W/);
+  await chart.press('ArrowLeft');
   assert.match(await dialog.innerText(), /100% · 250 W · Z4/);
   assert.equal(await dialog.getByRole('listitem').count(), 0);
   await dialog.getByText('All segments').press('Enter');

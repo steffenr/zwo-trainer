@@ -7,7 +7,7 @@
   & .pl-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   & details .pl-four { margin-top: 14px; }
   & .pl-goals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  & .pl-goals small { display: block; margin-top: 3px; font-size: var(--fs-xs); font-weight: 400; }
+  & .pl-goals small { display: block; margin-top: 3px; font-size: var(--fs-xs); font-weight: 400; color: var(--text-2); }
   & .pl-length { display: grid; grid-template-columns: max-content 90px; gap: 12px; align-items: center; }
   & h1 { font-size: 22px; }
   & .pl-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }

@@ -60,11 +60,13 @@ export function inspect(s, ftp, trigger) {
 function sessionRow(s, week, index, undo) {
   const pos = html`data-week="${week}" data-index="${index}"`;
   const swapped = undo?.week === week && undo.index === index;
+  const key = s.protocol ? 'ftpTest' : `builder.${s.category}`;
+  const category = t(key);
   return html`<div class="pl-session">
     <div><strong>${weekday(s.day)}</strong>${swapped && html`<br>${badge(tHtml('plSwapped'))}`}</div>
     ${s.outdoor ? html`<span>${tHtml('plEstimate')}</span><span class="meta">${metrics(s)}</span>` : html`
       <button class="pl-detail" data-act="inspect" ${pos}>
-        <span>${sessionName(s)}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
+        <span>${sessionName(s)}<small class="meta">${category === key ? t('workout') : category} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
         ${profile(s)}
       </button>
       ${!s.protocol && html`<div class="b-row">

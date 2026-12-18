@@ -8,7 +8,7 @@ import { t, pct } from '../i18n/index.js';
 import { html, raw, tHtml, tText, mount } from '../html.js';
 import { closeBtn } from '../components/dialog.js';
 import { wdTag, zoneTag } from '../components/indicators.js';
-import { $, openModal, state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
+import { $, openModal, announce, state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
 
 export {
   isPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
@@ -113,21 +113,40 @@ function segmentText(s, watts = ftp()) {
 
 /** Shared presentation only. The caller supplies the FTP and binds its own actions. */
 function workoutPreview(workout, watts, { eyebrow, title, meta, tools, details, actions }) {
+  const count = workout.segments.length;
   const modal = openModal(html`
     <div class="pv-head">
       <div><div class="eyebrow">${eyebrow}</div><h2>${title}</h2><div class="meta">${meta}</div></div>
       <div class="pv-tools">${tools}${closeBtn()}</div>
     </div>
-    <div class="pv-diagram"></div>
-    <div class="seg-info muted" aria-live="polite" aria-atomic="true">${tHtml('tapSegment', { ftp: watts })}</div>
+    <div class="pv-diagram" ${count > 0 && html`tabindex="0" role="slider" aria-label="${tText('segment')}"
+      aria-valuemin="1" aria-valuemax="${count}" aria-valuenow="1"`}></div>
+    <div class="seg-info muted">${tHtml('tapSegment', { ftp: watts })}</div>
     ${zoneBreakdown(workout)}
     ${details}
     ${actions && html`<div class="modal-actions">${actions}</div>`}`, 'wide');
 
-  const d = new Diagram($('.pv-diagram', modal), workout, {
-    bounds: bounds(), ftp: watts,
-    onSelect: (i, s) => { d.highlight(i); mount($('.seg-info', modal), segmentText(s, watts)); },
-  });
+  const chart = $('.pv-diagram', modal);
+  const info = $('.seg-info', modal);
+  let selected = 0;
+  function select(i) {
+    selected = i;
+    d.highlight(i);
+    mount(info, segmentText(workout.segments[i], watts));
+    const value = `${i + 1}/${count} · ${info.textContent.trim()}`;
+    chart.setAttribute('aria-valuenow', i + 1);
+    chart.setAttribute('aria-valuetext', value);
+    announce(value);
+  }
+  const d = new Diagram(chart, workout, { bounds: bounds(), ftp: watts, onSelect: select });
+  chart.onfocus = () => select(selected);
+  chart.onkeydown = (e) => {
+    const next = { ArrowRight: selected + 1, ArrowUp: selected + 1, ArrowLeft: selected - 1,
+      ArrowDown: selected - 1, Home: 0, End: count - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    if (next >= 0 && next < count) select(next);
+  };
   if (motionOK()) d.segEls.forEach((g, i) => { g.style.animationDelay = `${80 + Math.min(i, 30) * 12}ms`; g.classList.add('grow'); });
   return modal;
 }

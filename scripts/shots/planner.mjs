@@ -6,12 +6,12 @@ import { rider } from './rider.mjs';
 
 const server = await startServer();
 const browser = await loadPlaywright().chromium.launch();
-async function open(theme, language, empty = false) {
+async function open(theme, language, empty = false, builder) {
   const fixture = loadFixture();
   if (empty) Object.assign(fixture.library, { plans: [], singles: [], exists: false });
   fixture.otherProfiles = [{ ...rider(), id: 'p_jo', name: 'Jo' }];
   const { page, context, errors } = await newShotPage(browser, { fixture, theme, viewport: [900, 640],
-    tweakRider: (p) => { p.settings.language = language; } });
+    tweakRider: (p) => { p.settings.language = language; if (builder) p.settings.builder = builder; } });
   page.setDefaultTimeout(4000);
   page.on('pageerror', (e) => console.error(e));
   page.on('request', (req) => assert.ok(req.url().startsWith(server.base), req.url()));
@@ -26,6 +26,34 @@ async function open(theme, language, empty = false) {
     await context.close();
   };
   return { page, s, field, act, next, finish };
+}
+
+async function invalidPreferences() {
+  const { page, act, field, next, finish } = await open('light', 'en', false, {
+    goal: '<button>Unknown goal</button>', intensity: 9, riderType: 'unknown', weaknesses: 'sprint',
+  });
+  await act('create-plan').click();
+  const summary = page.getByRole('status', { name: 'Plan summary' });
+  assert.match(await summary.innerText(), /General fitness/);
+  assert.match(await summary.innerText(), /Moderate/);
+  await next();
+  assert.ok(await page.getByRole('radio', { name: /General fitness/ }).isChecked());
+  await page.getByText('Advanced', { exact: true }).click();
+  assert.equal(await field('riderType').inputValue(), 'allrounder');
+  assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 0);
+  await next();
+  await next();
+  await act('save-plan').waitFor();
+  await page.evaluate(() => {
+    const key = 'plan-draft-v1:p_lena';
+    const draft = JSON.parse(localStorage.getItem(key));
+    draft.plan.weeks[0].sessions[0].category = '<button>Unknown category</button>';
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await act('save-plan').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Unknown category' }).count(), 0);
+  await finish();
 }
 
 async function setup() {
@@ -50,10 +78,19 @@ async function setup() {
   assert.match(await summary.innerText(), /Polarized/);
   assert.match(await summary.innerText(), /Hard/);
   assert.match(await summary.innerText(), /4 weeks/);
+  await field('riderType').selectOption('climber');
+  await page.getByRole('checkbox', { name: 'Sprint' }).check();
+  await field('cadence').check();
+  assert.match(await summary.innerText(), /Climber/);
+  assert.match(await summary.innerText(), /Sprint/);
+  assert.match(await summary.innerText(), /cadence drills/);
+  await field('cadence').uncheck();
+  assert.doesNotMatch(await summary.innerText(), /cadence drills/);
   await next();
   await field('tests').selectOption('both');
   await field('protocol').selectOption('20min');
   await radio('Saturday · Outdoor').press('Space');
+  assert.equal(await button('Thursday · +15 min').getAttribute('title'), 'Thursday · +15 min');
   await button('Thursday · +15 min').press('Enter');
   assert.ok(await act('next').isDisabled());
   assert.match(await summary.innerText(), /3h 30m/);
@@ -188,6 +225,14 @@ async function recovery() {
   await act('undo').waitFor();
   const swapped = await review();
   await act('back').click();
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('20min');
+  assert.ok(await restore.isVisible());
+  await field('tests').selectOption('off');
+  assert.ok(await restore.isHidden());
+  await next();
+  assert.equal(await review(), swapped);
+  await act('back').click();
   await act('back').click();
   await field('weeks').selectOption('8');
   assert.ok(await restore.isVisible());
@@ -308,6 +353,13 @@ async function draftStorage() {
   await finish();
 }
 
+async function showOwnPlans(page) {
+  const filter = page.locator('#plan-filter');
+  // Wait for the list to settle after navigation or a rider switch.
+  await filter.click({ trial: true });
+  await filter.selectOption('own');
+}
+
 async function workflow() {
   const { page, field, act, next, s, finish } = await open('light', 'en');
   const current = async () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
@@ -389,7 +441,7 @@ async function workflow() {
   await act('start-plan').click();
   await s.click('#modal [data-r="1"]');
   assert.equal((await current()).activePlan, saved.name);
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 1);
   await page.locator('#plan-grid a').click();
   await act('menu').click();
@@ -405,7 +457,7 @@ async function workflow() {
   assert.ok(await less.isDisabled());
   await s.click('#btn-profile');
   await s.click('[data-id="p_jo"] [data-act=switch]');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 0);
   await act('create-plan').click();
   assert.equal(await field('ftp').inputValue(), '265');
@@ -416,14 +468,14 @@ async function workflow() {
   await s.click('#tab-app');
   await s.click('[data-act=dir]');
   await s.key('Escape');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 0);
   await page.evaluate(() => { window.__shots.folder = '/Users/lena/Training/Workouts'; });
   await s.click('#btn-settings');
   await s.click('#tab-app');
   await s.click('[data-act=dir]');
   await s.key('Escape');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 1);
   await page.locator('#plan-filter').selectOption('');
 
@@ -431,7 +483,7 @@ async function workflow() {
   await act('start-plan').click();
   await s.click('#modal [data-r="1"]');
   assert.deepEqual((await current()).plans[before.activePlan], before.plans[before.activePlan]);
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   await page.locator('#plan-grid a').click();
   await act('more').click();
   await s.click('[data-act=build]');
@@ -458,6 +510,7 @@ async function matrix(language, theme) {
   await next();
   await field('weeks').selectOption('16');
   await page.locator('summary').press('Enter');
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
   await fit();
   await next();
   for (const day of [2, 4, 6]) await field('day' + day).last().press('ArrowLeft');
@@ -521,7 +574,7 @@ async function leaveDuringSave(edit) {
   } else {
     await s.click('#btn-profile');
     await s.click('[data-id="p_lena"] [data-act=switch]');
-    await page.locator('#plan-filter').selectOption('own');
+    await showOwnPlans(page);
     assert.equal(await page.locator('#plan-grid a').count(), 1);
     await act('create-plan').click();
     await field('ftp').waitFor();
@@ -552,6 +605,7 @@ async function refreshError() {
 }
 
 try {
+  await invalidPreferences();
   await setup();
   await reviewWeeks();
   await unavailableSwap();

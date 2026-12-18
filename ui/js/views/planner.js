@@ -22,18 +22,27 @@ const tests = { off: 'off', beginning: 'plBeginning', end: 'plEnd', both: 'plBot
 const option = (value, label, selected) => html`<option value="${value}" ${selected === value && 'selected'}>${label}</option>`;
 const choices = (values, selected) => values.map((v) => option(v, tHtml(`builder.${v}`), selected));
 
-function answers({ weaknesses, days, ...rest }) {
-  return JSON.stringify({ ...rest, weaknesses: weaknesses.toSorted(),
+function comparisonKey({ weaknesses, days, protocol, ...rest }) {
+  return JSON.stringify({ ...rest, protocol: rest.tests === 'off' ? undefined : protocol, weaknesses: weaknesses.toSorted(),
     days: days.map(({ day, minutes, outdoor }) => [day, minutes, !!minutes && outdoor]) });
+}
+
+function preferences(p) {
+  return {
+    goal: Object.keys(GOALS).includes(p.goal) ? p.goal : 'fitness',
+    intensity: [1, 2, 3, 4, 5].includes(p.intensity) ? p.intensity : 3,
+    riderType: Object.keys(RIDER_TYPES).includes(p.riderType) ? p.riderType : 'allrounder',
+    weaknesses: Object.keys(WEAKNESSES).filter((w) => Array.isArray(p.weaknesses) && p.weaknesses.includes(w)),
+    cadence: p.cadence === true,
+  };
 }
 
 function defaults() {
   const p = state.settings.builder || {};
   return {
-    ftp: ftp(), weight: weight(), hours: weeklyHours(state.history || []) ?? p.hours ?? 4,
-    years: Math.max(0, experience.indexOf(p.years ?? 'one')), goal: p.goal || 'fitness', weeks: 12,
-    style: 'auto', intensity: p.intensity ?? 3, riderType: p.riderType || 'allrounder',
-    weaknesses: p.weaknesses || [], cadence: !!p.cadence, tests: 'off', protocol: 'ramp',
+    ftp: ftp(), weight: weight(), hours: weeklyHours(state.history || []) ?? (Number.isFinite(p.hours) ? p.hours : 4),
+    years: experience.includes(p.years) ? experience.indexOf(p.years) : 1, weeks: 12,
+    ...preferences(p), style: 'auto', tests: 'off', protocol: 'ramp',
     days: [0, 60, 0, 45, 0, 90, 0].map((minutes, i) => ({ day: i + 1, minutes, outdoor: false })),
   };
 }
@@ -43,14 +52,16 @@ function summary(p) {
   const indoor = minutes(false), outdoor = minutes(true);
   return html`<div><div class="eyebrow">${tHtml('plRider')}</div>
       <strong>${p.ftp ?? '–'} W${p.weight != null && html` · ${p.weight} kg`}</strong>
-      ${tHtml(`builder.${experience[p.years]}`)}</div>
+      ${t(`builder.${experience[p.years]}`)} · ${t(`builder.${p.riderType}`)}</div>
     <div><div class="eyebrow">${tHtml('bGoal')}</div>
-      <strong>${tHtml(`builder.${p.goal}`)} · ${tHtml('nWeeks', { n: p.weeks })}</strong>
-      ${tHtml(styles[p.style])} · ${tHtml(`builder.level${p.intensity}`)}</div>
+      <strong>${t(`builder.${p.goal}`)} · ${tHtml('nWeeks', { n: p.weeks })}</strong>
+      ${t(styles[p.style])} · ${t(`builder.level${p.intensity}`)}
+      ${p.weaknesses.length > 0 && html`<div>${p.weaknesses.map((w) => t(`builder.${w}`)).join(' · ')}</div>`}
+      ${p.cadence && html`<div>${tHtml('bCadence')}</div>`}</div>
     <div><div class="eyebrow">${tHtml('plAvailable')}</div>
       <strong>${fmtDur((indoor + outdoor) * 60)} · ${tHtml('plUsual', { time: p.hours == null ? '–' : fmtDur(p.hours * 3600) })}</strong>
       ${tHtml('plIndoor')} ${fmtDur(indoor * 60)} · ${tHtml('plOutdoor')} ${fmtDur(outdoor * 60)}
-      ${p.tests !== 'off' && html`<div>${protocolById(p.protocol).name} · ${tHtml(tests[p.tests])}</div>`}</div>`;
+      ${p.tests !== 'off' && html`<div>${protocolById(p.protocol).name} · ${t(tests[p.tests])}</div>`}</div>`;
 }
 
 function rider(p) {
@@ -88,20 +99,25 @@ function goal(p) {
     </details>`;
 }
 
+const atLimit = (minutes, delta) => delta < 0 ? minutes <= 30 : minutes >= 300;
+
 function dayTile({ day, minutes, outdoor }) {
   const label = weekday(day);
   const radio = (name, value, key, checked) => html`<label>
     <input type="radio" name="${name}${day}" value="${value}" ${checked && 'checked'}
       aria-label="${label} · ${tText(key)}">${tHtml(key)}</label>`;
-  const adjust = (delta) => html`<button type="button" class="btn sm" data-act="adjust" data-delta="${delta}"
-    aria-label="${label} · ${delta < 0 ? '−' : '+'}15 min"
-    ${(delta < 0 ? minutes <= 30 : minutes >= 300) && 'disabled'}>${delta < 0 ? '−' : '+'}</button>`;
+  const adjust = (delta) => {
+    const sign = delta < 0 ? '−' : '+';
+    const title = `${label} · ${sign}${tText('bMinutesShort', { n: Math.abs(delta) })}`;
+    return html`<button type="button" class="btn sm" data-act="adjust" data-delta="${delta}"
+      aria-label="${title}" title="${title}" ${atLimit(minutes, delta) && 'disabled'}>${sign}</button>`;
+  };
   return html`<fieldset data-day="${day}"><legend>${label}</legend>
     <div class="pl-mode">${radio('day', 'rest', 'plRest', !minutes)}${radio('day', 'ride', 'ride', !!minutes)}</div>
     <div class="pl-ride" ${!minutes && 'hidden'}>
       ${radio('place', 'indoor', 'plIndoor', !outdoor)}
       ${radio('place', 'outdoor', 'plOutdoor', outdoor)}
-      <div class="pl-time">${adjust(-15)}<output aria-label="${label} · ${tText('plMax')}">${minutes} min</output>${adjust(15)}</div>
+      <div class="pl-time">${adjust(-15)}<output aria-label="${label} · ${tText('plMax')}">${tHtml('bMinutesShort', { n: minutes })}</output>${adjust(15)}</div>
     </div>
   </fieldset>`;
 }
@@ -136,8 +152,9 @@ export function renderBuilder(host, similar) {
   const id = state.id;
   const active = () => host.isConnected && state.id === id;
   let draft = readPlanDraft(id);
+  if (draft) Object.assign(draft.input, preferences(draft.input));
   const persist = () => writePlanDraft(id, draft);
-  const stale = () => draft.plan && answers(draft.input) !== answers(draft.generated);
+  const stale = () => draft.plan && comparisonKey(draft.input) !== comparisonKey(draft.generated);
   const fresh = (input = defaults()) => ({ input, step: 0 });
   const session = (el) => draft.plan.weeks[+el.dataset.week].sessions[+el.dataset.index];
   const pending = async (fn) => {
@@ -179,10 +196,10 @@ export function renderBuilder(host, similar) {
     else if (el.dataset.delta) d.minutes += +el.dataset.delta;
     else d.outdoor = el.value === 'outdoor';
     $('.pl-ride', tile).hidden = !d.minutes;
-    $('output', tile).textContent = d.minutes + ' min';
+    $('output', tile).textContent = t('bMinutesShort', { n: d.minutes });
     const [less, more] = $$('button', tile);
-    less.disabled = d.minutes <= 30;
-    more.disabled = d.minutes >= 300;
+    less.disabled = atLimit(d.minutes, -15);
+    more.disabled = atLimit(d.minutes, 15);
     if (el.disabled) (el === less ? more : less).focus();
     updateReview();
     persist();
@@ -321,7 +338,7 @@ export function renderBuilder(host, similar) {
       return;
     }
     if (!active()) return;
-    draft = fresh(input);
+    draft = fresh(input && { ...input, ...preferences(input) });
     go(0);
   }
 

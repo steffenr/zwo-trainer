@@ -215,6 +215,7 @@ export function renderBuilder(host, file) {
         weaknesses: f.getAll('weaknesses'), hours: +f.get('hours') };
       savePreferences(prefs);
       changed = false;
+      button.focus();
       button.setAttribute('aria-disabled', 'true');
       try {
         const data = await engineData();

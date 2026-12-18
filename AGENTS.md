@@ -31,7 +31,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/connections.js         other platforms (svcCache, svcMode, uploadToService, manualImport), FIT export, Garmin import / upload, rideMeta
   js/views/                 one module per screen (mirrors css/views/), each exporting its render function(s) or dialog:
                             home (renderHome, renderEmpty), plan (renderPlan), library (renderWorkouts, wf filters, openPreview), tests (renderTests, applyFtp), history (renderHistory), settings (below)
-  js/views/planner.js       lazy #/planner route, four steps and publication. Preserve the selected week, expanded weeks and focus across swaps. plan-preview.js renders the review, targets and shared Markdown.
+  js/views/planner.js       lazy #/planner route, four steps and publication. Validate stored choices before rendering and compare only active answers. Preserve the selected week, expanded weeks and focus across swaps. plan-preview.js renders the review, targets and shared Markdown.
   js/builder/plans.js       device-local rider drafts and recipes keyed by rider, library root and folder
   js/views/builder.js       lazy #/builder route, preferences, local drafts, generation, save and ride
   js/builder/               drafts.js (local storage and per-rider session snapshots), editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline workouts and plans, see docs/workout-builder.md)
