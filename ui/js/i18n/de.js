@@ -98,7 +98,7 @@ export const de = {
   bReplaceOk: 'Ersetzen',
   bChanged: 'Workout wurde außerhalb des Editors geändert',
   bConflict: 'Speichere eine Kopie als „{name}“, um beide Versionen zu behalten.',
-  bHardLink: 'Wähle einen beschreibbaren Ordner, der Hardlinks unterstützt, und versuche es erneut.',
+  bSavedBoth: 'Deine Änderungen wurden gespeichert. Kopiere die andere Version unter einem freien .zwo-Namen, damit sie in der Bibliothek erscheint. Du findest sie unter {path}',
   bPublish: 'In diesem Ordner ist sicheres Speichern nicht möglich. Wähle unter Einstellungen → App einen anderen lokalen Ordner und versuche es erneut.',
   bRetry: '{e} — Prüfe den freien Speicherplatz und die Ordnerrechte und versuche es erneut.',
   bRefresh: '{file} gespeichert. Lies den Workout-Ordner erneut ein, damit das Workout in der Bibliothek erscheint.',

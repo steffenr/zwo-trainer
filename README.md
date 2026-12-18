@@ -208,9 +208,13 @@ On a case-insensitive drive, the editor reuses an existing folder such as **my w
 
 When saving a new workout or a copy, the editor checks for matching titles across the whole library, including plans and loose files. If the title is in use, confirm the suggested number, such as **Golden Zone: Sweet Spot 3x10min (2)**, or cancel to choose another name. Workouts in plans always open as copies.
 
-New workouts and copies can be saved without hard links if the filesystem supports renaming a file without replacing an existing one. If another app takes the filename during saving, the editor picks the next free number. Updating a workout in place still requires hard links.
+You can save new workouts, copies and updates without hard links if the filesystem can rename a file without replacing an existing one. If another app takes the filename, the editor picks the next free number for a new workout or copy. During an update, it leaves the competing file untouched.
 
-If the workouts folder is missing, choose one when saving. Cancelling or failing to save keeps your draft. Check free space and write permissions, or choose another local folder under **Settings → App** if the current one can’t save safely. Resume the draft and try again. If the editor can’t restore the original workout, save your edits as a copy and recover the original from the path shown in the dialog.
+If the workouts folder is missing, choose one when saving. Cancelling or failing to save keeps your draft. Check free space and write permissions, or choose another local folder under **Settings → App** if the current one can’t save safely. Resume the draft and try again.
+
+If the original changes or disappears before an update, the editor offers to save your edits as a copy. Also save a copy if the editor can’t restore the original after a failed update.
+
+If the editor detects a change to the original just after saving, or can’t remove the original, your edits are already saved. Whenever a recovery file remains, the dialog shows its path. To see that version in your library, show hidden files and copy it to an unused `.zwo` name in **My Workouts**.
 
 **Save and ride** opens the exact workout you saved, even if the library can’t refresh. Rescan the folder later to see it in the library. Pedal or press Space to start. An ordinary ride does not advance a plan.
 
@@ -456,7 +460,7 @@ Limits can be changed per rider (Settings → Rider) and drive the colours, targ
 | Riders, settings, progress, history, update setting | `state.json` in the app data folder: `~/Library/Application Support/dev.steffenr.zwotrainer/` (macOS), `%APPDATA%\dev.steffenr.zwotrainer\` (Windows), `~/.local/share/dev.steffenr.zwotrainer/` (Linux). A damaged file is kept as `state.json.corrupt-<number>` and zwoTrainer starts fresh, so nothing is overwritten. |
 | Garmin session tokens (with the OAuth consumer pair, downloaded once per Garmin sign-in) and the Intervals.icu API key | `secrets.json` in the same folder (owner-only: mode `0600` on macOS/Linux, an owner-only ACL on Windows; never synced) |
 | Ride files | `activities/<rider>/*.fit` in the same folder (plus `*.garmin.fit`). Rides started in the same minute get separate files (`…-2.fit`); nothing ever replaces an existing ride file. |
-| Workouts | your workouts folder. The builder writes to a real **My Workouts** subfolder using hard links or, for new files and copies, exclusive rename. Library items can also be moved to the Trash. |
+| Workouts | your workouts folder. The builder writes to a real **My Workouts** subfolder using hard links or exclusive rename. Library items can also be moved to the Trash. |
 
 Nothing is sent anywhere except what you enable: uploads to the platforms you connect and the cloud folder you choose for profile sync. The update check only downloads the release manifest from GitHub (switch it off under Settings → App → Updates).
 

@@ -75,6 +75,8 @@ pub struct Editor {
 pub struct Saved {
     pub file: String,
     pub workout: zwo::Workout,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery: Option<String>,
 }
 
 fn escape(s: &str) -> String {
@@ -304,8 +306,12 @@ pub fn save(root: &Path, doc: Document, source: Option<Source>) -> Result<Saved,
     )
 }
 
-fn link_error(e: std::io::Error) -> String {
-    format!("Cannot create hard link. Choose a writable local folder and try again. {e}")
+fn publish_error(e: io::Error) -> String {
+    if unsupported(&e) {
+        "Cannot publish workout safely.".into()
+    } else {
+        e.to_string()
+    }
 }
 
 fn save_with(
@@ -331,14 +337,17 @@ fn save_with(
     let dir = root.join(&folder);
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut f = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
-    let mut moved = false;
-    let mut publish_file = |from: &Path, to: &Path| match link(from, to) {
-        // Unix filesystems without hard links can return EPERM.
-        Err(e) if unsupported(&e) || cfg!(unix) && e.raw_os_error() == Some(1) => {
-            rename(from, to).inspect(|_| moved = true)
+    // Unix filesystems without hard links can return EPERM.
+    let no_links = |e: &io::Error| unsupported(e) || cfg!(unix) && e.raw_os_error() == Some(1);
+    let publish_file = |from: &Path, to: &Path| match link(from, to) {
+        Ok(()) => {
+            let _ = fs::remove_file(from);
+            Ok(())
         }
-        result => result,
+        Err(e) if no_links(&e) => rename(from, to),
+        Err(e) => Err(e),
     };
+    let mut kept = None;
     let publish = || -> Result<String, String> {
         write(&mut f, xml.as_bytes())
             .and_then(|_| f.sync_all())
@@ -350,26 +359,45 @@ fn save_with(
             if revision(&current) != old.revision || decode(&current).is_none() {
                 return Err(CHANGED.into());
             }
-            // Reserve a recovery name and check hard-link support before moving any rider data.
+            // Only replace our own reservation. Otherwise move the original exclusively.
             let recovery = tmp.with_extension("recovery");
-            link(&tmp, &recovery).map_err(link_error)?;
-            if let Err(e) = fs::rename(&path, &recovery) {
-                let _ = fs::remove_file(recovery);
-                return Err(e.to_string());
+            match link(&tmp, &recovery) {
+                Ok(()) => fs::rename(&path, &recovery).inspect_err(|_| {
+                    let _ = fs::remove_file(&recovery);
+                }),
+                Err(e) if no_links(&e) => rename(&path, &recovery),
+                Err(e) => Err(e),
             }
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => CHANGED.into(),
+                _ => publish_error(e),
+            })?;
             // Check what we actually moved. Neither publication nor rollback may replace a newcomer.
-            let regular = recovery.symlink_metadata().is_ok_and(|m| m.is_file());
-            let result =
-                if regular && library::read_workout(&recovery).is_ok_and(|xml| xml == current) {
-                    link(&tmp, &path).map_err(link_error)
-                } else {
-                    Err(CHANGED.into())
-                };
-            if result.is_err() && (!regular || fs::hard_link(&recovery, &path).is_err()) {
-                return Err(format!("Original workout kept at {}", recovery.display()));
+            let regular = || recovery.symlink_metadata().is_ok_and(|m| m.is_file());
+            let recovery_path = || match recovery.symlink_metadata() {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                _ => Some(recovery.display().to_string()),
+            };
+            let unchanged =
+                || regular() && library::read_workout(&recovery).is_ok_and(|xml| xml == current);
+            let result = if unchanged() {
+                publish_file(&tmp, &path).map_err(publish_error)
+            } else {
+                Err(CHANGED.into())
+            };
+            if let Err(error) = result {
+                if !regular() || publish_file(&recovery, &path).is_err() {
+                    return Err(match recovery_path() {
+                        Some(path) => format!("Original workout kept at {path}"),
+                        None => CHANGED.into(),
+                    });
+                }
+                return Err(error);
             }
-            let _ = fs::remove_file(recovery);
-            result?;
+            // An open handle can still write to the original during publication.
+            if !unchanged() || fs::remove_file(&recovery).is_err() {
+                kept = recovery_path();
+            }
             return Ok(old.file);
         }
         // Publish without replacing a file another process created while we were writing.
@@ -383,25 +411,34 @@ fn save_with(
             match publish_file(&tmp, &dir.join(&leaf)) {
                 Ok(()) => return Ok(format!("{folder}/{leaf}")),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) if unsupported(&e) => {
-                    return Err("Cannot publish workout safely.".into());
-                }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(publish_error(e)),
             }
         }
         unreachable!()
     };
     let result = publish();
-    if !moved {
+    if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
-    result.map(|file| Saved { file, workout })
+    result.map(|file| Saved {
+        file,
+        workout,
+        recovery: kept,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn hard_link(from: &Path, to: &Path) -> io::Result<()> {
+        fs::hard_link(from, to)
+    }
+
+    fn no_links(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 
     fn save_with_link(
         root: &Path,
@@ -419,63 +456,227 @@ mod tests {
     }
 
     #[test]
-    fn update_never_overwrites_a_concurrent_creation() {
+    fn update_without_hard_links_keeps_the_path_and_checks_the_revision() {
         let root = temp_root();
         let file = save(&root, sample(), None).unwrap().file;
-        let path = root.join(&file);
-        let original = fs::read(&path).unwrap();
-        let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-        let error = save_with_link(&root, sample(), Some(source), |from, to| {
-            if to == path {
-                fs::File::create_new(to)?.write_all(b"Another app")?;
-            }
-            fs::hard_link(from, to)
-        })
-        .unwrap_err();
-        assert_eq!(fs::read(&path).unwrap(), b"Another app");
-        let dir = root.join(FOLDER);
-        let recovery = fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .find(|p| p != &path)
-            .unwrap();
-        assert!(error.contains(recovery.to_str().unwrap()));
-        assert_eq!(fs::read(recovery).unwrap(), original);
-        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn update_restores_a_file_changed_just_before_publication() {
-        let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
-        let path = root.join(&file);
-        let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-        let error = save_with_link(&root, sample(), Some(source), |from, to| {
-            if to != path {
-                fs::write(&path, b"Another app")?;
-            }
-            fs::hard_link(from, to)
-        })
-        .unwrap_err();
-        assert_eq!(error, CHANGED);
-        assert_eq!(fs::read(path).unwrap(), b"Another app");
+        let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+        let stale = library::load(&root, &file).unwrap().editor.unwrap().source;
+        edit.document.name = "Renamed".into();
+        let saved = save_with_link(&root, edit.document, Some(edit.source), no_links).unwrap();
+        assert_eq!(saved.file, file);
+        let loaded = library::load(&root, &file).unwrap();
+        assert_eq!(loaded.workout.name, "Renamed");
+        assert_eq!(json!(loaded.workout), json!(saved.workout));
+        assert_eq!(loaded.editor.unwrap().source.file, file);
+        let bytes = fs::read(root.join(&file)).unwrap();
+        assert_eq!(
+            save_with_link(&root, sample(), Some(stale), no_links).unwrap_err(),
+            CHANGED
+        );
+        assert_eq!(fs::read(root.join(&file)).unwrap(), bytes);
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
+    fn update_offers_a_copy_when_the_source_disappears_during_publication() {
+        let root = temp_root();
+        let file = save(&root, sample(), None).unwrap().file;
+        let path = root.join(&file);
+        let source = library::load(&root, &file).unwrap().editor.unwrap().source;
+        let error = save_with_link(&root, sample(), Some(source), |_, _| {
+            fs::remove_file(&path)?;
+            Err(io::ErrorKind::Unsupported.into())
+        })
+        .unwrap_err();
+        assert_eq!(error, CHANGED);
+        assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn update_does_not_report_a_recovery_file_removed_during_publication() {
+        for succeeds in [true, false] {
+            let root = temp_root();
+            let file = save(&root, sample(), None).unwrap().file;
+            let path = root.join(&file);
+            let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+            edit.document.name = "Revised".into();
+            let result = save_with_link(&root, edit.document, Some(edit.source), |from, to| {
+                if to == path {
+                    fs::remove_file(from.with_extension("recovery"))?;
+                    if !succeeds {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                }
+                Err(io::ErrorKind::Unsupported.into())
+            });
+            if succeeds {
+                assert!(result.unwrap().recovery.is_none());
+                assert_eq!(library::load(&root, &file).unwrap().workout.name, "Revised");
+            } else {
+                assert_eq!(result.unwrap_err(), CHANGED);
+                assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn update_reports_the_original_when_cleanup_is_blocked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root();
+        let file = save(&root, sample(), None).unwrap().file;
+        let path = root.join(&file);
+        let original = fs::read(&path).unwrap();
+        let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+        edit.document.name = "Revised".into();
+        let lock = std::cell::OnceCell::new();
+        let saved = save_with_link(&root, edit.document, Some(edit.source), |from, to| {
+            if to == path {
+                let handle = fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(1) // Allow reads but block deletion.
+                    .open(from.with_extension("recovery"))?;
+                lock.set(handle).unwrap();
+            }
+            Err(io::ErrorKind::Unsupported.into())
+        })
+        .unwrap();
+        drop(lock);
+        assert_eq!(library::load(&root, &file).unwrap().workout.name, "Revised");
+        assert_eq!(fs::read(saved.recovery.unwrap()).unwrap(), original);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn update_keeps_changes_written_through_an_open_handle_during_replacement() {
+        let root = temp_root();
+        let file = save(&root, sample(), None).unwrap().file;
+        let path = root.join(&file);
+        let handle = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+        edit.document.name = "Revised".into();
+        let saved = save_with_link(&root, edit.document, Some(edit.source), |_, to| {
+            if to == path {
+                handle.set_len(0)?;
+                (&handle).write_all(b"Another app")?;
+            }
+            Err(io::ErrorKind::Unsupported.into())
+        })
+        .unwrap();
+        drop(handle);
+        assert_eq!(library::load(&root, &file).unwrap().workout.name, "Revised");
+        let response = json!(saved);
+        let recovery = response["recovery"].as_str().expect("recovery path");
+        assert_eq!(fs::read(recovery).unwrap(), b"Another app");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn update_without_links_preserves_the_original_on_rename_failures() {
+        for (fail, expected) in [
+            ("capture", Some("Cannot publish workout safely.")),
+            ("publish", Some("Denied")),
+            ("rollback", None),
+        ] {
+            let root = temp_root();
+            let file = save(&root, sample(), None).unwrap().file;
+            let path = root.join(&file);
+            let original = fs::read(&path).unwrap();
+            let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+            edit.document.name = "Revised".into();
+            let error = save_with(
+                &root,
+                edit.document,
+                Some(edit.source),
+                Write::write_all,
+                no_links,
+                |from, to| {
+                    if fail == "capture" {
+                        return Err(io::ErrorKind::Unsupported.into());
+                    }
+                    if to == path && (fail == "rollback" || from.extension().unwrap() == "tmp") {
+                        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Denied"));
+                    }
+                    publish_new(from, to)
+                },
+            )
+            .unwrap_err();
+            if let Some(message) = expected {
+                assert_eq!(error, message);
+                assert_eq!(fs::read(path).unwrap(), original);
+            } else {
+                let recovery = error.strip_prefix("Original workout kept at ").unwrap();
+                assert_eq!(fs::read(recovery).unwrap(), original);
+            }
+            assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn update_never_overwrites_a_concurrent_creation() {
+        for link in [hard_link, no_links] {
+            let root = temp_root();
+            let file = save(&root, sample(), None).unwrap().file;
+            let path = root.join(&file);
+            let original = fs::read(&path).unwrap();
+            let source = library::load(&root, &file).unwrap().editor.unwrap().source;
+            let error = save_with_link(&root, sample(), Some(source), |from, to| {
+                if to == path && from.extension().unwrap() == "tmp" {
+                    fs::File::create_new(to)?.write_all(b"Another app")?;
+                }
+                link(from, to)
+            })
+            .unwrap_err();
+            assert_eq!(fs::read(&path).unwrap(), b"Another app");
+            let dir = root.join(FOLDER);
+            let recovery = fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .find(|p| p != &path)
+                .unwrap();
+            assert!(error.contains(recovery.to_str().unwrap()));
+            assert_eq!(fs::read(recovery).unwrap(), original);
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn update_restores_a_file_changed_just_before_publication() {
+        for link in [hard_link, no_links] {
+            let root = temp_root();
+            let file = save(&root, sample(), None).unwrap().file;
+            let path = root.join(&file);
+            let source = library::load(&root, &file).unwrap().editor.unwrap().source;
+            let error = save_with_link(&root, sample(), Some(source), |from, to| {
+                if to != path {
+                    fs::write(&path, b"Another app")?;
+                }
+                link(from, to)
+            })
+            .unwrap_err();
+            assert_eq!(error, CHANGED);
+            assert_eq!(fs::read(path).unwrap(), b"Another app");
+            assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
     fn new_workouts_and_copies_publish_exclusively_without_hard_links() {
         let root = temp_root();
-        let unsupported = |_: &Path, _: &Path| Err(std::io::ErrorKind::Unsupported.into());
-        let saved = save_with_link(&root, sample(), None, unsupported).unwrap();
+        let saved = save_with_link(&root, sample(), None, no_links).unwrap();
         let original = fs::read(root.join(&saved.file)).unwrap();
         let competitor = root.join("My Workouts/A -- _B_ & C (2).zwo");
         let copy = save_with_link(&root, sample(), None, |from, to| {
             if to == competitor {
                 fs::File::create_new(to)?.write_all(b"Another app")?;
             }
-            unsupported(from, to)
+            no_links(from, to)
         })
         .unwrap();
         assert_eq!(copy.file, "My Workouts/A -- _B_ & C (3).zwo");
@@ -501,7 +702,7 @@ mod tests {
             sample(),
             None,
             Write::write_all,
-            |_, _| Err(io::ErrorKind::Unsupported.into()),
+            no_links,
             |from, to| {
                 publish_new(from, to)?;
                 fs::File::create_new(from)?.write_all(b"Another app")
@@ -519,14 +720,9 @@ mod tests {
         let root = temp_root();
         let unavailable = "Cannot publish workout safely.";
         let check = |failure: fn() -> io::Error, expected: &str| {
-            let result = save_with(
-                &root,
-                sample(),
-                None,
-                Write::write_all,
-                |_, _| Err(io::ErrorKind::Unsupported.into()),
-                |_, _| Err(failure()),
-            );
+            let result = save_with(&root, sample(), None, Write::write_all, no_links, |_, _| {
+                Err(failure())
+            });
             assert_eq!(result.unwrap_err(), expected);
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
         };
@@ -562,7 +758,7 @@ mod tests {
                 file.write_all(&bytes[..8])?;
                 Err(io::ErrorKind::StorageFull.into())
             },
-            |from, to| fs::hard_link(from, to),
+            hard_link,
             publish_new,
         )
         .unwrap_err();
@@ -586,20 +782,13 @@ mod tests {
         for update in [false, true] {
             let source = library::load(&root, &file).unwrap().editor.unwrap().source;
             let error = save_with_link(&root, sample(), update.then_some(source), |from, to| {
-                if update && to != path {
+                if update && (to != path || from.extension().unwrap() == "recovery") {
                     return fs::hard_link(from, to);
-                }
-                if update {
-                    return Err(io::ErrorKind::Unsupported.into());
                 }
                 Err(io::Error::new(io::ErrorKind::PermissionDenied, "Denied"))
             })
             .unwrap_err();
-            if update {
-                assert!(error.starts_with("Cannot create hard link."));
-            } else {
-                assert_eq!(error, "Denied");
-            }
+            assert_eq!(error, "Denied");
             assert_eq!(fs::read(&path).unwrap(), original);
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
         }

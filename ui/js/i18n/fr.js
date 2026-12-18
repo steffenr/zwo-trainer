@@ -98,7 +98,7 @@ export const fr = {
   bReplaceOk: 'Remplacer',
   bChanged: 'Séance modifiée en dehors de l’éditeur',
   bConflict: 'Enregistrez une copie sous le nom « {name} » pour conserver les deux versions.',
-  bHardLink: 'Choisissez un dossier accessible en écriture qui accepte les liens physiques, puis réessayez.',
+  bSavedBoth: 'Vos modifications ont été enregistrées. Pour voir l’autre version dans votre bibliothèque, copiez-la sous un nom .zwo disponible. Vous la trouverez à cet emplacement : {path}',
   bPublish: 'Ce dossier ne permet pas un enregistrement sûr. Choisissez un autre dossier local dans Réglages → App et réessayez.',
   bRetry: '{e} — Vérifiez l’espace disponible et les droits d’accès au dossier, puis réessayez.',
   bRefresh: '{file} enregistré. Relisez le dossier des séances pour voir la séance dans la bibliothèque.',
