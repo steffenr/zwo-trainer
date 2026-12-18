@@ -334,6 +334,8 @@ Use the same power unit for the vertical tick labels and target fields. Keep the
 
 Place the selected step’s duration fields and Add message below the chart. List its messages with their times in a scrollable area that reveals the first timing error when the duration changes. Open the message fields in the same space with focus on the text and the chart in view. Show timing errors beside the affected message and keep the chart visible. Explain the scope of repeated steps beside the repetition count and in the message form.
 
+Show unsupported character warnings below the title row or beside the affected message. Mark the field invalid and link it to the warning. For messages already in the draft, identify the first error by block, step and message number in the overview.
+
 Place warnings below the messages. End the card with **Details** on the left and the rider’s FTP in watts on the right. Start collapsed. Expand below this row to show normalized power, peak power, energy and time and percentage in each zone without moving the step controls.
 
 For an external edit or a duplicate title on a new workout or copy, use one confirmation dialog with the proposed copy title, **Cancel** and **Save a copy**. On cancellation or a failed save, keep the editor and the rider’s original title. Explain how to retry a failed save in the toast. If the original is in a recovery file, show its full path in a dialog with **OK**. Wrap long titles and paths inside the dialog.

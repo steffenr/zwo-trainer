@@ -8,7 +8,7 @@ import { Diagram, fmtTime, zoneColor } from '../render.js';
 import { IC } from '../components/icons.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import { zoneBreakdown } from '../views/parts.js';
-import { blockTime, expand, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCue } from './model.js';
+import { blockTime, expand, invalidXml, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCue } from './model.js';
 
 const kind = (s) => t(types[s.type]);
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -19,6 +19,7 @@ function cueTime(seconds) {
   return fmtTime(Number(whole)).padStart(5, '0') + (fraction ? '.' + fraction : '');
 }
 function cueError(cue, duration) {
+  if (invalidXml(cue.msg)) return t('bMessageCharacters');
   if (!cue.msg.trim()) return t('bEnterMessage');
   if (!Number.isInteger(duration) || duration <= 0) return t('bInvalid');
   return validCue(cue, duration) ? '' : t('bCueBefore', { time: cueTime(duration) });
@@ -126,11 +127,12 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
   const marked = () => $$('[data-mark]:checked', host).map((el) => +el.dataset.mark);
   mount(host, html`<fieldset class="b-row b-head">
     ${tool('back','back','←')}
-    <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" placeholder="${tText('name')}">
+    <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" aria-describedby="title-error" placeholder="${tText('name')}">
     ${tool('undo', 'bUndo', '↶')}${tool('redo', 'bRedo', '↷')}
     ${existing && html`<button class="btn ghost" data-act="saveAs">${tHtml('bSaveAs')}</button>`}
     <button class="btn" data-act="save" ${toolTitle('save', 'save')}>${tHtml('save')}</button>
     <button class="btn primary" data-act="saveRide">▶ ${tHtml('bRide')}</button>
+    <span class="small b-title-error" id="title-error" role="status"></span>
   </fieldset>
   <div class="card b-overview">
     <div class="b-row b-axes">
@@ -178,7 +180,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     showForm(true);
     form.dataset.index = index;
     mount(form, html`<label class="grow">${tHtml('bMessage')} · ${kind(step())}
-      <input type="text" name="message" value="${cue?.msg.replace(/\r\n?|\n/g, ' ')}" aria-label="${tText('bMessage')}" required></label>
+      <input type="text" name="message" value="${cue?.msg.replace(/\r\n?|\n/g, ' ')}" aria-label="${tText('bMessage')}" aria-describedby="cue-error" required></label>
       <fieldset class="b-row" aria-describedby="cue-error"><legend>${tHtml('bAt')}</legend>
         <label>${tHtml('bMinutes')}<input type="number" name="minutes" value="${min}" min="0" required></label>
         <label>${tHtml('bSeconds')}<input type="number" name="seconds" value="${sec}" min="0" step="any" required></label>
@@ -198,7 +200,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     const badMinutes = !minutes.validity.valid;
     const badSeconds = !seconds.validity.valid || seconds.valueAsNumber >= 60;
     const tooLate = !badMinutes && !badSeconds && cue.t >= step().duration;
-    message.setAttribute('aria-invalid', String(!cue.msg.trim()));
+    message.setAttribute('aria-invalid', String(invalidXml(cue.msg) || !cue.msg.trim()));
     minutes.setAttribute('aria-invalid', String(badMinutes || tooLate));
     seconds.setAttribute('aria-invalid', String(badSeconds || tooLate));
     const error = badMinutes || badSeconds ? t('bCueTime') : cueError(cue, step().duration);
@@ -223,8 +225,12 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
 
   function overview() {
     clearHover();
+    const title = q('[data-field=name]');
+    const titleError = invalidXml(doc.name) ? t('bTitleCharacters') : '';
+    q('#title-error').textContent = titleError;
+    title.setAttribute('aria-invalid', String(!!titleError || !doc.name.trim()));
     const w = expand(doc.blocks, { preview: true });
-    const valid = w?.duration && !w.invalidCue && doc.name.trim() && !q('input:invalid');
+    const valid = w?.duration && !w.invalidCue && !titleError && doc.name.trim() && !q('input:invalid');
     for (const el of $$('[data-act^="save"]', host)) el.disabled = !valid || busy;
     q('[data-act=undo]').disabled = !undo.length;
     q('[data-act=redo]').disabled = !redo.length;
@@ -242,7 +248,8 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     mount(q('.b-extra'), html`<span class="meta">${tHtml('bNP')} ${m.np} W · ${tHtml('bPeak')} ${m.peak} W · ${tHtml('stEnergy')} ${m.kj} kJ</span>
       ${zoneBreakdown(w, { showTime: true })}`);
     const notes = [];
-    if (!valid) notes.push(t('bInvalid'));
+    if (w.invalidCue) notes.push(t('bCheckMessage', w.invalidCue));
+    else if (!valid && !titleError) notes.push(t('bInvalid'));
     if (w.segments[0].type !== 'warmup') notes.push(t('bNoWarm'));
     if (w.segments.at(-1).type !== 'cooldown') notes.push(t('bNoCool'));
     if (m.peak > ftp() * 2 || m.peak > 2000) notes.push(t('bHigh'));

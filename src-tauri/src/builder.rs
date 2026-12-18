@@ -98,8 +98,17 @@ fn encode(doc: &Document) -> Result<String, String> {
     encode_xml(&doc.name, &doc.blocks, &format!("{MARK}{meta} -->"))
 }
 
+fn valid_xml_text(text: &str) -> bool {
+    // Rust chars already exclude surrogates.
+    text.chars()
+        .all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..))
+}
+
 pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<String, String> {
     let limit = library::MAX_ZWO_BYTES as usize;
+    if !valid_xml_text(name) {
+        return Err("Remove unsupported characters from the workout title.".into());
+    }
     if name.trim().is_empty() || name.len() > 400 || blocks.is_empty() {
         return Err(INVALID.into());
     }
@@ -108,12 +117,12 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
         escape(name)
     );
     let mut total = 0u32;
-    for block in blocks {
+    for (i, block) in blocks.iter().enumerate() {
         if block.steps.is_empty() || !(1..=zwo::MAX_REPS).contains(&block.repeat) {
             return Err(INVALID.into());
         }
         let mut group = String::new();
-        for step in &block.steps {
+        for (j, step) in block.steps.iter().enumerate() {
             if !(1..=zwo::MAX_ELEMENT_SECS).contains(&step.duration) {
                 return Err(INVALID.into());
             }
@@ -158,7 +167,15 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                 group.push_str("/>\n");
             } else {
                 group.push_str(">\n");
-                for cue in &step.texts {
+                for (k, cue) in step.texts.iter().enumerate() {
+                    if !valid_xml_text(&cue.msg) {
+                        return Err(format!(
+                            "Remove unsupported characters from message {} in block {}, step {}.",
+                            k + 1,
+                            i + 1,
+                            j + 1
+                        ));
+                    }
                     if !(0.0..step.duration as f64).contains(&cue.t) || cue.msg.trim().is_empty() {
                         return Err(INVALID.into());
                     }
@@ -595,6 +612,54 @@ mod tests {
             {"type":"freeride","duration":30,"texts":[]}
         ]}]}))
         .unwrap()
+    }
+
+    #[test]
+    fn forbidden_title_characters_prevent_publication() {
+        let root = temp_root();
+        for ch in ['\u{b}', '\0', '\u{1f}', '\u{fffe}', '\u{ffff}'] {
+            let mut doc = sample();
+            doc.name.push(ch);
+            assert_eq!(
+                save(&root, doc, None).unwrap_err(),
+                "Remove unsupported characters from the workout title."
+            );
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn forbidden_message_keeps_original_until_corrected() {
+        let root = temp_root();
+        let file = save(&root, sample(), None).unwrap().file;
+        let original = fs::read(root.join(&file)).unwrap();
+        let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+        edit.document.blocks[0].steps[1].texts.push(Cue {
+            t: 12.5,
+            msg: "\u{b}Go!".into(),
+        });
+        assert_eq!(
+            save(&root, edit.document, Some(edit.source)).unwrap_err(),
+            "Remove unsupported characters from message 1 in block 1, step 2."
+        );
+        assert_eq!(fs::read(root.join(&file)).unwrap(), original);
+        assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
+
+        let text = "Café 🚲\t<&> --\n\"Go!\"\r用力";
+        let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
+        edit.document.name = text.into();
+        edit.document.blocks[0].steps[1].texts.push(Cue {
+            t: 12.5,
+            msg: text.into(),
+        });
+        let expected = json!(edit.document);
+        save(&root, edit.document, Some(edit.source)).unwrap();
+        let loaded = library::load(&root, &file).unwrap();
+        assert_eq!(json!(loaded.editor.unwrap().document), expected);
+        assert_eq!(loaded.workout.name, text);
+        assert_eq!(loaded.workout.segments[1].texts[0].msg, text);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

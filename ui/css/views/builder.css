@@ -132,7 +132,7 @@
   & fieldset label { width: 90px; }
 }
 .b-repeats { flex-basis: 100%; }
-.b-cue-error {
+.b-title-error, .b-cue-error {
   color: var(--danger); flex-basis: 100%;
   &:empty { display: none; }
 }

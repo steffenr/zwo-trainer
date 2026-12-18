@@ -146,9 +146,24 @@ async function checkDrafts({ page, s, button, click, name }) {
   await click('Add message');
   await page.getByRole('textbox', { name: 'Message' }).fill('Breathe');
   await click('Add');
+  // An older draft can contain an invalid message on a step that isn't selected.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((key) => key.startsWith('workout-draft-v1:'));
+    const draft = JSON.parse(localStorage.getItem(key));
+    draft.document.blocks[0].steps[1].texts.push({ t: 12, msg: 'Easy\v' });
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
   await page.reload();
   await click('Resume editing');
   assert.equal(await name.inputValue(), 'Lena');
+  assert.ok(await button('Save').isDisabled());
+  assert.ok(await page.getByText(/Check message 1 in block 1, step 2/).isVisible());
+  await click(/2 · Recovery/);
+  await click('Edit');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Easy');
+  await click('Apply');
+  assert.ok(await page.getByText('00:12', { exact: true }).isVisible());
+  assert.ok(await button('Save').isEnabled());
   await name.fill('Saved locally');
   await click('Back');
   await page.evaluate(() => { Storage.prototype.getItem = () => { throw new DOMException('Denied', 'SecurityError'); }; });
@@ -699,6 +714,36 @@ async function checkSaving(browser, base, language) {
   await s.click('[data-type=steady]');
   await page.locator('[data-field=min]').fill('1');
   await page.locator('[data-field=p0]').fill('90');
+  const titleError = {
+    en: 'Retype the title to remove characters that ZWO files don’t support.',
+    de: 'Gib den Titel neu ein, um Zeichen zu entfernen, die ZWO-Dateien nicht unterstützen.',
+    fr: 'Retapez le titre pour retirer les caractères incompatibles avec les fichiers ZWO.',
+  }[language];
+  await name.fill(title + '\v');
+  assert.ok(await page.getByText(titleError).isVisible());
+  assert.equal(await name.getAttribute('aria-invalid'), 'true');
+  assert.ok(await page.isDisabled('[data-act=save]'));
+  assert.ok(await page.isDisabled('[data-act=saveRide]'));
+  await act('cue');
+  const message = page.locator('[name=message]');
+  const seconds = page.locator('[name=seconds]');
+  const messageError = {
+    en: 'Retype the message to remove characters that ZWO files don’t support.',
+    de: 'Gib den Hinweis neu ein, um Zeichen zu entfernen, die ZWO-Dateien nicht unterstützen.',
+    fr: 'Retapez le message pour retirer les caractères incompatibles avec les fichiers ZWO.',
+  }[language];
+  await seconds.fill('15');
+  await message.fill('\vAllez 🚲 & <go>!');
+  assert.ok(await page.getByText(messageError).isVisible());
+  assert.equal(await message.getAttribute('aria-invalid'), 'true');
+  assert.ok(await page.isDisabled('[data-act=applyCue]'));
+  await message.fill('Allez 🚲 & <go>!');
+  assert.equal(await seconds.inputValue(), '15');
+  await act('applyCue');
+  assert.ok(await page.isDisabled('[data-act=saveRide]'));
+  await name.fill(title);
+  assert.ok(await page.getByText(titleError).isHidden());
+  assert.ok(await page.isEnabled('[data-act=saveRide]'));
   await page.evaluate(() => {
     const { invoke } = window.__TAURI__.core;
     let cancelPicker = true;
@@ -733,6 +778,8 @@ async function checkSaving(browser, base, language) {
   await page.getByRole('button', { name: more }).click();
   await act('build');
   const dialog = page.getByRole('dialog');
+  assert.ok(await page.getByText('Allez 🚲 & <go>!', { exact: true }).isVisible());
+  assert.ok(await page.getByText('00:15', { exact: true }).isVisible());
   const confirm = () => dialog.getByRole('button', { name: copy }).click();
   await page.getByRole('button', { name: copy }).click();
   await dialog.getByText(title + ' (2)').waitFor();

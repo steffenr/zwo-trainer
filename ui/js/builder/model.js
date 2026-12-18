@@ -53,12 +53,23 @@ export function fromWorkout({ segments }) {
   return blocks;
 }
 
-export const validCue = (x, duration) => x.msg.trim() && Number.isFinite(x.t) && x.t >= 0 && x.t < duration;
+// XML 1.0 Char, checked before trim() can hide forbidden whitespace.
+export const invalidXml = (text) => /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text);
+export const validCue = (x, duration) => !invalidXml(x.msg) && x.msg.trim() && Number.isFinite(x.t) && x.t >= 0 && x.t < duration;
+
+function firstInvalidCue(blocks) {
+  for (const [i, b] of blocks.entries()) {
+    for (const [j, s] of b.steps.entries()) {
+      const k = s.texts.findIndex((x) => !validCue(x, s.duration));
+      if (k >= 0) return { block: i + 1, step: j + 1, message: k + 1 };
+    }
+  }
+}
 
 export function expand(blocks, { preview = false } = {}) {
   let duration = 0;
   const segments = [];
-  const invalidCue = blocks.some((b) => b.steps.some((s) => s.texts.some((x) => !validCue(x, s.duration))));
+  const invalidCue = firstInvalidCue(blocks);
   if (invalidCue && !preview) return null;
   for (const [i, b] of blocks.entries()) {
     if (!Number.isInteger(b.repeat) || b.repeat < 1 || b.repeat > 1000 || !b.steps.length) return null;
