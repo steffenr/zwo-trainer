@@ -300,7 +300,11 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 
 Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Use the same card and field spacing as Create workout. The four numbered steps use an underline and `aria-current` for the current step. The seven days wrap to four columns below 1041 px.
 
-In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Use the existing zone profile with text targets in the workout dialog. Let translated actions wrap while keeping names and profiles readable.
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Let translated actions wrap while keeping names and profiles readable.
+
+Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Follow the interactive diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
+
+When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
 
 Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
 

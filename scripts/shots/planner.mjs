@@ -28,6 +28,139 @@ async function open(theme, language, empty = false) {
   return { page, s, field, act, next, finish };
 }
 
+async function recovery() {
+  const { page, s, field, act, next, finish } = await open('light', 'en');
+  const restore = page.getByRole('button', { name: 'Restore previous answers' });
+  const review = () => page.locator('#view').innerText();
+  await act('create-plan').click();
+  await next();
+  await next();
+  await next();
+  await field('name').fill('My spring plan');
+  await act('swap').press('Enter');
+  await act('undo').waitFor();
+  const swapped = await review();
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  assert.ok(await restore.isVisible());
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /out of date/);
+  await field('weeks').selectOption('12');
+  assert.ok(await restore.isHidden());
+  await next();
+  await next();
+  assert.equal(await review(), swapped);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await page.reload();
+  assert.equal(await field('weeks').inputValue(), '8');
+  await restore.press('Enter');
+  assert.equal(await field('name').inputValue(), 'My spring plan');
+  assert.equal(await review(), swapped);
+
+  // Undo the second swap. The first still needs protection on both regeneration paths.
+  await page.getByRole('button', { name: /^Swap/ }).nth(1).press('Enter');
+  await act('undo').click();
+  assert.equal(await act('undo').count(), 0);
+  const reviewed = await review();
+  await act('again').click();
+  const dialog = page.getByRole('dialog');
+  assert.match(await dialog.innerText(), /swapped workouts/i);
+  await dialog.getByText('Cancel').click();
+  assert.equal(await review(), reviewed);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await next();
+  await page.reload();
+  await restore.waitFor();
+  assert.equal(await act('save-plan').count(), 0);
+  assert.equal(await act('swap').count(), 0);
+  await next();
+  await dialog.getByText('Cancel').click();
+  assert.ok(await restore.isVisible());
+  assert.ok(!await page.evaluate(() => window.__shots.plan));
+  await page.route('**/engine/data.json', (route) => route.fulfill({ body: 'invalid' }), { times: 1 });
+  await next();
+  await dialog.getByText('Regenerate').click();
+  await page.getByText(/Could not generate/).first().waitFor();
+  await page.reload();
+  await act('back').click();
+  assert.equal(await field('weeks').inputValue(), '8');
+  await restore.click();
+  assert.equal(await review(), reviewed);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await next();
+  await next();
+  await dialog.getByText('Regenerate').click();
+  assert.equal(await field('name').inputValue(), 'My spring plan');
+  assert.equal(await page.locator('[data-act=week]').count(), 8);
+  assert.equal(await act('undo').count(), 0);
+  await act('again').click();
+  assert.ok(await dialog.isHidden());
+  await field('name').press('Enter');
+  await act('start-plan').waitFor();
+  assert.equal(await page.evaluate(() => window.__shots.plan.weeks.length), 8);
+  await finish();
+}
+
+async function draftStorage() {
+  const { page, s, field, act, next, finish } = await open('dark', 'en');
+  const dialog = page.getByRole('dialog');
+  await page.evaluate(() => localStorage.setItem('plan-draft-v1:p_lena', '{'));
+  await act('create-plan').click();
+  assert.match(await dialog.innerText(), /Unable to read the plan draft/);
+  await dialog.getByText('Cancel').click();
+  await act('create-plan').click();
+  await dialog.getByRole('button', { name: 'Replace' }).click();
+  await field('ftp').fill('250');
+  await next();
+  await next();
+  await next();
+  await field('name').fill('Before the update');
+  await act('swap').click();
+  await act('undo').waitFor();
+  // Reopen a draft in the previous release's format.
+  await page.evaluate(() => {
+    const key = 'plan-draft-v1:p_lena';
+    const { input, step, plan, seed, undo } = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ input, step, plan, seed, undo }));
+  });
+  await page.reload();
+  await act('undo').waitFor();
+  await act('back').click();
+  await act('back').click();
+  await act('back').click();
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; });
+  await field('ftp').fill('240');
+  await page.getByText(/Local draft storage unavailable/).first().waitFor();
+  await field('ftp').press('Enter');
+  assert.equal(await field('weeks').inputValue(), '12');
+  assert.ok(!await page.evaluate(() => window.__shots.plan));
+  await act('back').click();
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_jo"] [data-act=switch]');
+  await act('create-plan').click();
+  assert.equal(await field('ftp').inputValue(), '265');
+  await field('ftp').fill('270');
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_lena"] [data-act=switch]');
+  await act('create-plan').click();
+  assert.equal(await field('ftp').inputValue(), '240');
+  await page.getByRole('button', { name: 'Restore previous answers' }).click();
+  assert.equal(await page.getByRole('textbox', { name: 'Plan name' }).inputValue(), 'Before the update');
+  await act('undo').waitFor();
+  await act('back').click();
+  await act('back').click();
+  await act('back').click();
+  assert.equal(await field('ftp').inputValue(), '250');
+  await finish();
+}
+
 async function workflow() {
   const { page, field, act, next, s, finish } = await open('light', 'en');
   const current = async () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
@@ -263,6 +396,8 @@ async function refreshError() {
 }
 
 try {
+  await recovery();
+  await draftStorage();
   await leaveDuringSave(false);
   await leaveDuringSave(true);
   await workflow();

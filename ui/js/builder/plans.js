@@ -20,8 +20,13 @@ export function readPlanDraft(id) {
     const value = localStorage.getItem(key(id));
     if (value === null) return null;
     const draft = JSON.parse(value);
-    if (draft.input.days.length === 7 && [0, 1, 2, 3].includes(draft.step) &&
-        (draft.step !== 3 || draft.plan?.weeks.length === draft.input.weeks)) return draft;
+    if (draft.input.days.length !== 7 || ![0, 1, 2, 3].includes(draft.step)) return;
+    if (draft.plan) {
+      // Older drafts kept a preview only while its answers matched.
+      if (!('generated' in draft)) draft.generated = structuredClone(draft.input);
+      if (draft.generated.days.length !== 7 || draft.plan.weeks.length !== draft.generated.weeks) return;
+    } else if (draft.step === 3) return;
+    return draft;
   } catch { /* Ask before replacing a draft we cannot read. */ }
 }
 
