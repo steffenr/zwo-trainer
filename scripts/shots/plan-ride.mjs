@@ -33,13 +33,13 @@ async function checkRide(workout, check, theme = 'light', language = 'en') {
   page.setDefaultTimeout(4000);
   try {
     await s.open('', { speed: 40 });
-    await check({ page, s, button, click, target, profile, file, plan });
+    await check({ page, s, button, click, target, profile, file, plan, duration });
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
   } finally { await context.close(); }
 }
 
-async function ordinaryRide({ page, s, click, target, profile, file }, count, watts, preview) {
+async function ordinaryRide({ page, s, click, target, profile, file, duration }, count, watts, preview) {
   await click('Details');
   const dialog = page.getByRole('dialog');
   assert.equal(await dialog.getByRole('slider').getAttribute('aria-valuemax'), String(count));
@@ -49,7 +49,7 @@ async function ordinaryRide({ page, s, click, target, profile, file }, count, wa
   assert.equal(await target(), watts);
   await click('Start');
   await s.tick(2000);
-  if (count > 1) {
+  if (duration > 80) { // Two seconds at 40×.
     await click('End workout');
     await click('Save as done');
   }
@@ -233,7 +233,7 @@ try {
     const tags = id ? [`zwoTrainer:test:${id}`] : [];
     await checkRide({ name: 'Steady', tags, duration: 60,
       segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] },
-    (ride) => ordinaryRide(ride, 1, 186, '70% · 186 W'), id === 'ramp-lite' ? 'dark' : 'light');
+      (ride) => ordinaryRide(ride, 1, 186, '70% · 186 W'), id === 'ramp-lite' ? 'dark' : 'light');
   }
   for (const [id, count, watts] of [['ramp', 21, 106], ['ramp-lite', 38, 85]]) {
     const workout = scheduled(id, true);
