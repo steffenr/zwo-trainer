@@ -20,9 +20,9 @@ The native command accepts the selected root, proposed folder name, public overv
 
 The writer stages under a hidden `.plan-…` directory in the same library. Native exclusive rename publishes the directory in one operation. A competing file or directory stays untouched, even if the directory is empty. The rider can confirm a free name or cancel. On failure the writer attempts to remove the staging directory. The scanner ignores hidden directories left by an interruption.
 
-The preview shows how to retry after a write error. If the exclusive rename is unsupported or rejects its arguments, the rider can switch to a local workouts folder and save the draft again. After successful publication, a failed refresh calls for a rescan only.
+The preview shows how to retry after a write error. Permission and storage failures have separate messages. Other I/O failures, including an unsupported exclusive rename, prompt the rider to retry and switch to a local workouts folder if the problem persists. After successful publication, a failed refresh calls for a rescan only.
 
-For #35, all seven baseline native plan tests passed in 20 runs on Windows NTFS at `6e60be6`. The reported invalid-argument failure did not reproduce on that volume. The temporary-library test injects `InvalidInput` at the rename step to check recovery. The retry and the file and empty-directory collision tests use the real exclusive rename.
+For #35, all seven baseline native plan tests passed in 20 runs on Windows NTFS at `6e60be6`. The reported invalid-argument failure did not reproduce on that volume. The temporary-library test injects `InvalidInput` and unsupported-operation errors (including Windows error 50 and macOS error 45 on their respective platforms) at the rename step to check recovery. The retry and the file and empty-directory collision tests use the real exclusive rename.
 
 ## Measurements
 

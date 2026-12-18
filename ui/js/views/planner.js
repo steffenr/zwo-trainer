@@ -166,7 +166,7 @@ export function renderBuilder(host, similar) {
       if (!active()) return;
       if (fn !== save) return toast(t('plEngineError'));
       const code = String(e).split(' ', 1)[0];
-      const message = ['plUnsafe', 'plDenied', 'plFull', 'plFailed'].includes(code) ? t(code) : String(e);
+      const message = ['plUnsafe', 'plDenied', 'plFull'].includes(code) ? t(code) : String(e);
       const notice = $('#pl-save-error', host);
       notice.hidden = false;
       notice.textContent = message;

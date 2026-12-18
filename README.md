@@ -128,7 +128,7 @@ Optional FTP tests replace an indoor ride at the beginning, end or both. At 250 
 
 **Save plan** writes indoor workouts and a weekly Markdown overview to a new folder. The overview includes outdoor estimates in the language selected at save time. Day 1 is Monday and day 7 is Sunday. Weekdays guide order without calendar deadlines. Only indoor files count towards progress. If a file or folder already uses the name, accept the suggested number or cancel and enter another name. Saving opens the plan. Choose **Start plan** when ready.
 
-If saving fails, your preview stays available. Follow the message beside **Save plan** to check write permissions or free up space. If the plan folder can’t be created safely, choose a writable local workouts folder in **Settings → App**. Return to **Create plan** and select **Save plan** again. If the app says the plan was saved but it’s missing from the list, use **Settings → App → Rescan**. You don’t need to save again.
+If saving fails, your preview stays available. Follow the message beside **Save plan** to check write permissions or free up space, then try again. If the plan still can’t be saved safely, choose a writable local workouts folder in **Settings → App**. Return to **Create plan** and select **Save plan** again. If the app says the plan was saved but it’s missing from the list, use **Settings → App → Rescan**. You don’t need to save again.
 
 To keep your planning FTP private, shared ramp ZWOs and overview estimates use a standard relative power profile. The planner previews the test at your planning FTP. Saved workout details and rides use the current rider’s test protocol, so targets and duration can differ from the shared file.
 

@@ -536,23 +536,27 @@ async function matrix(language, theme) {
   assert.ok(await field('name').isVisible());
   const name = await field('name').inputValue();
   await page.evaluate(() => { window.__shots.folder = '/new'; });
+  let reviewed;
   for (const [code, message] of [
     ['plDenied', { en: /write permission/, de: /Schreibrechte/, fr: /droits d’écriture/ }],
     ['plFull', { en: /free up space/i, de: /Speicherplatz/, fr: /libérez de l’espace/i }],
-    ['plFailed', { en: /try saving again/, de: /erneut zu speichern/, fr: /réessayez/ }],
-    ['plUnsafe', { en: /local workouts folder/, de: /lokalen Workout-Ordner/, fr: /dossier local/ }],
+    ['plUnsafe', {
+      en: /Try again.*local workouts folder.*Settings → App/,
+      de: /Versuche es erneut.*Einstellungen → App.*lokalen Workout-Ordner/,
+      fr: /Réessayez.*Réglages → App.*dossier local/,
+    }],
   ]) {
     await page.evaluate((code) => { window.__shots.saveError = code + ' native error'; }, code);
     await act('save-plan').press('Enter');
     await page.locator('#view').getByText(message[language]).waitFor();
+    const attempt = await page.evaluate(() => window.__shots.plan);
+    if (reviewed) assert.deepEqual(attempt, reviewed);
+    else reviewed = attempt;
   }
   await fit();
   assert.equal(await field('name').inputValue(), name);
   assert.equal(await page.locator('[data-act=week]').count(), 16);
-  const reviewed = await page.evaluate(() => {
-    window.__shots.saveError = null;
-    return window.__shots.plan;
-  });
+  await page.evaluate(() => { window.__shots.saveError = null; });
   await act('save-plan').press('Enter');
   await act('start-plan').waitFor();
   const saved = await page.evaluate(() => window.__shots.plan);

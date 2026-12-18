@@ -23,7 +23,9 @@ fn save_error(e: io::Error) -> String {
             format!("plDenied Check folder permissions and try again. {e}")
         }
         StorageFull | QuotaExceeded => format!("plFull Free up space and try again. {e}"),
-        _ => format!("plFailed Check the workouts folder and try again. {e}"),
+        _ => format!(
+            "plUnsafe Try again. If saving still fails, choose a local workouts folder. {e}"
+        ),
     }
 }
 
@@ -136,11 +138,14 @@ pub fn save_selected(
     weeks: Vec<Vec<Session>>,
 ) -> Res<Value> {
     let (dir, reserved) = store.plan_target()?;
-    if dir.display().to_string() != selected
-        || !dir.is_absolute()
-        || !dir.symlink_metadata().is_ok_and(|m| m.is_dir())
-    {
-        return Err("Workouts folder changed. Choose a local folder again.".into());
+    let changed = "Workouts folder changed. Choose a local folder again.";
+    if dir.display().to_string() != selected || !dir.is_absolute() {
+        return Err(changed.into());
+    }
+    match dir.symlink_metadata() {
+        Ok(m) if m.is_dir() => {}
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(save_error(e)),
+        _ => return Err(changed.into()),
     }
     let root = dir.canonicalize().map_err(save_error)?;
     save(&root, name, overview, weeks, &reserved, publish_new)
@@ -191,14 +196,8 @@ fn save(
     // The scanner skips dot folders, including staging left by a process or power failure.
     let dir = root.join(format!(".plan-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&dir).map_err(save_error)?;
-    let result = stage(&dir, overview, &weeks).and_then(|_| {
-        publish(&dir, &dest).map_err(|e| match e.kind() {
-            io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported => {
-                format!("plUnsafe Cannot publish plan safely. Choose a local workouts folder and try again. {e}")
-            }
-            _ => save_error(e),
-        })
-    });
+    let result =
+        stage(&dir, overview, &weeks).and_then(|_| publish(&dir, &dest).map_err(save_error));
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&dir);
         if dest.symlink_metadata().is_ok() {
@@ -355,12 +354,16 @@ mod tests {
                 serde_json::from_value(sample()).unwrap(),
             )
         };
-        assert!(request(&home).is_err());
+        let changed = request(&home).unwrap_err();
+        assert!(changed.starts_with("Workouts folder changed"));
         assert_eq!(request(&root).unwrap(), json!({"suggestion":"Base (4)"}));
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         assert_eq!(store.active_profile(), before);
         fs::remove_dir(&root).unwrap();
-        assert!(request(&root).is_err());
+        assert_eq!(request(&root).unwrap_err(), changed);
+        let unreadable = root.join("invalid\0path");
+        store.set_setting("zwoDir", json!(unreadable)).unwrap();
+        assert!(request(&unreadable).unwrap_err().starts_with("plUnsafe "));
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -440,31 +443,41 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    fn publish_club(
+        root: &Path,
+        publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> Res<Value> {
+        save(
+            root,
+            "Club",
+            OVERVIEW,
+            serde_json::from_value(sample()).unwrap(),
+            &HashSet::new(),
+            publish,
+        )
+    }
+
     #[test]
     fn failed_publication_explains_recovery_cleans_up_and_allows_retry() {
         use io::ErrorKind::*;
         let root = temp_root();
-        for (kind, code) in [
-            (InvalidInput, "plUnsafe"),
-            (Unsupported, "plUnsafe"),
-            (PermissionDenied, "plDenied"),
-            (StorageFull, "plFull"),
-            (Other, "plFailed"),
+        for (failure, code) in [
+            (InvalidInput.into(), "plUnsafe"),
+            (Unsupported.into(), "plUnsafe"),
+            #[cfg(windows)]
+            (io::Error::from_raw_os_error(50), "plUnsafe"), // ERROR_NOT_SUPPORTED
+            #[cfg(target_os = "macos")]
+            (io::Error::from_raw_os_error(45), "plUnsafe"), // ENOTSUP
+            (PermissionDenied.into(), "plDenied"),
+            (StorageFull.into(), "plFull"),
+            (Other.into(), "plUnsafe"),
         ] {
-            let error = save(
-                &root,
-                "Club",
-                OVERVIEW,
-                serde_json::from_value(sample()).unwrap(),
-                &HashSet::new(),
-                |_, _| Err(kind.into()),
-            )
-            .unwrap_err();
+            let error = publish_club(&root, |_, _| Err(failure)).unwrap_err();
             assert_eq!(error.split_once(' ').unwrap().0, code);
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         }
         assert_eq!(
-            publish(&root, "Club", sample()).unwrap(),
+            publish_club(&root, publish_new).unwrap(),
             json!({"id":"Club"})
         );
         assert_eq!(library::Cache::default().scan(&root).plans[0].count, 5);
@@ -475,21 +488,14 @@ mod tests {
     fn a_file_or_empty_directory_created_during_staging_survives_retry() {
         for directory in [false, true] {
             let root = temp_root();
-            let result = save(
-                &root,
-                "Club",
-                OVERVIEW,
-                serde_json::from_value(sample()).unwrap(),
-                &HashSet::new(),
-                |from, to| {
-                    if directory {
-                        fs::create_dir(to)?;
-                    } else {
-                        fs::write(to, "another app")?;
-                    }
-                    publish_new(from, to)
-                },
-            )
+            let result = publish_club(&root, |from, to| {
+                if directory {
+                    fs::create_dir(to)?;
+                } else {
+                    fs::write(to, "another app")?;
+                }
+                publish_new(from, to)
+            })
             .unwrap();
             assert_eq!(result, json!({"suggestion":"Club (2)"}));
             assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
