@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 import { rider } from './rider.mjs';
+import { expand, newBlock } from '../../ui/js/builder/model.js';
 
 async function checkBuilder(browser, base, check, { theme = 'light', mode = 'workouts', otherProfiles = [] } = {}) {
   const fixture = loadFixture();
@@ -149,6 +150,7 @@ async function checkDrafts({ page, s, button, click, name }) {
   await page.reload();
   await click('Resume editing');
   assert.equal(await name.inputValue(), 'Lena');
+  assert.equal(await page.getByText(copyNotice).count(), 0);
   await name.fill('Saved locally');
   await click('Back');
   await page.evaluate(() => { Storage.prototype.getItem = () => { throw new DOMException('Denied', 'SecurityError'); }; });
@@ -203,12 +205,35 @@ async function editOriginal({ s, click, name }) {
   await name.fill('Variation');
 }
 
+const copyNotice = 'Saving this draft creates a new file. Existing workouts stay unchanged.';
+
+async function checkResumedEdit(ui) {
+  const { page, click, button, name } = ui;
+  await editOriginal(ui);
+  await click('Rider: Lena');
+  await click(/Jo/);
+  await click(/Create workout/);
+  await click('+ Start blank');
+  await name.fill('Jo recovery');
+  await click('Rider: Jo');
+  await click(/Lena/);
+  await click(/Create workout/);
+  await click('Resume editing');
+  assert.equal(await name.inputValue(), 'Variation');
+  assert.ok(await button('Save a copy').isVisible());
+  assert.equal(await page.getByText(copyNotice).count(), 0);
+  await click('Save');
+  await page.locator('.wrow[data-file="My Workouts/Original.zwo"]').getByText('Variation', { exact: true }).waitFor();
+  assert.equal(await page.locator('.wrow').count(), 1);
+}
+
 async function saveVariation({ page, click, name, button }) {
   assert.equal(await name.inputValue(), 'Variation');
   assert.equal(await button('Save a copy').count(), 0);
+  assert.ok(await page.getByText(copyNotice).isVisible());
   await click('Save');
-  await page.getByText('Variation', { exact: true }).waitFor();
-  assert.ok(await page.getByText('Original', { exact: true }).isVisible());
+  await page.locator('.wrow[data-file="My Workouts/Variation.zwo"]').getByText('Variation', { exact: true }).waitFor();
+  assert.ok(await page.locator('.wrow[data-file="My Workouts/Original.zwo"]').getByText('Original', { exact: true }).isVisible());
 }
 
 async function checkMissingFolder(ui) {
@@ -220,6 +245,7 @@ async function checkMissingFolder(ui) {
   await s.click('[data-act=rescan]');
   await click('Done');
   await click('Resume editing');
+  assert.ok(await page.getByText(copyNotice).isVisible());
   await page.evaluate(() => { window.__shots.folder = null; });
   await click('Save');
   assert.equal(await name.inputValue(), 'Variation');
@@ -302,6 +328,74 @@ async function checkRestart(ui) {
   await click('Resume editing');
   assert.equal(await name.inputValue(), 'Variation');
   assert.equal(await button('Save a copy').count(), 0);
+  assert.ok(await page.getByText(copyNotice).isVisible());
+}
+
+async function checkReloadedEdit(browser, base, language) {
+  // The mock starts fresh on reload, so include the original in both scans.
+  const fixture = loadFixture();
+  const id = 'My Workouts', file = id + '/Original.zwo';
+  const document = { name: 'Original', blocks: [newBlock('ramp')] };
+  const workout = { name: document.name, ...expand(document.blocks) };
+  fixture.workouts[file] = { file, workout, editor: { document, source: { file, revision: 'original' } } };
+  fixture.library.plans.push({ id, name: id, count: 1, kind: 'collection', workouts: [{
+    file, name: document.name, title: document.name, duration: 300, built: true, profile: [[300, .75, 1]], tss: 6, zone: 3,
+  }] });
+  const theme = language === 'de' ? 'dark' : 'light';
+  const { page, context, errors } = await newShotPage(browser, { base, theme, fixture, viewport: [1400, 900],
+    tweakRider: (p) => Object.assign(p.settings, { language, mode: 'workouts' }),
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, theme);
+  const act = (a) => s.click('[data-act="' + a + '"]');
+  const name = page.locator('[data-field=name]');
+  const notice = {
+    en: copyNotice,
+    de: 'Beim Speichern dieses Entwurfs entsteht eine neue Datei. Bestehende Workouts bleiben unverändert.',
+    fr: 'Ce brouillon sera enregistré dans un nouveau fichier. Les séances existantes resteront inchangées.',
+  }[language];
+  await s.open('#/builder/' + encodeURIComponent(file));
+  await page.locator('[data-field=min]').fill('1');
+  await page.reload();
+  await act('resume');
+  assert.equal(await name.inputValue(), 'Original');
+  assert.ok(await page.getByText(notice).isVisible());
+  await act('saveRide');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Original (2)', { exact: true }).waitFor();
+  await s.key('Escape');
+  assert.ok(await page.locator('#ride').isHidden());
+  assert.equal(await name.inputValue(), 'Original');
+  assert.equal(await page.locator('[data-field=min]').inputValue(), '1');
+  await name.fill('Variation');
+  await page.reload();
+  await act('resume');
+  assert.equal(await name.inputValue(), 'Variation');
+  assert.ok(await page.getByText(notice).isVisible());
+  await act('save');
+  await page.locator('.wrow[data-file="My Workouts/Variation.zwo"]').getByText('Variation', { exact: true }).waitFor();
+  assert.ok(await page.locator('.wrow[data-file="My Workouts/Original.zwo"]').getByText('Original', { exact: true }).isVisible());
+
+  await s.open('#/builder/' + encodeURIComponent(file));
+  await page.locator('[data-field=min]').fill('1');
+  // Even a matching source in old or malformed storage cannot authorize an overwrite.
+  await page.evaluate(({ root, source }) => {
+    const key = 'workout-draft-v1:p_lena';
+    const draft = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...draft, root, source, editing: 0 }));
+  }, { root: fixture.library.root, source: fixture.workouts[file].editor.source });
+  await page.reload();
+  await act('resume');
+  assert.ok(await page.getByText(notice).isVisible());
+  await act('saveRide');
+  await s.click('#modal [data-r="1"]');
+  await page.locator('#btn-play').click();
+  await s.tick(62_000);
+  const history = await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history);
+  assert.equal(history[0].file, 'My Workouts/Original (2).zwo');
+  assert.deepEqual(await page.evaluate(async (file) => (await window.__TAURI__.core.invoke('load_workout', { file })).workout, file), workout);
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 async function checkPlanCopy({ page, s, click, name }) {
@@ -348,6 +442,7 @@ async function checkPlanCopy({ page, s, click, name }) {
   await click('+ Create workout');
   await click('Resume editing');
   assert.equal(await page.getByRole('button', { name: 'Save a copy' }).count(), 0);
+  assert.ok(await page.getByText(copyNotice).isVisible());
   await click('Save');
   await page.getByText('Shorter again', { exact: true }).waitFor();
   assert.ok(await page.getByText('Shorter', { exact: true }).isVisible());
@@ -852,11 +947,13 @@ try {
   await checkBuilder(browser, server.base, checkFolderChange);
   const other = { ...rider(), id: 'p_jo', name: 'Jo' };
   other.settings.mode = 'workouts';
+  await checkBuilder(browser, server.base, checkResumedEdit, { otherProfiles: [other] });
   await checkBuilder(browser, server.base, checkDrafts, { otherProfiles: [other] });
   await checkMessages(browser, server.base);
   await checkPowerUnits(browser, server.base);
   await checkCopyOnly(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
+    await checkReloadedEdit(browser, server.base, language);
     await checkSaving(browser, server.base, language);
     const fixture = loadFixture();
     const template = fixture.library.plans[0].workouts[0].file;
