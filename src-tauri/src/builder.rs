@@ -191,26 +191,45 @@ fn revision(xml: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(Sha1::digest(xml.as_bytes()))
 }
 
-pub fn marked(file: &str, xml: &str) -> bool {
-    file.starts_with("My Workouts/") && file.matches('/').count() == 1 && xml.starts_with(MARK)
+pub fn marked(xml: &str) -> bool {
+    xml.starts_with(MARK)
 }
 
-fn local_folder(root: &Path, dir: &Path) -> bool {
-    dir.symlink_metadata().is_ok_and(|m| m.is_dir())
-        && root.canonicalize().is_ok_and(|root| {
-            dir.canonicalize()
-                .is_ok_and(|path| path == root.join(FOLDER))
+/// Use the spelling from the directory entry, only if FOLDER itself resolves there.
+pub fn local_folder(root: &Path) -> Option<String> {
+    let dir = root.join(FOLDER);
+    let meta = dir.symlink_metadata().ok()?;
+    let path = dir.canonicalize().ok()?;
+    if !meta.is_dir() || path.parent()? != root.canonicalize().ok()? {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        // realpath can preserve the requested spelling on case-insensitive mounts.
+        use std::os::unix::fs::MetadataExt;
+        fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if !name.eq_ignore_ascii_case(FOLDER) {
+                return None;
+            }
+            let m = entry.metadata().ok()?;
+            (m.dev() == meta.dev() && m.ino() == meta.ino()).then_some(name)
         })
+    }
+    #[cfg(not(unix))]
+    {
+        let name = path.file_name()?.to_str()?;
+        name.eq_ignore_ascii_case(FOLDER).then(|| name.to_owned())
+    }
 }
 
 fn source_path(root: &Path, file: &str) -> Option<PathBuf> {
-    let leaf = file.strip_prefix("My Workouts/")?;
-    if leaf.contains(['/', '\\', ':']) || !leaf.ends_with(".zwo") {
+    let (folder, leaf) = file.split_once('/')?;
+    if leaf.contains(['/', '\\', ':']) || !leaf.ends_with(".zwo") || folder != local_folder(root)? {
         return None;
     }
     let path = library::inside_root(root, file).ok()?;
-    (local_folder(root, path.parent()?) && path.symlink_metadata().is_ok_and(|m| m.is_file()))
-        .then_some(path)
+    path.symlink_metadata().ok()?.is_file().then_some(path)
 }
 
 fn decode(xml: &str) -> Option<Document> {
@@ -281,9 +300,8 @@ fn save_with_link(
             return Err(e.to_string());
         }
     }
-    if !local_folder(root, &dir) {
-        return Err("Choose a local My Workouts folder without links.".into());
-    }
+    let folder = local_folder(root).ok_or("Choose a local My Workouts folder without links.")?;
+    let dir = root.join(&folder);
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut f = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
     let publish = || -> Result<String, String> {
@@ -328,7 +346,7 @@ fn save_with_link(
                 format!("{stem} ({n}).zwo")
             };
             match link(&tmp, &dir.join(&leaf)) {
-                Ok(()) => return Ok(format!("{FOLDER}/{leaf}")),
+                Ok(()) => return Ok(format!("{folder}/{leaf}")),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(link_error(e)),
             }
@@ -452,6 +470,58 @@ mod tests {
             assert_eq!(s.texts[0].msg, "Climb!");
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn saves_and_reopens_under_the_folder_spelling_reported_by_the_library() {
+        for variant in ["my workouts", "MY WORKOUTS"] {
+            let root = temp_root();
+            fs::create_dir(root.join(variant)).unwrap();
+            let shared = root.join(FOLDER).is_dir();
+            let destination = if shared { variant } else { FOLDER };
+            let mut doc = sample();
+            doc.name = "Original".into();
+            let file = save(&root, doc, None).unwrap().file;
+            assert_eq!(file, format!("{destination}/Original.zwo"));
+            if !shared {
+                let other = format!("{variant}/Original.zwo");
+                fs::copy(root.join(&file), root.join(&other)).unwrap();
+                assert!(library::load(&root, &other).unwrap().editor.is_none());
+                let mut source = library::load(&root, &file).unwrap().editor.unwrap().source;
+                source.file = other;
+                assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
+            }
+            let cache = library::Cache::default();
+            let scan = cache.scan(&root);
+            assert_eq!(scan.plans.len(), if shared { 1 } else { 2 });
+            let built: Vec<_> = scan
+                .plans
+                .iter()
+                .flat_map(|p| &p.workouts)
+                .filter(|w| w.built)
+                .collect();
+            assert_eq!(built.len(), 1);
+            assert_eq!(built[0].file, file);
+            let mut edit = library::load(&root, &built[0].file)
+                .unwrap()
+                .editor
+                .unwrap();
+            assert_eq!(edit.source.file, file);
+            edit.document.name = "Revised".into();
+            assert_eq!(
+                save(&root, edit.document, Some(edit.source)).unwrap().file,
+                file
+            );
+            cache.invalidate(&root.join(&file));
+            let scan = cache.scan(&root);
+            let folder = scan.plans.iter().find(|p| p.id == destination).unwrap();
+            assert_eq!(folder.count, 1);
+            assert_eq!(folder.workouts[0].title, "Revised");
+            let loaded = library::load(&root, &file).unwrap();
+            assert_eq!(loaded.workout.name, "Revised");
+            assert_eq!(loaded.editor.unwrap().source.file, file);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

@@ -149,8 +149,15 @@ async function checkSaved(browser, base) {
 }
 
 async function checkReclassifiedDraft(browser, base) {
-  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture: loadFixture(),
-    tweakRider: (p) => { p.settings.mode = 'workouts'; },
+  const builderFolder = 'my workouts';
+  const file = builderFolder + '/Original.zwo';
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture: { ...loadFixture(), builderFolder },
+    tweakRider: (p) => {
+      p.settings.mode = 'workouts';
+      p.settings.folderKinds[builderFolder] = 'collection';
+      p.history[0].file = file;
+      p.plans[builderFolder] = { startedAt: p.createdAt, entries: { [file]: { status: 'done', at: p.history[0].at } } };
+    },
   });
   page.setDefaultTimeout(5000);
   const s = helpers(page, base, 'light');
@@ -160,9 +167,10 @@ async function checkReclassifiedDraft(browser, base) {
   await page.getByRole('checkbox', { name: 'Sprint' }).check();
   await button('Show suggestions').click();
   await page.getByRole('button', { name: /Option 1 · Sprint/i }).press('Enter');
-  const generated = await page.getByRole('textbox', { name: 'Name' }).inputValue();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Original');
   await button('Save').click();
-  await page.getByText(generated, { exact: true }).waitFor();
+  await button('My Workouts 1').waitFor();
+  await button('Favorite').click();
   await button('More actions').click();
   await button('Edit').click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Edited draft');
@@ -170,14 +178,23 @@ async function checkReclassifiedDraft(browser, base) {
   await button('Folder actions').click();
   await button('Use as plan…').click();
   await s.tick(100);
-  await button('Start plan').waitFor();
+  await page.getByText('1 done · 0 skipped · 0 to go').waitFor();
   await button('Workouts').click();
   await button('+ Create workout').click();
   await button('Resume editing').click();
+  assert.equal(await button('Save a copy').count(), 0);
   await button('Save').click();
   await page.getByText('Edited draft', { exact: true }).waitFor();
-  assert.ok(await page.getByText(generated, { exact: true }).isVisible());
+  await checkEntry(page, 'Custom Workouts', 'My Workouts 2');
+  await button('★ Favorites 1').click();
+  assert.ok(await page.getByText('Original', { exact: true }).isVisible());
+  await button('Recently ridden 5').click();
+  assert.ok(await page.getByText('Original', { exact: true }).isVisible());
   await checkEntry(page, 'Plans', 'My workouts 2');
+  await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Plans' }).click();
+  await page.getByRole('link', { name: /My workouts/ }).click();
+  await page.getByText('1 done · 0 skipped · 1 to go').waitFor();
+  await button('Workouts').click();
   await button('My workouts 2').click();
   for (const remaining of [1, 0]) {
     await button('More actions').first().click();

@@ -231,7 +231,7 @@ impl Cache {
         self.0.lock().unwrap().remove(path);
     }
 
-    fn info(&self, abs: &Path, rel: &str, meta: &std::fs::Metadata) -> Result<WorkoutInfo, String> {
+    fn info(&self, abs: &Path, rel: &str, meta: &std::fs::Metadata, custom: bool) -> Result<WorkoutInfo, String> {
         check_size(meta.len())?;
         let mtime = meta.modified().map_err(|e| e.to_string())?;
         if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
@@ -243,7 +243,7 @@ impl Cache {
         let w = zwo::parse(&xml)?;
         let (week, day, title) = parse_file_name(rel);
         let r3 = |v: Option<f64>| v.map(|x| (x * 1000.0).round() / 1000.0);
-        let built = builder::marked(rel, &xml);
+        let built = custom && builder::marked(&xml);
         let (week, day, title) = if built { (None, None, w.name.clone()) } else { (week, day, title) };
         let info = WorkoutInfo {
             built,
@@ -303,15 +303,17 @@ impl Cache {
         files.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         dirs.sort_by(|a, b| natural_cmp(a, b));
 
+        let rel_s = rel_string(rel);
+        let custom = rel_s.eq_ignore_ascii_case(builder::FOLDER)
+            && abs.parent().and_then(builder::local_folder).as_deref() == Some(rel_s.as_str());
         let mut workouts = vec![];
         for (f, meta) in &files {
             let r = rel_string(&rel.join(f));
-            match self.info(&abs.join(f), &r, meta) {
+            match self.info(&abs.join(f), &r, meta, custom) {
                 Ok(i) => workouts.push(i),
                 Err(e) => eprintln!("skip {r}: {e}"),
             }
         }
-        let rel_s = rel_string(rel);
         if rel_s.is_empty() {
             singles.extend(workouts);
         } else if !workouts.is_empty() {

@@ -622,7 +622,8 @@ async function checkMessages(browser, base) {
 }
 
 async function checkCopyOnly(browser, base) {
-  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture: loadFixture(),
+  const builderFolder = 'MY WORKOUTS';
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture: { ...loadFixture(), builderFolder },
     tweakRider: (p) => { p.settings.mode = 'workouts'; },
   });
   page.setDefaultTimeout(5000);
@@ -639,15 +640,15 @@ async function checkCopyOnly(browser, base) {
   await click('Edit');
   await name.fill('Revised');
   // The folder becomes a plan while the editor is open.
-  await page.evaluate(() => {
+  await page.evaluate((folder) => {
     const { invoke } = window.__TAURI__.core;
     window.__TAURI__.core.invoke = async (cmd, args) => {
       const result = await invoke(cmd, args);
-      if (cmd === 'scan_library') result.plans.find((p) => p.id === 'My Workouts').kind = 'plan';
+      if (cmd === 'scan_library') result.plans.find((p) => p.id === folder).kind = 'plan';
       if (cmd === 'load_workout') result.editor = null;
       return result;
     };
-  });
+  }, builderFolder);
   await click('Save');
   await page.getByRole('dialog').getByText(/Save a copy as “Revised”/).waitFor();
   await click('Cancel');

@@ -92,7 +92,7 @@ async function writeWorkout(root, document, source) {
 export function renderBuilder(host, file) {
   host.className = 'builder';
   const id = state.id, draft = loadDraft(id);
-  if (draft?.source && (!library.exists || draft.root !== library.root || isPlan(planById('My Workouts')))) {
+  if (draft?.source && (!library.exists || draft.root !== library.root || isPlan(planById(folderOf(draft.source.file))))) {
     detachDraft(id);
   }
   let cleanup, results, recipe;
@@ -105,7 +105,7 @@ export function renderBuilder(host, file) {
   }
 
   async function begin(document, source = null, resume = false) {
-    if (resume && source && isPlan(planById('My Workouts'))) source = null;
+    if (resume && source && isPlan(planById(folderOf(source.file)))) source = null;
     if (!active()) return;
     if (!resume && draft !== null) {
       const previous = draft?.document.name ?? t('bDraftUnreadable');
@@ -127,7 +127,7 @@ export function renderBuilder(host, file) {
         let scan = await api.library();
         if (!active()) return;
         let saved;
-        if (update && !isPlan(scan.plans.find((p) => p.id === 'My Workouts'))) {
+        if (update && !isPlan(planById(folderOf(source.file), scan))) {
           saved = await writeWorkout(target, doc, source);
           if (!saved || !active()) return;
           if (saved.changed) scan = await api.library();
