@@ -55,12 +55,13 @@ export function fromWorkout({ segments }) {
 
 // XML 1.0 Char, checked before trim() can hide forbidden whitespace.
 export const invalidXml = (text) => /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text);
-export const validCue = (x, duration) => !invalidXml(x.msg) && x.msg.trim() && Number.isFinite(x.t) && x.t >= 0 && x.t < duration;
+export const cueTextError = (msg) => invalidXml(msg) ? 'bMessageCharacters' : msg.trim() ? '' : 'bEnterMessage';
+export const validCueTime = (time, duration) => Number.isFinite(time) && time >= 0 && time < duration;
 
 function firstInvalidCue(blocks) {
   for (const [i, b] of blocks.entries()) {
     for (const [j, s] of b.steps.entries()) {
-      const k = s.texts.findIndex((x) => !validCue(x, s.duration));
+      const k = s.texts.findIndex((x) => cueTextError(x.msg) || !validCueTime(x.t, s.duration));
       if (k >= 0) return { block: i + 1, step: j + 1, message: k + 1 };
     }
   }

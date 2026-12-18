@@ -8,7 +8,7 @@ import { Diagram, fmtTime, zoneColor } from '../render.js';
 import { IC } from '../components/icons.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import { zoneBreakdown } from '../views/parts.js';
-import { blockTime, expand, invalidXml, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCue } from './model.js';
+import { blockTime, cueTextError, expand, invalidXml, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCueTime } from './model.js';
 
 const kind = (s) => t(types[s.type]);
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -18,11 +18,13 @@ function cueTime(seconds) {
   const [whole, fraction] = decimal.format(seconds).split('.');
   return fmtTime(Number(whole)).padStart(5, '0') + (fraction ? '.' + fraction : '');
 }
-function cueError(cue, duration) {
-  if (invalidXml(cue.msg)) return t('bMessageCharacters');
-  if (!cue.msg.trim()) return t('bEnterMessage');
-  if (!Number.isInteger(duration) || duration <= 0) return t('bInvalid');
-  return validCue(cue, duration) ? '' : t('bCueBefore', { time: cueTime(duration) });
+function cueErrors(cue, duration, badTime = false) {
+  const text = cueTextError(cue.msg);
+  let timing = '';
+  if (badTime) timing = t('bCueTime');
+  else if (!Number.isInteger(duration) || duration <= 0) timing = t('bInvalid');
+  else if (!validCueTime(cue.t, duration)) timing = t('bCueBefore', { time: cueTime(duration) });
+  return { text, timing, warning: [text && t(text), timing].filter(Boolean).join(' ') };
 }
 const disabled = (v) => v && 'disabled';
 const repeatHint = (repeat) => html`<span class="b-repeats small muted" ${!(repeat > 1) && 'hidden'}>${tHtml('bRepeatHint')}</span>`;
@@ -92,11 +94,14 @@ function powerFields(s, watts) {
 }
 
 function messages(s) {
-  return s.texts.map((x, k) => html`<div class="b-row b-cue">
-    <strong>${cueTime(x.t)}</strong><span class="grow">${x.msg}</span>
-    <button class="btn sm ghost" data-act="editCue" data-k="${k}">${tHtml('edit')}</button>
-    <button class="btn sm ghost" data-act="uncue" data-k="${k}">${tHtml('bRemove')}</button>
-    <span class="small b-cue-error">${cueError(x, s.duration)}</span></div>`);
+  return s.texts.map((x, k) => {
+    const { timing, warning } = cueErrors(x, s.duration);
+    return html`<div class="b-row b-cue">
+      <strong>${cueTime(x.t)}</strong><span class="grow">${x.msg}</span>
+      <button class="btn sm ghost" data-act="editCue" data-k="${k}">${tHtml('edit')}</button>
+      <button class="btn sm ghost" data-act="uncue" data-k="${k}">${tHtml('bRemove')}</button>
+      <span class="small b-cue-error" ${timing && 'data-timing'}>${warning}</span></div>`;
+  });
 }
 
 function fields(b, j, watts) {
@@ -180,7 +185,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     showForm(true);
     form.dataset.index = index;
     mount(form, html`<label class="grow">${tHtml('bMessage')} · ${kind(step())}
-      <input type="text" name="message" value="${cue?.msg.replace(/\r\n?|\n/g, ' ')}" aria-label="${tText('bMessage')}" aria-describedby="cue-error" required></label>
+      <input type="text" name="message" aria-label="${tText('bMessage')}" aria-describedby="cue-error" required></label>
       <fieldset class="b-row" aria-describedby="cue-error"><legend>${tHtml('bAt')}</legend>
         <label>${tHtml('bMinutes')}<input type="number" name="minutes" value="${min}" min="0" required></label>
         <label>${tHtml('bSeconds')}<input type="number" name="seconds" value="${sec}" min="0" step="any" required></label>
@@ -190,7 +195,11 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
       <button type="submit" class="btn primary" data-act="applyCue" disabled>${tHtml(cue ? 'bApply' : 'bAdd')}</button>
       <span class="small b-cue-error" id="cue-error" role="status"></span>
       ${repeatHint(current().repeat)}`);
-    if (cue) validateCueForm();
+    if (cue) {
+      // HTML parsing would replace an invalid NUL in a resumed draft with valid U+FFFD.
+      form.elements.message.defaultValue = cue.msg.replace(/\r\n?|\n/g, ' ');
+      validateCueForm();
+    }
     form.elements.message.focus({ preventScroll: true });
     q('.b-overview').scrollIntoView({ block: 'center' });
   }
@@ -199,14 +208,14 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
     const cue = { t: minutes.valueAsNumber * 60 + seconds.valueAsNumber, msg: message.value };
     const badMinutes = !minutes.validity.valid;
     const badSeconds = !seconds.validity.valid || seconds.valueAsNumber >= 60;
-    const tooLate = !badMinutes && !badSeconds && cue.t >= step().duration;
-    message.setAttribute('aria-invalid', String(invalidXml(cue.msg) || !cue.msg.trim()));
+    const { text, timing, warning } = cueErrors(cue, step().duration, badMinutes || badSeconds);
+    const tooLate = !badMinutes && !badSeconds && !!timing;
+    message.setAttribute('aria-invalid', String(!!text));
     minutes.setAttribute('aria-invalid', String(badMinutes || tooLate));
     seconds.setAttribute('aria-invalid', String(badSeconds || tooLate));
-    const error = badMinutes || badSeconds ? t('bCueTime') : cueError(cue, step().duration);
-    q('#cue-error').textContent = error;
-    q('[data-act=applyCue]').disabled = !!error;
-    if (!error) return cue;
+    q('#cue-error').textContent = warning;
+    q('[data-act=applyCue]').disabled = !!warning;
+    if (!warning) return cue;
   }
   form.oninput = validateCueForm;
   form.onsubmit = (e) => {
@@ -311,7 +320,7 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
   function drawMessages() {
     const list = q('.b-cues');
     mount(list, messages(step()));
-    const error = q('.b-cues .b-cue-error:not(:empty)');
+    const error = q('.b-cues [data-timing]') || q('.b-cues .b-cue-error:not(:empty)');
     if (error) list.scrollTop = error.offsetTop + error.offsetHeight - list.clientHeight;
   }
   function checkpoint(before = snapshot()) {

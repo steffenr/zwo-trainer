@@ -150,7 +150,10 @@ async function checkDrafts({ page, s, button, click, name }) {
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find((key) => key.startsWith('workout-draft-v1:'));
     const draft = JSON.parse(localStorage.getItem(key));
-    draft.document.blocks[0].steps[1].texts.push({ t: 12, msg: 'Easy\v' });
+    const cues = draft.document.blocks[0].steps[1].texts;
+    cues.push({ t: 12, msg: 'Easy\0' });
+    for (let t = 20; t < 55; t += 5) cues.push({ t, msg: 'Breathe' });
+    cues.push({ t: 73, msg: 'Finish\v' });
     localStorage.setItem(key, JSON.stringify(draft));
   });
   await page.reload();
@@ -159,8 +162,23 @@ async function checkDrafts({ page, s, button, click, name }) {
   assert.ok(await button('Save').isDisabled());
   assert.ok(await page.getByText(/Check message 1 in block 1, step 2/).isVisible());
   await click(/2 · Recovery/);
-  await click('Edit');
-  await page.getByRole('textbox', { name: 'Message' }).fill('Easy');
+  await page.getByRole('spinbutton', { name: 'Duration · min' }).fill('1');
+  const both = /Retype the message.*before 01:00/;
+  const warning = page.getByText(both);
+  assert.ok(await warning.isVisible());
+  assert.ok(await warning.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el === document.elementFromPoint(box.x + 1, box.y + box.height / 2);
+  }));
+  await button('Edit').last().click();
+  assert.match(await page.locator('#cue-error').innerText(), both);
+  await page.getByRole('textbox', { name: 'Message' }).fill('Finish');
+  assert.ok(await button('Apply').isDisabled());
+  await page.getByRole('spinbutton', { name: 'Minutes', exact: true }).fill('0');
+  await click('Apply');
+  await button('Edit').first().click();
+  assert.ok(await button('Apply').isDisabled());
+  await page.getByRole('textbox', { name: 'Message' }).fill('Easy\uFFFD');
   await click('Apply');
   assert.ok(await page.getByText('00:12', { exact: true }).isVisible());
   assert.ok(await button('Save').isEnabled());
