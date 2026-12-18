@@ -258,20 +258,18 @@ pub(crate) fn filename(name: &str) -> String {
 }
 
 pub fn save(root: &Path, doc: Document, source: Option<Source>) -> Result<Saved, String> {
-    save_with_link(root, doc, source, |from, to| fs::hard_link(from, to))
+    save_with(
+        root,
+        doc,
+        source,
+        Write::write_all,
+        |from, to| fs::hard_link(from, to),
+        publish_new,
+    )
 }
 
 fn link_error(e: std::io::Error) -> String {
     format!("Cannot create hard link. Choose a writable local folder and try again. {e}")
-}
-
-fn save_with_link(
-    root: &Path,
-    doc: Document,
-    source: Option<Source>,
-    link: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> Result<Saved, String> {
-    save_with(root, doc, source, Write::write_all, link, publish_new)
 }
 
 fn save_with(
@@ -298,9 +296,12 @@ fn save_with(
     }
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut f = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
-    let publish_file = |from: &Path, to: &Path| match link(from, to) {
+    let mut moved = false;
+    let mut publish_file = |from: &Path, to: &Path| match link(from, to) {
         // Unix filesystems without hard links can return EPERM.
-        Err(e) if unsupported(&e) || cfg!(unix) && e.raw_os_error() == Some(1) => rename(from, to),
+        Err(e) if unsupported(&e) || cfg!(unix) && e.raw_os_error() == Some(1) => {
+            rename(from, to).inspect(|_| moved = true)
+        }
         result => result,
     };
     let publish = || -> Result<String, String> {
@@ -356,7 +357,9 @@ fn save_with(
         unreachable!()
     };
     let result = publish();
-    let _ = fs::remove_file(tmp);
+    if !moved {
+        let _ = fs::remove_file(tmp);
+    }
     result.map(|file| Saved { file, workout })
 }
 
@@ -364,6 +367,15 @@ fn save_with(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn save_with_link(
+        root: &Path,
+        doc: Document,
+        source: Option<Source>,
+        link: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> Result<Saved, String> {
+        save_with(root, doc, source, Write::write_all, link, publish_new)
+    }
 
     fn temp_root() -> PathBuf {
         let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -447,6 +459,27 @@ mod tests {
     }
 
     #[test]
+    fn exclusive_rename_preserves_a_file_created_at_the_vacated_staging_path() {
+        let root = temp_root();
+        save_with(
+            &root,
+            sample(),
+            None,
+            Write::write_all,
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+            |from, to| {
+                publish_new(from, to)?;
+                fs::File::create_new(from)?.write_all(b"Another app")
+            },
+        )
+        .unwrap();
+        assert!(fs::read_dir(root.join(FOLDER))
+            .unwrap()
+            .any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"Another app"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn publication_errors_distinguish_unsupported_from_storage_and_permissions() {
         let root = temp_root();
         let unavailable = "Cannot publish workout safely.";
@@ -470,6 +503,8 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         check(|| io::ErrorKind::InvalidInput.into(), unavailable);
+        #[cfg(target_os = "macos")]
+        check(|| io::Error::from_raw_os_error(45), unavailable);
         check(
             || io::Error::new(io::ErrorKind::PermissionDenied, "Denied"),
             "Denied",

@@ -5,6 +5,8 @@ pub(crate) fn unsupported(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Unsupported
         // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED
         || cfg!(windows) && matches!(e.raw_os_error(), Some(1 | 50 | 120))
+        // macOS ENOTSUP is distinct from EOPNOTSUPP.
+        || cfg!(target_os = "macos") && e.raw_os_error() == Some(45)
         // Filesystems without RENAME_NOREPLACE can reject the flag with EINVAL.
         || cfg!(target_os = "linux") && e.kind() == io::ErrorKind::InvalidInput
 }
