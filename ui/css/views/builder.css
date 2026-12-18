@@ -5,8 +5,8 @@
   & .grow { flex: 1; min-width: 0; }
   & summary { color: var(--accent); cursor: pointer; font-size: var(--fs-md); font-weight: 600; }
   & label, & legend { font-size: var(--fs-sm); color: var(--text-2); font-weight: 550; }
-  & input[type="checkbox"] { accent-color: var(--accent); vertical-align: middle; }
-  & input:not([type="checkbox"]), & select { min-width: 0; width: 100%; }
+  & input, & select { min-width: 0; width: 100%; }
+  & input[type="checkbox"], & input[type="radio"] { width: auto; accent-color: var(--accent); vertical-align: middle; }
   & .back { border: 0; background: none; padding: 0; cursor: pointer; font-family: inherit; }
 }
 .b-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -30,11 +30,31 @@
     margin: 14px 0; grid-template-columns: repeat(4, minmax(0, 1fr));
     & label { grid-row: span 3; }
   }
-  & fieldset { border: 0; margin: 0 0 14px; padding: 0; }
+  & fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  & details fieldset { margin-bottom: 14px; }
   & legend { margin-bottom: 6px; }
   & .b-row label { font-weight: 400; }
   & .meta { margin: 0; }
   & details .meta { margin-bottom: 14px; }
+}
+.b-choices {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+  & label {
+    display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer;
+    border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    &:hover { background: var(--surface-2); }
+    &:has(:checked) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  }
+  & input { margin: 0; cursor: pointer; }
+}
+.b-types {
+  & label:first-of-type { grid-row: span 2; }
+  & i { width: 10px; height: 10px; border-radius: 50%; flex: none; margin-left: auto; }
+}
+.b-duration {
+  display: grid; grid-template-columns: auto auto 1fr auto 90px; gap: 12px; align-items: center;
+  color: var(--muted); font-size: var(--fs-sm);
+  & input[type="range"] { margin: 0; cursor: pointer; accent-color: var(--accent); }
 }
 .b-draft { flex-wrap: nowrap; border-radius: var(--r-md); padding: 12px 16px; background: var(--accent-soft); margin-bottom: 16px; overflow-wrap: anywhere; }
 .b-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px; }

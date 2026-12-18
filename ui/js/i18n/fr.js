@@ -64,6 +64,7 @@ export const fr = {
   bGenerate: 'Générer une séance',
   bType: 'Type de séance',
   bDuration: 'Durée',
+  bMinuteStep: 'par pas de 5 min',
   bGoal: 'Objectif',
   bRider: 'Profil cycliste',
   bExperience: 'Entraînement structuré',

@@ -64,6 +64,7 @@ export const de = {
   bGenerate: 'Workout generieren',
   bType: 'Trainingsart',
   bDuration: 'Dauer',
+  bMinuteStep: '5-Minuten-Schritte',
   bGoal: 'Trainingsziel',
   bRider: 'Fahrertyp',
   bExperience: 'Trainingserfahrung',

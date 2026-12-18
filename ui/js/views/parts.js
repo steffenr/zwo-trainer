@@ -15,6 +15,15 @@ export {
   workoutRow, segmentText, zoneBreakdown, workoutPreview,
 };
 
+export function intensityChoices(selected) {
+  const levels = [1, 2, 3, 4, 5];
+  if (!levels.includes(selected)) selected = 3;
+  return html`<fieldset class="b-choices"><legend>${tHtml('intensity')}</legend>
+    ${levels.map((n) => html`<label><input type="radio" name="intensity" value="${n}" ${n === selected && 'checked'}>
+      ${tHtml(`builder.level${n}`)}</label>`)}
+  </fieldset>`;
+}
+
 /** Folder shown under Plans? Rider override first, then folders already ridden as a plan, then
  *  the library's guess (≥ 2 weeks = plan, otherwise a collection that lives in Workouts only). */
 function isPlan(p) {

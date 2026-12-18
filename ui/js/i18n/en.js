@@ -65,6 +65,7 @@ export const en = {
   bGenerate: 'Generate a workout',
   bType: 'Workout type',
   bDuration: 'Duration',
+  bMinuteStep: '5-minute steps',
   bGoal: 'Goal',
   bRider: 'Rider type',
   bExperience: 'Structured training',

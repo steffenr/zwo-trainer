@@ -383,8 +383,20 @@ async function checkPowerUnits(browser, base) {
   await click('Rider: Jo');
   await click(/Lena/);
   await click(/Create workout/);
-  await page.getByRole('combobox', { name: 'Workout type' }).selectOption({ label: 'Tempo' });
+  const tempo = page.getByRole('radio', { name: 'Tempo' });
+  const easy = page.getByRole('radio', { name: 'Easy', exact: true });
+  const duration = page.getByRole('slider', { name: /Duration/ });
+  await tempo.check();
+  await easy.check();
+  await duration.press('ArrowRight');
   await click('Show suggestions');
+  await page.getByRole('button', { name: /Option 1 · Tempo/i }).waitFor();
+  await click(/Back/);
+  await click(/Create workout/);
+  assert.ok(await tempo.isChecked());
+  assert.ok(await easy.isChecked());
+  assert.equal(await duration.inputValue(), '65');
+  assert.equal(await page.getByRole('spinbutton', { name: /Duration/ }).inputValue(), '65');
   await click('Resume editing');
   assert.ok(await watts.isChecked());
   assert.ok(await blocks.isChecked());
@@ -888,7 +900,7 @@ try {
       await act('create-workout');
     }
     await s.click('.b-generator summary');
-    await page.selectOption('[name=category]', 'sweetspot');
+    await page.check('[name=category][value=sweetspot]');
     assert.equal(dataRequests, 0);
     await act('generate');
     await page.waitForSelector('.b-option');
