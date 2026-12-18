@@ -44,15 +44,25 @@ export default [
       await s.open('#/planner');
       await s.page.locator('[name=hours]').fill('5');
       await s.click('[data-act=next]');
-      await s.page.locator('[name=goal]').selectOption('ftp');
+      await s.page.getByRole('radio', { name: /Raise FTP/ }).check();
       await s.click('[data-act=next]');
-      await s.page.locator('[name=day6]').selectOption('outdoor');
-      await s.page.locator('[name=minutes6]').selectOption('120');
+      await s.page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+      const add = s.page.getByRole('button', { name: 'Saturday · +15 min' });
+      await add.click();
+      await add.click();
       await s.click('[data-act=next]');
       await s.wait('[data-act=save-plan]');
     },
   },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
+  {
+    name: 'builder', about: 'Create workout with type, duration, intensity and three suggestions', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.wait('[data-act=use]');
+    },
+  },
   {
     name: 'workouts', about: 'Workout library with Custom Workouts, plans and collections', rider: mode('workouts'),
     async run(s) {

@@ -298,9 +298,17 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 
 ## Plan builder
 
-Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Use the same card and field spacing as Create workout. The four numbered steps use an underline and `aria-current` for the current step. The seven days wrap to four columns below 1041 px.
+Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Underline the current step and mark it with `aria-current`. Use buttons for visited steps and move focus to the destination heading.
 
-In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Use the existing zone profile with text targets in the workout dialog. Let translated actions wrap while keeping names and profiles readable.
+Use Create workout’s radio cards for experience, the nine goals with short descriptions, training style and intensity. Show the live summary to the right of the setup form, above it below 1160 px. Compare weekly availability with usual training time. Keep generated time in Preview. Show seven weekday tiles in one row above 1300 px and wrap to four columns at smaller widths. Label choices and time adjustments by weekday. Disable adjustments at 30 and 300 minutes. Pair a blocking message with a disabled preview button. Keep volume and rest advice in the warning colour.
+
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Outline the selected bar and mark its week with an accent border. Open and focus that summary while keeping other weeks open.
+
+Keep **Swap** and **Undo** on the workout row. Mark the latest swap with a badge under the weekday. Show any lack of alternatives in the row. Preserve focus and scroll position as totals change and announce the revised week and TSS. Let translated actions wrap while keeping names and profiles readable.
+
+Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Give the diagram one Tab stop in both previews. Click a segment or use the arrow keys to highlight it, show its targets and announce the selection. Follow the diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
+
+When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
 
 Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
 
@@ -310,9 +318,9 @@ Put **Create workout** above the folder groups in the Workouts sidebar so it sta
 
 Show only the active rider’s draft. Name it in the replacement confirmation and keep it available on cancellation. If the draft cannot be read, explain that starting a workout may replace it and ask for confirmation. Explain import limitations before copying an ordinary ZWO. Keep the editor open after a failed save or cancelled folder selection. If local draft storage fails, warn the rider to save before closing the app.
 
-Keep the generator primary. Give type, duration and intensity three equal columns. Use four columns for the advanced fields, two at 980 px and below. Align controls at equal heights on shared rows so translated labels and weekly hours help can wrap independently.
+Keep the generator primary. Show Pick for me beside two rows of workout types with zone-coloured dots. Pair the duration slider with exact minutes and label the five-minute step. Give the five intensity choices a row of their own. Use labelled native radios with an accent border and soft fill on the selected choice. Keep Advanced collapsed initially. Use four columns for its fields, two at 980 px and below. Align controls at equal heights on shared rows so translated labels and weekly hours help can wrap independently.
 
-Show one to three suggestion cards, each at least 280 px wide. Within each row, align the English series, main set, profile, metrics and selection action. Let both title lines wrap. The whole card is one keyboard stop. Keep the controls localised. Copy the full title, for example **Golden Zone: Sweet Spot 3x10min**, into the editor once and leave subsequent changes to the rider.
+Show one to three suggestion cards, each at least 280 px wide. Within each row, align the localised type, English series, main set, profile, metrics and selection action. Let both title lines wrap. Bring the first suggestion into view without moving focus. The whole card is one keyboard stop. Keep the controls localised. Copy the full title, for example **Golden Zone: Sweet Spot 3x10min**, into the editor once and leave subsequent changes to the rider.
 
 Place **+ Sawtooth** immediately after **+ Ramp** in the wrapping toolbar. In the block list, pair a small decorative sawtooth icon with the full label **3 × Sawtooth** for a repeated single ramp. Show the total block duration there and keep the selected step’s **Ramp** controls and per-ramp duration.
 

@@ -100,6 +100,14 @@ async function checkSaved(browser, base) {
   await button('Save').click();
   await button('My Workouts 1').waitFor();
   assert.equal(await button('My workouts 1').count(), 0);
+  await page.getByText('New workout', { exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New workout' });
+  await dialog.locator('.seg').first().click();
+  assert.match(await dialog.innerText(), /75% · 199 W/);
+  for (const name of ['Favorite', 'More actions', 'Ride']) {
+    assert.ok(await dialog.getByRole('button', { name, exact: true }).isVisible());
+  }
+  await s.key('Escape');
   await button('More actions').click();
   await button('Open its folder').click();
   assert.ok(await button('Folder actions').isVisible());
@@ -148,9 +156,13 @@ async function checkReclassifiedDraft(browser, base) {
   const s = helpers(page, base, 'light');
   const button = (name) => page.getByRole('button', { name, exact: true });
   await s.open('#/builder');
-  await button('+ Start blank').click();
-  await button('+ Steady state').click();
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Sprint' }).check();
+  await button('Show suggestions').click();
+  await page.getByRole('button', { name: /Option 1 · Sprint/i }).press('Enter');
+  const generated = await page.getByRole('textbox', { name: 'Name' }).inputValue();
   await button('Save').click();
+  await page.getByText(generated, { exact: true }).waitFor();
   await button('More actions').click();
   await button('Edit').click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Edited draft');
@@ -164,7 +176,7 @@ async function checkReclassifiedDraft(browser, base) {
   await button('Resume editing').click();
   await button('Save').click();
   await page.getByText('Edited draft', { exact: true }).waitFor();
-  assert.ok(await page.getByText('New workout', { exact: true }).isVisible());
+  assert.ok(await page.getByText(generated, { exact: true }).isVisible());
   await checkEntry(page, 'Plans', 'My workouts 2');
   await button('My workouts 2').click();
   for (const remaining of [1, 0]) {

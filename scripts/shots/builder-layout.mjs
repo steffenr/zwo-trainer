@@ -3,7 +3,53 @@ import assert from 'node:assert/strict';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
 
 const aligned = (a, b) => assert.ok(Math.abs(a - b) <= 1, `Misaligned: ${a} vs ${b}`);
-const keyboardSizes = [[900, 640], [1400, 900], [1920, 1080]];
+const keyboardSizes = [[900, 640], [1360, 880], [1920, 1080]];
+
+async function checkChoices(page) {
+  const type = page.getByRole('group', { name: 'Workout type' });
+  const intensity = page.getByRole('group', { name: 'Intensity' });
+  await type.waitFor();
+  assert.equal(await type.getByRole('radio').count(), 9);
+  assert.equal(await intensity.getByRole('radio').count(), 5);
+  const automatic = type.getByRole('radio', { name: 'Pick for me' });
+  assert.ok(await automatic.isChecked());
+  assert.ok(await page.getByText('Focus areas for automatic selection').isHidden());
+  await page.getByText('Advanced', { exact: true }).click();
+  const focus = page.getByRole('group', { name: 'Focus areas for automatic selection' });
+  assert.ok(await focus.isVisible());
+  await focus.getByRole('checkbox', { name: 'Sprint' }).check();
+  await automatic.press('ArrowRight');
+  assert.ok(await type.getByRole('radio', { name: 'Recovery' }).isChecked());
+  assert.ok(await focus.isHidden());
+  await automatic.check();
+  assert.ok(await focus.getByRole('checkbox', { name: 'Sprint' }).isChecked());
+  await focus.getByRole('checkbox', { name: 'Sprint' }).uncheck();
+  await page.getByText('Advanced', { exact: true }).click();
+  await intensity.getByRole('radio', { name: 'Moderate' }).press('ArrowRight');
+  assert.ok(await intensity.getByRole('radio', { name: 'Hard', exact: true }).isChecked());
+  await intensity.getByRole('radio', { name: 'Moderate' }).check();
+}
+
+async function checkDuration(page) {
+  const slider = page.getByRole('slider', { name: /Duration/ });
+  const minutes = page.getByRole('spinbutton', { name: /Duration/ });
+  await slider.press('Home');
+  assert.equal(await minutes.inputValue(), '30');
+  await slider.press('End');
+  assert.equal(await minutes.inputValue(), '180');
+  await slider.press('ArrowLeft');
+  assert.equal(await minutes.inputValue(), '175');
+  for (const value of ['', '2', '63', '185']) {
+    await minutes.fill(value);
+    await page.getByRole('button', { name: 'Show suggestions' }).click();
+    assert.equal(await minutes.inputValue(), value);
+    assert.ok(await minutes.evaluate((el) => el.matches(':invalid:focus')));
+    assert.ok(await page.getByText('Focus areas for automatic selection').isHidden());
+    assert.equal(await page.locator('[data-act=use]').count(), 0);
+  }
+  await minutes.fill('75');
+  assert.equal(await slider.inputValue(), '75');
+}
 
 async function showSuggestions(s) {
   await s.click('[data-act=generate]');
@@ -15,7 +61,7 @@ function focused(page) {
     const el = document.activeElement, style = getComputedStyle(el), box = el.getBoundingClientRect();
     const visible = box.top > document.querySelector('.topbar').getBoundingClientRect().bottom && box.bottom < innerHeight;
     const ring = el.matches(':focus-visible') && (style.outlineStyle !== 'none' || style.boxShadow !== 'none');
-    return { control: el.dataset.field || el.dataset.act || el.name || el.tagName, visible, ring };
+    return { control: el.dataset.field || el.dataset.act || el.name || el.type || el.tagName, visible, ring };
   });
 }
 
@@ -31,8 +77,13 @@ async function checkKeyboard(s) {
   await s.key('Enter');
   await s.wait('[data-act=use]');
   assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
+  await page.fill('[name=durMin]', '65');
+  await s.key('Enter');
+  await s.wait('[data-act=use]');
+  assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
+  assert.ok(await page.locator('[data-act=use]').first().evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
   for (let i = 0; i < 3; i++) await tab('use');
-  for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'durMin', 'category', 'resume', 'blank', 'template', 'back']) {
+  for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'durMin', 'range', 'category', 'resume', 'blank', 'template', 'back']) {
     await tab(control, 'Shift+Tab');
   }
   await s.click('.b-generator summary');
@@ -62,7 +113,7 @@ async function checkSawtooth(s, language) {
   }
 }
 
-async function checkLayout(page, expanded, advancedColumns) {
+async function checkLayout(page, expanded) {
   const box = (selector) => page.locator(selector).boundingBox();
   const title = await box('.b-start h1'), blank = await box('[data-act=blank]');
   aligned(title.y + title.height / 2, blank.y + blank.height / 2);
@@ -72,24 +123,13 @@ async function checkLayout(page, expanded, advancedColumns) {
   aligned(draft.y + draft.height / 2, resume.y + resume.height / 2);
   aligned(draft.x + draft.width, blank.x + blank.width);
 
-  const first = await box('[name=category]'), last = await box('[name=intensity]');
-  const rows = [['category', 'durMin', 'intensity']];
+  assert.equal(await page.getByRole('radio').count(), 14);
+  assert.equal(await page.getByRole('radio', { checked: true }).count(), 2);
+  assert.equal(await page.getByRole('slider').inputValue(), await page.inputValue('[name=durMin]'));
   if (expanded) {
-    if (advancedColumns === 2) rows.push(['goal', 'riderType'], ['years', 'hours']);
-    else rows.push(['goal', 'riderType', 'years', 'hours']);
     const help = await box('.b-generator small'), hours = await box('[name=hours]');
     aligned(help.x, hours.x);
     assert.ok(help.y > hours.y + hours.height);
-  }
-  for (const names of rows) {
-    const fields = await Promise.all(names.map((name) => box('[name=' + name + ']')));
-    aligned(fields[0].x, first.x);
-    aligned(fields.at(-1).x + fields.at(-1).width, last.x + last.width);
-    for (const field of fields) {
-      aligned(field.width, fields[0].width);
-      aligned(field.height, first.height);
-      aligned(field.y, fields[0].y);
-    }
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
@@ -123,7 +163,7 @@ const browser = await loadPlaywright('scripts/shots/builder-layout.mjs').chromiu
 try {
   for (const language of ['en', 'de', 'fr']) for (const theme of ['light', 'dark']) {
     const { page, context, errors } = await newShotPage(browser, { base: server.base, theme, fixture: loadFixture(),
-      tweakRider: (p) => Object.assign(p.settings, { language, mode: 'workouts' }),
+      tweakRider: (p) => Object.assign(p.settings, { language, mode: 'workouts', builder: { category: 'unknown', intensity: 9 } }),
     });
     const s = helpers(page, server.base, theme);
     page.setDefaultTimeout(5000);
@@ -138,6 +178,8 @@ try {
     await s.click('.b-head [data-act=back]');
     await s.click('[data-act=create-workout]');
     if (language === 'en' && theme === 'light') {
+      await checkChoices(page);
+      await checkDuration(page);
       let pending;
       await page.route('**/engine/data.json', async (route) => {
         pending = await page.locator('[data-act=generate]').evaluate((el) => {
@@ -164,12 +206,12 @@ try {
     await page.locator('.b-generator small').evaluate((el) => { el.textContent = Array(3).fill(el.textContent).join(' · '); });
     for (const expanded of [false, true]) {
       if (expanded) await s.click('.b-generator summary');
-      for (const [width, height, advancedColumns, cardColumns] of [
-        [900, 640, 2, 2], [960, 640, 2, 3], [1360, 880, 4, 3],
-        [1400, 900, 4, 3], [1920, 1080, 4, 3], [2560, 1440, 4, 3],
+      for (const [width, height, cardColumns] of [
+        [900, 640, 2], [960, 640, 3], [1360, 880, 3],
+        [1400, 900, 3], [1920, 1080, 3], [2560, 1440, 3],
       ]) {
         await s.resize(width, height);
-        await checkLayout(page, expanded, advancedColumns);
+        await checkLayout(page, expanded);
         await checkCards(page, 3, cardColumns);
       }
     }
@@ -189,12 +231,14 @@ try {
     }
     for (const [category, count] of [['sweetspot', 2], ['recovery', 1]]) {
       await page.fill('[name=durMin]', '30');
-      await page.selectOption('[name=category]', category);
+      await page.check(`[name=category][value="${category}"]`);
       assert.equal(await page.locator('[data-act=use]').count(), 0);
       await showSuggestions(s);
       await checkCards(page, count);
+      const type = category === 'sweetspot' ? /· Sweet spot/i : { en: /· Recovery/i, de: /· Regeneration/i, fr: /· Récupération/i }[language];
+      assert.equal(await page.getByRole('button', { name: type }).count(), count);
     }
-    await page.locator('[data-act=use]').first().click();
+    await page.locator('[data-act=use]').first().press('Enter');
     await s.click('#modal [data-r="1"]');
     assert.match(await page.locator('.b-metrics').innerText(), /\/ 30 min/);
     for (const [width, height] of keyboardSizes) {

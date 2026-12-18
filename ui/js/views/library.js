@@ -10,20 +10,19 @@
 // only inside functions that run after boot.
 import { estimateTss } from '../zwo.js';
 import { plannedProtocol } from '../tests.js';
-import { ZONES, fmtDur, Diagram, motionOK } from '../render.js';
+import { ZONES, fmtDur, motionOK } from '../render.js';
 import { t } from '../i18n/index.js';
 import { html, tHtml, tText, mount, raw } from '../html.js';
 import { badge } from '../components/indicators.js';
-import { closeBtn } from '../components/dialog.js';
 import { segCtl, selectSeg, menuBtn } from '../components/buttons.js';
 import { IC } from '../components/icons.js';
 import {
-  PLAT, $, $$, library, state, bounds, ftp, mode, planById, allWorkouts, workoutInfo, folderOf, planProgress,
-  restartAnim, modal, openModal, closeModal, confirmDialog, rovingKey, lastRidden, lastRiddenText,
+  PLAT, $, $$, library, state, ftp, mode, planById, allWorkouts, workoutInfo, folderOf, planProgress,
+  restartAnim, openModal, closeModal, confirmDialog, rovingKey, lastRidden, lastRiddenText,
 } from '../core.js';
 import { api, setMode, refreshView } from '../app.js';
 import { bindActions, moreMenu, markEntry, toggleFav } from '../actions.js';
-import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText, zoneBreakdown } from './parts.js';
+import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, workoutPreview } from './parts.js';
 import { startRide } from '../ride/ride.js';
 
 export { wf, selectCustomWorkouts, renderWorkouts, openPreview };
@@ -206,23 +205,14 @@ async function openPreview(file) {
 
   const lr = lastRiddenText(file);
   const weekDay = info?.week && showWeekDay(info) && html` · ${tHtml('weekDayLong', { w: info.week, d: info.day })}`;
-  openModal(html`
-    <div class="pv-head">
-      <div><div class="eyebrow">${plan ? plan.name : tHtml('workout')}${weekDay}</div><h2>${protocol?.name || info?.title || workout.name}</h2>
-      <div class="meta">${fmtDur(workout.duration)} · TSS ~${estimateTss(workout.segments)} · ${tHtml('nSegments', { n: workout.segments.length })}${workout.author && html` · ${workout.author}`}${lr && html` · <b class="lr">${lr}</b>`}</div></div>
-      <div class="pv-tools">${starBtn(file)}<button class="more" data-act="more" data-file="${file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>${closeBtn()}</div>
-    </div>
-    <div class="pv-diagram"></div>
-    <div class="seg-info muted">${tHtml('tapSegment', { ftp: ftp() })}</div>
-    ${zoneBreakdown(workout)}
-    ${workout.description && html`<p class="pv-desc">${workout.description}</p>`}
-    <div class="modal-actions">${actions}</div>`, 'wide');
-
-  const d = new Diagram($('.pv-diagram', modal), workout, {
-    bounds: bounds(), ftp: ftp(),
-    onSelect: (i, s) => { d.highlight(i); mount($('.seg-info', modal), segmentText(s)); },
+  const modal = workoutPreview(workout, ftp(), {
+    eyebrow: html`${plan ? plan.name : tHtml('workout')}${weekDay}`,
+    title: protocol?.name || info?.title || workout.name,
+    meta: html`${fmtDur(workout.duration)} · TSS ~${estimateTss(workout.segments)} · ${tHtml('nSegments', { n: workout.segments.length })}${workout.author && html` · ${workout.author}`}${lr && html` · <b class="lr">${lr}</b>`}`,
+    tools: html`${starBtn(file)}<button class="more" data-act="more" data-file="${file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>`,
+    details: workout.description && html`<p class="pv-desc">${workout.description}</p>`,
+    actions,
   });
-  if (motionOK()) d.segEls.forEach((g, i) => { g.style.animationDelay = `${80 + Math.min(i, 30) * 12}ms`; g.classList.add('grow'); });
   // the dialog closes first, then the chosen action runs
   const leave = (fn) => async (el) => { closeModal(); await fn(el); };
   bindActions(modal, {

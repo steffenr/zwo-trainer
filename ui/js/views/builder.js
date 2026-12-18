@@ -5,17 +5,17 @@ import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
 import { selectCustomWorkouts } from './library.js';
-import { isPlan } from './parts.js';
+import { intensityChoices, isPlan } from './parts.js';
 import { html, mount, raw, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
-import { miniProfile, fmtTime } from '../render.js';
+import { miniProfile, fmtTime, ZONES } from '../render.js';
 import { fromWorkout, stats, weeklyHours, variants } from '../builder/model.js';
 import { editWorkout } from '../builder/editor.js';
 import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
 import { engineData } from '../builder/engine/data.js';
 import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
 
-const categories = ['auto', 'recovery', 'endurance', 'tempo', 'sweetspot', 'threshold', 'vo2max', 'anaerobic', 'sprint'];
+const categories = { auto: 0, recovery: 1, endurance: 2, tempo: 3, sweetspot: 4, threshold: 4, vo2max: 5, anaerobic: 5, sprint: 5 };
 const label = (v) => t(`builder.${v}`);
 
 function options(values, selected) {
@@ -24,6 +24,8 @@ function options(values, selected) {
 
 function generator() {
   const p = state.settings.builder || {};
+  const category = Object.hasOwn(categories, p.category) ? p.category : 'auto';
+  const duration = html`value="${p.durMin ?? 60}" min="30" max="180" step="5" aria-labelledby="b-minutes"`;
   const hours = weeklyHours(state.history || []);
   const bests = [['s5', '5 s'], ['m1', '1 min'], ['m5', '5 min'], ['m20', '20 min']]
     .filter(([k]) => state.settings.bests?.[k]).map(([k, time]) => time + ' · ' + state.settings.bests[k] + ' W');
@@ -31,11 +33,17 @@ function generator() {
   return html`<form class="card b-generator">
     <div class="b-row"><h2>${tHtml('bGenerate')}</h2><span class="grow"></span>
       <span class="meta">${state.name} · ${ftp()} W FTP${weight() && html` · ${weight()} kg`}</span></div>
-    <div class="b-fields">
-      ${select('category', 'bType', categories, p.category)}
-      <label>${tHtml('bDuration')} (min)<input type="number" name="durMin" value="${p.durMin ?? 60}" min="30" max="180" step="5" required></label>
-      <label>${tHtml('intensity')}<select name="intensity">${[1,2,3,4,5].map((n) => html`<option value="${n}" ${n === (p.intensity ?? 3) && 'selected'}>${n} · ${label('level' + n)}</option>`)}</select></label>
+    <fieldset class="b-choices b-types"><legend>${tHtml('bType')}</legend>
+      ${Object.entries(categories).map(([v, zone]) => html`<label>
+        <input type="radio" name="category" value="${v}" ${v === category && 'checked'}>
+        ${label(v)}${zone > 0 && html`<i style="background:${ZONES[zone - 1].color}"></i>`}</label>`)}
+    </fieldset>
+    <div class="b-duration">
+      <label id="b-minutes" for="b-exact">${tHtml('bDuration')} (min) <span class="muted">· ${tHtml('bMinuteStep')}</span></label>
+      30 <input type="range" ${duration}> 180
+      <input id="b-exact" type="number" name="durMin" ${duration} required>
     </div>
+    ${intensityChoices(p.intensity)}
     <details><summary>${tHtml('advanced')}</summary>
       <div class="b-fields">
         ${select('goal', 'bGoal', Object.keys(GOALS), p.goal)}
@@ -54,11 +62,11 @@ function generator() {
   </form><div class="b-results" aria-live="polite"></div>`;
 }
 
-function proposal({ series, label: structure, w }, i) {
+function proposal({ category, series, label: structure, w }, i) {
   const m = stats(w, ftp());
   const profile = w.segments.map((s) => [s.duration, s.p0, s.p1]);
   return html`<button class="card b-option" data-act="use" data-i="${i}">
-    <span class="eyebrow">${tHtml('bOption', { n: i + 1 })}</span>
+    <span class="eyebrow">${tHtml('bOption', { n: i + 1 })} · ${label(category)}</span>
     <h2><span class="b-series">${series}</span><span class="sr-only">: </span><span class="b-structure">${structure}</span></h2>
     ${raw(miniProfile(profile, bounds(), { width: 360, height: 78 }))}
     <span class="meta">${fmtTime(w.duration)} · ${m.tss} TSS · ${m.intensity.toFixed(2)} IF</span>
@@ -187,10 +195,16 @@ export function renderBuilder(host, file) {
       changed = true;
       $('.b-results', host).replaceChildren();
       button.textContent = t('bSuggest');
-      $('fieldset', form).hidden = form.elements.category.value !== 'auto';
+      $('details fieldset', form).hidden = form.elements.category.value !== 'auto';
     };
-    form.oninput = update;
-    form.addEventListener('invalid', () => { $('details', form).open = true; }, true);
+    const slider = $('input[type=range]', form), minutes = form.elements.durMin;
+    form.oninput = ({ target }) => {
+      if (target === slider) minutes.value = slider.value;
+      if (target === minutes && minutes.validity.valid) slider.value = minutes.value;
+      update();
+    };
+    const advanced = $('details', form);
+    advanced.addEventListener('invalid', () => { advanced.open = true; }, true);
     update();
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -201,6 +215,7 @@ export function renderBuilder(host, file) {
         weaknesses: f.getAll('weaknesses'), hours: +f.get('hours') };
       savePreferences(prefs);
       changed = false;
+      button.focus();
       button.setAttribute('aria-disabled', 'true');
       try {
         const data = await engineData();
@@ -211,6 +226,7 @@ export function renderBuilder(host, file) {
         results = variants(buildSingle({ ...prefs, seed, ftp: ftp(), weight: weight(), years: ['new','one','two','many'].indexOf(prefs.years) }, data));
         mount($('.b-results', host), results.length ? results.map(proposal) : t('bInvalid'));
         button.textContent = t('bAgain');
+        $('.b-option', host)?.scrollIntoView({ block: 'nearest' });
       } catch (e) { toast(String(e)); } finally { button.removeAttribute('aria-disabled'); }
     };
     bindActions(host, {

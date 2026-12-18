@@ -6,12 +6,12 @@ import { rider } from './rider.mjs';
 
 const server = await startServer();
 const browser = await loadPlaywright().chromium.launch();
-async function open(theme, language, empty = false) {
+async function open(theme, language, empty = false, builder) {
   const fixture = loadFixture();
   if (empty) Object.assign(fixture.library, { plans: [], singles: [], exists: false });
   fixture.otherProfiles = [{ ...rider(), id: 'p_jo', name: 'Jo' }];
   const { page, context, errors } = await newShotPage(browser, { fixture, theme, viewport: [900, 640],
-    tweakRider: (p) => { p.settings.language = language; } });
+    tweakRider: (p) => { p.settings.language = language; if (builder) p.settings.builder = builder; } });
   page.setDefaultTimeout(4000);
   page.on('pageerror', (e) => console.error(e));
   page.on('request', (req) => assert.ok(req.url().startsWith(server.base), req.url()));
@@ -28,6 +28,338 @@ async function open(theme, language, empty = false) {
   return { page, s, field, act, next, finish };
 }
 
+async function invalidPreferences() {
+  const { page, act, field, next, finish } = await open('light', 'en', false, {
+    goal: '<button>Unknown goal</button>', intensity: 9, riderType: 'unknown', weaknesses: 'sprint',
+  });
+  await act('create-plan').click();
+  const summary = page.getByRole('status', { name: 'Plan summary' });
+  assert.match(await summary.innerText(), /General fitness/);
+  assert.match(await summary.innerText(), /Moderate/);
+  await next();
+  assert.ok(await page.getByRole('radio', { name: /General fitness/ }).isChecked());
+  await page.getByText('Advanced', { exact: true }).click();
+  assert.equal(await field('riderType').inputValue(), 'allrounder');
+  assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 0);
+  await next();
+  await next();
+  await act('save-plan').waitFor();
+  await page.evaluate(() => {
+    const key = 'plan-draft-v1:p_lena';
+    const draft = JSON.parse(localStorage.getItem(key));
+    draft.plan.weeks[0].sessions[0].category = '<button>Unknown category</button>';
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await act('save-plan').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Unknown category' }).count(), 0);
+  await finish();
+}
+
+async function setup() {
+  const { page, field, act, next, finish } = await open('light', 'en');
+  const button = (name) => page.getByRole('button', { name });
+  const focused = (el) => el.evaluate((node) => node === document.activeElement);
+  await act('create-plan').press('Enter');
+  const summary = page.getByRole('status', { name: 'Plan summary' });
+  const radio = (name) => page.getByRole('radio', { name });
+  await field('weight').fill('');
+  await field('hours').fill('5');
+  await radio('Under a year').press('ArrowRight');
+  assert.match(await summary.innerText(), /1–3 years/);
+  assert.match(await summary.innerText(), /5h 00m/);
+  await next();
+  await radio(/Raise FTP/).press('Space');
+  await field('weeks').selectOption('4');
+  await page.getByText('Advanced', { exact: true }).press('Enter');
+  await radio('Polarized').press('Space');
+  await page.getByRole('radio', { name: 'Hard', exact: true }).press('Space');
+  assert.match(await summary.innerText(), /Raise FTP/);
+  assert.match(await summary.innerText(), /Polarized/);
+  assert.match(await summary.innerText(), /Hard/);
+  assert.match(await summary.innerText(), /4 weeks/);
+  await field('riderType').selectOption('climber');
+  await page.getByRole('checkbox', { name: 'Sprint' }).check();
+  await field('cadence').check();
+  assert.match(await summary.innerText(), /Climber/);
+  assert.match(await summary.innerText(), /Sprint/);
+  assert.match(await summary.innerText(), /cadence drills/);
+  await field('cadence').uncheck();
+  assert.doesNotMatch(await summary.innerText(), /cadence drills/);
+  await next();
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('20min');
+  await radio('Saturday · Outdoor').press('Space');
+  assert.equal(await button('Thursday · +15 min').getAttribute('title'), 'Thursday · +15 min');
+  await button('Thursday · +15 min').press('Enter');
+  assert.ok(await act('next').isDisabled());
+  assert.match(await summary.innerText(), /3h 30m/);
+  assert.match(await summary.innerText(), /Indoor 2h 00m/);
+  await button('Tuesday · +15 min').press('Enter');
+  assert.ok(await act('next').isEnabled());
+  await radio('Tuesday · Rest').check();
+  await page.reload();
+  await radio('Tuesday · Ride').press('Space');
+  assert.match(await summary.innerText(), /Indoor 2h 15m/);
+  assert.ok(await act('next').isEnabled());
+  assert.equal(await act('save-plan').count(), 0);
+  await button(/1 · Rider/).press('Space');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Rider/ })));
+  await field('ftp').fill('40');
+  await button(/3 · Training week/).press('Enter');
+  assert.ok(await focused(field('ftp')));
+  await page.reload();
+  assert.equal(await field('ftp').inputValue(), '40');
+  await field('ftp').fill('250');
+  await page.reload();
+  await button(/3 · Training week/).press('Enter');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Training week/ })));
+  await next();
+  await act('save-plan').waitFor();
+  await button(/1 · Rider/).press('Enter');
+  await field('ftp').fill('260');
+  assert.ok(await button(/4 · Preview/).isDisabled());
+  await field('ftp').fill('250');
+  await button(/4 · Preview/).press('Space');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Preview/ })));
+  await button(/3 · Training week/).press('Enter');
+  const more = button('Saturday · +15 min');
+  for (let i = 0; i < 14; i++) await more.press('Enter');
+  assert.ok(await more.isDisabled());
+  for (const day of ['Monday', 'Wednesday', 'Friday', 'Sunday']) await radio(day + ' · Ride').press('Space');
+  assert.match(await summary.innerText(), /Outdoor 5h 00m/);
+  assert.match(await page.getByRole('status').filter({ hasText: 'Every day' }).innerText(), /more than twice/);
+  assert.ok(await act('next').isEnabled());
+  assert.ok(await button(/4 · Preview/).isDisabled());
+  await finish();
+}
+
+async function reviewWeeks() {
+  const { page, s, act, next, finish } = await open('light', 'en');
+  await act('create-plan').press('Enter');
+  await next();
+  await next();
+  await next();
+  const fourth = page.getByRole('button', { name: /^Week 4 .*Recovery/ });
+  const sixth = page.getByRole('button', { name: /^Week 6 / });
+  await sixth.press('Enter');
+  await fourth.press('Space');
+  const focus = page.locator(':focus');
+  assert.match(await focus.innerText(), /^Week 4 /);
+  assert.notEqual(await sixth.getAttribute('aria-current'), 'true');
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const before = await focus.innerText();
+  assert.match(before, /^Swap/);
+  const position = await page.evaluate(() => scrollY);
+  const checkReview = async (load, total) => {
+    assert.equal(await fourth.getAttribute('aria-current'), 'true');
+    assert.equal(await page.getByText('Tuesday', { exact: true }).filter({ visible: true }).count(), 3);
+    assert.equal(await page.evaluate(() => scrollY), position);
+    assert.ok((await fourth.innerText()).includes(String(load)));
+    assert.match(await page.locator('summary').filter({ hasText: /^Week 4 / }).innerText(), new RegExp(load + ' TSS'));
+    assert.equal(await page.getByText('27h 35m · ' + total + ' TSS', { exact: true }).count(), 2);
+    assert.match(await focus.innerText(), /^Swap/);
+  };
+  await checkReview(60, 1495);
+  await page.keyboard.press('Enter');
+  await act('undo').waitFor();
+  await checkReview(57, 1492);
+  assert.notEqual(await focus.innerText(), before);
+  await page.getByText('Swapped', { exact: true }).waitFor();
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /Week 4 · 57 TSS/);
+  await page.keyboard.press('Tab');
+  assert.equal(await focus.innerText(), 'Undo');
+  await page.keyboard.press('Space');
+  await checkReview(60, 1495);
+  assert.equal(await focus.innerText(), before);
+  assert.equal(await act('undo').count(), 0);
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /restored.*Week 4 · 60 TSS/);
+  await finish();
+}
+
+async function unavailableSwap() {
+  const { page, s, act, next, finish } = await open('dark', 'en');
+  // With only the fallback workouts, the recovery ride has no alternative.
+  await page.route('**/engine/data.json', async (route) => {
+    const response = await route.fetch();
+    const { rules } = await response.json();
+    await route.fulfill({ json: { rules, library: [] } });
+  });
+  await act('create-plan').click();
+  await next();
+  await next();
+  await next();
+  await act('swap').click();
+  await act('undo').waitFor();
+  await page.getByRole('button', { name: /^Week 4 / }).press('Enter');
+  await page.keyboard.press('Tab');
+  const workout = await page.locator(':focus').innerText();
+  await page.keyboard.press('Tab');
+  const button = await page.locator(':focus').innerText();
+  await page.keyboard.press('Enter');
+  const message = 'No different workout fits this duration and difficulty.';
+  await page.locator('#view').getByText(message).waitFor();
+  await s.tick(100);
+  assert.equal(await page.locator('#live').textContent(), message);
+  assert.equal(await page.locator(':focus').innerText(), button);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator(':focus').innerText(), workout);
+  assert.ok(await act('undo').isVisible());
+  await finish();
+}
+
+async function recovery() {
+  const { page, s, field, act, next, finish } = await open('light', 'en');
+  const restore = page.getByRole('button', { name: 'Restore previous answers' });
+  const review = () => page.locator('#view').innerText();
+  await act('create-plan').click();
+  await next();
+  await next();
+  await next();
+  await field('name').fill('My spring plan');
+  await act('swap').press('Enter');
+  await act('undo').waitFor();
+  const swapped = await review();
+  await act('back').click();
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('20min');
+  assert.ok(await restore.isVisible());
+  await field('tests').selectOption('off');
+  assert.ok(await restore.isHidden());
+  await next();
+  assert.equal(await review(), swapped);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  assert.ok(await restore.isVisible());
+  await s.tick(100);
+  assert.match(await page.locator('#live').textContent(), /out of date/);
+  await field('weeks').selectOption('12');
+  assert.ok(await restore.isHidden());
+  await next();
+  await next();
+  assert.equal(await review(), swapped);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await page.reload();
+  assert.equal(await field('weeks').inputValue(), '8');
+  await restore.press('Enter');
+  assert.equal(await field('name').inputValue(), 'My spring plan');
+  assert.equal(await review(), swapped);
+
+  // Undo the second swap. The first still needs protection on both regeneration paths.
+  await page.getByRole('button', { name: /^Swap/ }).nth(1).press('Enter');
+  await act('undo').click();
+  assert.equal(await act('undo').count(), 0);
+  const reviewed = await review();
+  await act('again').click();
+  const dialog = page.getByRole('dialog');
+  assert.match(await dialog.innerText(), /swapped workouts/i);
+  await dialog.getByText('Cancel').click();
+  assert.equal(await review(), reviewed);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await next();
+  await page.reload();
+  await restore.waitFor();
+  assert.equal(await act('save-plan').count(), 0);
+  assert.equal(await act('swap').count(), 0);
+  await next();
+  await dialog.getByText('Cancel').click();
+  assert.ok(await restore.isVisible());
+  assert.ok(!await page.evaluate(() => window.__shots.plan));
+  await page.route('**/engine/data.json', (route) => route.fulfill({ body: 'invalid' }), { times: 1 });
+  await next();
+  await dialog.getByText('Regenerate').click();
+  await page.getByText(/Could not generate/).first().waitFor();
+  await page.reload();
+  await act('back').click();
+  assert.equal(await field('weeks').inputValue(), '8');
+  await restore.click();
+  assert.equal(await review(), reviewed);
+  await act('back').click();
+  await act('back').click();
+  await field('weeks').selectOption('8');
+  await next();
+  await next();
+  await dialog.getByText('Regenerate').click();
+  assert.equal(await field('name').inputValue(), 'My spring plan');
+  assert.equal(await page.locator('[data-act=week]').count(), 8);
+  assert.equal(await act('undo').count(), 0);
+  await act('again').click();
+  assert.ok(await dialog.isHidden());
+  await field('name').press('Enter');
+  await act('start-plan').waitFor();
+  assert.equal(await page.evaluate(() => window.__shots.plan.weeks.length), 8);
+  await finish();
+}
+
+async function draftStorage() {
+  const { page, s, field, act, next, finish } = await open('dark', 'en');
+  const dialog = page.getByRole('dialog');
+  await page.evaluate(() => localStorage.setItem('plan-draft-v1:p_lena', '{'));
+  await act('create-plan').click();
+  assert.match(await dialog.innerText(), /Unable to read the plan draft/);
+  await dialog.getByText('Cancel').click();
+  await act('create-plan').click();
+  await dialog.getByRole('button', { name: 'Replace' }).click();
+  await field('ftp').fill('250');
+  await next();
+  await next();
+  await next();
+  await field('name').fill('Before the update');
+  await act('swap').click();
+  await act('undo').waitFor();
+  // Reopen a draft in the previous release's format.
+  await page.evaluate(() => {
+    const key = 'plan-draft-v1:p_lena';
+    const { input, step, plan, seed, undo } = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ input, step, plan, seed, undo }));
+  });
+  await page.reload();
+  await act('undo').waitFor();
+  await act('back').click();
+  await act('back').click();
+  await act('back').click();
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); }; });
+  await field('ftp').fill('240');
+  await page.getByText(/Local draft storage unavailable/).first().waitFor();
+  await field('ftp').press('Enter');
+  assert.equal(await field('weeks').inputValue(), '12');
+  assert.ok(!await page.evaluate(() => window.__shots.plan));
+  await act('back').click();
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_jo"] [data-act=switch]');
+  await act('create-plan').click();
+  assert.equal(await field('ftp').inputValue(), '265');
+  await field('ftp').fill('270');
+  await s.click('#btn-profile');
+  await s.click('[data-id="p_lena"] [data-act=switch]');
+  await act('create-plan').click();
+  assert.equal(await field('ftp').inputValue(), '240');
+  await page.getByRole('button', { name: 'Restore previous answers' }).click();
+  assert.equal(await page.getByRole('textbox', { name: 'Plan name' }).inputValue(), 'Before the update');
+  await act('undo').waitFor();
+  await act('back').click();
+  await act('back').click();
+  await act('back').click();
+  assert.equal(await field('ftp').inputValue(), '250');
+  await finish();
+}
+
+async function showOwnPlans(page) {
+  const filter = page.locator('#plan-filter');
+  // Wait for the list to settle after navigation or a rider switch.
+  await filter.click({ trial: true });
+  await filter.selectOption('own');
+}
+
 async function workflow() {
   const { page, field, act, next, s, finish } = await open('light', 'en');
   const current = async () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
@@ -41,13 +373,15 @@ async function workflow() {
   await field('hours').fill('5');
   await next();
   assert.equal(await field('weeks').inputValue(), '12');
-  await field('goal').selectOption('ftp');
+  await page.getByRole('radio', { name: /Raise FTP/ }).click();
   await act('back').click();
   assert.equal(await field('ftp').inputValue(), '250');
   await next();
   await next();
-  await field('day6').selectOption('outdoor');
-  await field('minutes6').selectOption('120');
+  await page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+  const add = page.getByRole('button', { name: 'Saturday · +15 min' });
+  await add.click();
+  await add.click();
   await field('tests').selectOption('both');
   await field('protocol').selectOption('20min');
   assert.ok(await act('next').isDisabled());
@@ -60,6 +394,8 @@ async function workflow() {
   const review = () => page.locator('#view').innerText();
   const original = await review();
   assert.match(original, /Outdoor estimate/);
+  assert.equal(await page.getByRole('button', { name: /^Swap/ }).count(), 2);
+  assert.equal(await page.getByRole('button', { name: /Outdoor estimate/ }).count(), 0);
   await act('inspect').click();
   assert.match(await page.getByRole('dialog').innerText(), /IF[\s\S]* W/);
   await s.key('Escape');
@@ -78,7 +414,9 @@ async function workflow() {
   await page.waitForFunction((previous) => document.querySelector('#view').innerText !== previous, original);
   assert.notEqual(await review(), original);
   await act('back').click();
-  await field('minutes4').selectOption('30');
+  const less = page.getByRole('button', { name: 'Thursday · −15 min' });
+  await less.click();
+  assert.ok(await less.isDisabled());
   assert.equal(await act('save-plan').count(), 0);
   await next();
   await field('name').fill('base-builder-6wk');
@@ -103,23 +441,23 @@ async function workflow() {
   await act('start-plan').click();
   await s.click('#modal [data-r="1"]');
   assert.equal((await current()).activePlan, saved.name);
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 1);
   await page.locator('#plan-grid a').click();
   await act('menu').click();
   await page.getByText('Create similar plan').click();
   assert.equal(await field('ftp').inputValue(), '250');
   await next();
-  assert.equal(await field('goal').inputValue(), 'ftp');
+  assert.ok(await page.getByRole('radio', { name: /Raise FTP/ }).isChecked());
   await next();
-  assert.equal(await field('minutes4').inputValue(), '30');
+  assert.ok(await less.isDisabled());
   await act('reset').click();
   await page.getByRole('dialog').getByText('Cancel').click();
   await s.tick(300);
-  assert.equal(await field('minutes4').inputValue(), '30');
+  assert.ok(await less.isDisabled());
   await s.click('#btn-profile');
   await s.click('[data-id="p_jo"] [data-act=switch]');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 0);
   await act('create-plan').click();
   assert.equal(await field('ftp').inputValue(), '265');
@@ -130,14 +468,14 @@ async function workflow() {
   await s.click('#tab-app');
   await s.click('[data-act=dir]');
   await s.key('Escape');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 0);
   await page.evaluate(() => { window.__shots.folder = '/Users/lena/Training/Workouts'; });
   await s.click('#btn-settings');
   await s.click('#tab-app');
   await s.click('[data-act=dir]');
   await s.key('Escape');
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   assert.equal(await page.locator('#plan-grid a').count(), 1);
   await page.locator('#plan-filter').selectOption('');
 
@@ -145,7 +483,7 @@ async function workflow() {
   await act('start-plan').click();
   await s.click('#modal [data-r="1"]');
   assert.deepEqual((await current()).plans[before.activePlan], before.plans[before.activePlan]);
-  await page.locator('#plan-filter').selectOption('own');
+  await showOwnPlans(page);
   await page.locator('#plan-grid a').click();
   await act('more').click();
   await s.click('[data-act=build]');
@@ -157,10 +495,11 @@ async function workflow() {
 
 async function matrix(language, theme) {
   const { page, field, act, next, finish } = await open(theme, language, true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const fit = async () => {
     for (const [width, height] of [[1920,1080], [1360,880], [900,640]]) {
       await page.setViewportSize({ width, height });
-      const overflow = await page.evaluate(() => [...document.querySelectorAll('#view, #view button, #view select, #view label, #view summary')]
+      const overflow = await page.evaluate(() => [...document.querySelectorAll('#view, #view button, #view select, #view label, #view summary, #view fieldset, #view [role=status]')]
         .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText.slice(0, 60)));
       assert.deepEqual(overflow, [], [language, theme, width].join(' '));
     }
@@ -171,12 +510,15 @@ async function matrix(language, theme) {
   await next();
   await field('weeks').selectOption('16');
   await page.locator('summary').press('Enter');
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
   await fit();
   await next();
-  for (const day of [2, 4, 6]) await field('day' + day).selectOption('rest');
+  for (const day of [2, 4, 6]) await field('day' + day).last().press('ArrowLeft');
   assert.ok(await act('next').isDisabled());
-  await field('day7').selectOption('indoor');
-  await field('minutes7').selectOption('90');
+  await field('day7').first().press('ArrowRight');
+  const add = page.getByRole('button', { name: /\+15 min/ });
+  await add.press('Enter');
+  await add.press('Enter');
   await field('tests').selectOption('both');
   await field('protocol').selectOption('ramp-lite');
   await fit();
@@ -232,7 +574,7 @@ async function leaveDuringSave(edit) {
   } else {
     await s.click('#btn-profile');
     await s.click('[data-id="p_lena"] [data-act=switch]');
-    await page.locator('#plan-filter').selectOption('own');
+    await showOwnPlans(page);
     assert.equal(await page.locator('#plan-grid a').count(), 1);
     await act('create-plan').click();
     await field('ftp').waitFor();
@@ -263,12 +605,18 @@ async function refreshError() {
 }
 
 try {
+  await invalidPreferences();
+  await setup();
+  await reviewWeeks();
+  await unavailableSwap();
+  await recovery();
+  await draftStorage();
   await leaveDuringSave(false);
   await leaveDuringSave(true);
   await workflow();
   await refreshError();
   for (const language of ['en', 'de', 'fr']) for (const theme of ['light', 'dark']) await matrix(language, theme);
-  console.log('Planner workflow, recovery and 18 layouts passed.');
+  console.log('Planner workflow, review, recovery and 18 layouts passed.');
 } finally {
   await browser.close();
   server.close();

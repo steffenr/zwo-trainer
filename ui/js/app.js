@@ -231,7 +231,7 @@ function routeView() {
   if (!state) return;
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
-  $('#view').classList.toggle('wide', view === 'builder' || (mode() === 'workouts' && !view));
+  $('#view').classList.toggle('wide', view === 'builder' || view === 'planner' || (mode() === 'workouts' && !view));
   if (view === 'builder' || view === 'planner') {
     const host = document.createElement('section');
     $('#view').replaceChildren(host);
