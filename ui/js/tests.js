@@ -216,7 +216,12 @@ export const PROTOCOLS = [
 
 export const protocolById = (id) => PROTOCOLS.find((p) => p.id === id);
 
-export const SHARED_RAMP_POWERS = { ramp: [.4, 2], 'ramp-lite': [.32, 1.8] };
+const SHARED_RAMP_POWERS = { ramp: [.4, 2], 'ramp-lite': [.32, 1.8] };
+
+export function sharedRampPower(id, i, steps) {
+  const [easy, top] = SHARED_RAMP_POWERS[id];
+  return easy + (top - easy) * (i / steps);
+}
 
 /** Match plan.rs::complete_test on the shared file before rebuilding at the current rider's FTP. */
 export function plannedProtocol({ tags, segments }) {
@@ -234,12 +239,11 @@ function completeTest(id, segments) {
     return warm.duration === 1200 && cool.duration === 600 && steps.length === durations.length &&
       steps.every((s, i) => s.duration === durations[i] && s.type === (i === 6 || i === 8 ? 'maxeffort' : 'steady'));
   }
-  // Both ramps can have 22 or more steps. Reject the other shared ramp's warm-up and peak.
-  const [easy, top] = SHARED_RAMP_POWERS[id === 'ramp' ? 'ramp-lite' : 'ramp'];
-  if (warm.p0 === easy && steps.at(-1)?.p0 === top) return false;
+  // A missing minute can leave a rising sequence. Match each shared target, allowing XML rounding.
   return warm.duration === 300 && cool.duration === 300 && steps.length >= (id === 'ramp' ? 15 : 22) &&
-    steps.every((s, i) => s.type === 'steady' && s.duration === 60 && s.p0 !== null &&
-      (!i || s.p0 > steps[i - 1].p0));
+    warm.p0 === SHARED_RAMP_POWERS[id][0] &&
+    steps.every((s, i) => s.type === 'steady' && s.duration === 60 &&
+      Math.abs(s.p0 - sharedRampPower(id, i + 1, steps.length)) <= 1e-6);
 }
 
 // ------------------------------------------------------------------ VO2max

@@ -124,6 +124,7 @@
 .b-messages {
   & .b-cues { position: relative; max-height: 20vh; overflow-y: auto; }
   & .b-cue { overflow-wrap: anywhere; padding: 4px 8px; }
+  & .b-cue > .grow { user-select: text; -webkit-user-select: text; }
 }
 .b-compose {
   display: flex; flex-wrap: wrap; align-items: end; gap: 12px;

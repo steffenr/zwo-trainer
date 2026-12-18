@@ -73,15 +73,18 @@ test('even on four or five weeks every selected test replaces an indoor ride in 
   assert.equal(six.weeks.at(-1).sessions.find((s) => s.protocol).protocol, 'ramp');
 });
 
-test('scheduled ramps cannot be relabelled as the other shared ramp protocol', () => {
+test('scheduled ramps require the full shared progression for the tagged protocol', () => {
   for (const [protocol, other] of [['ramp', 'ramp-lite'], ['ramp-lite', 'ramp']]) {
     const plan = buildPlan({ ...input, ftp: 300, tests: 'beginning', protocol }, data);
     const session = plan.weeks[0].sessions.find((s) => s.protocol);
     const { segments } = expand(sharedSession(session).blocks);
-    const tags = [`zwoTrainer:test:${other}`];
-    assert.equal(plannedProtocol({ tags, segments }), undefined);
-    tags.push(`zwoTrainer:test:${protocol}`);
-    assert.equal(plannedProtocol({ tags, segments })?.id, protocol);
+    const wrong = `zwoTrainer:test:${other}`;
+    const tags = [`zwoTrainer:test:${protocol}`];
+    assert.equal(plannedProtocol({ tags: [wrong], segments }), undefined);
+    assert.equal(plannedProtocol({ tags: [wrong, ...tags], segments })?.id, protocol);
+    for (const index of [1, 5, segments.length - 2]) {
+      assert.equal(plannedProtocol({ tags, segments: segments.toSpliced(index, 1) }), undefined);
+    }
   }
 });
 

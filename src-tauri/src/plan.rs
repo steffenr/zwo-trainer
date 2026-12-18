@@ -191,20 +191,22 @@ fn complete_test(id: &str, segments: &[zwo::Segment]) -> bool {
                 _ => s.kind == "steady",
             });
     }
-    // Exclude the other protocol's SHARED_RAMP_POWERS even when the step counts overlap.
-    let (min_steps, other_easy, other_top) = if id == "ramp" {
-        (15, 0.32, 1.8)
-    } else {
-        (22, 0.4, 2.0)
+    // Match tests.js sharedRampPower even when a missing minute leaves a rising sequence.
+    let (min_steps, easy, top) = match id {
+        "ramp" => (15, 0.4, 2.0),
+        "ramp-lite" => (22, 0.32, 1.8),
+        _ => return false,
     };
     warm.duration == 300
         && cool.duration == 300
         && steps.len() >= min_steps
-        && !(warm.p0 == Some(other_easy) && steps[steps.len() - 1].p0 == Some(other_top))
-        && steps
-            .iter()
-            .all(|s| s.kind == "steady" && s.duration == 60 && s.p0.is_some())
-        && steps.windows(2).all(|p| p[0].p0 < p[1].p0)
+        && warm.p0 == Some(easy)
+        && steps.iter().enumerate().all(|(i, s)| {
+            let expected = easy + (top - easy) * ((i + 1) as f64 / steps.len() as f64);
+            s.kind == "steady"
+                && s.duration == 60
+                && s.p0.is_some_and(|p| (p - expected).abs() <= 1e-6)
+        })
 }
 
 #[cfg(test)]
@@ -328,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_swapped_shared_ramp_protocols() {
+    fn refuses_swapped_and_incomplete_shared_ramps() {
         let root = temp_root();
         for (id, other, easy, top) in [
             ("ramp", "ramp-lite", 0.4, 2.0),
@@ -337,8 +339,8 @@ mod tests {
             let mut weeks = sample();
             let mut steps =
                 vec![json!({"type":"warmup","duration":300,"p0":easy,"p1":easy,"texts":[]})];
-            for i in 1..=22 {
-                let p = easy + (top - easy) * (f64::from(i) / 22.);
+            for i in 1..=25 {
+                let p = easy + (top - easy) * (f64::from(i) / 25.);
                 steps.push(json!({"type":"steady","duration":60,"p0":p,"p1":p,"texts":[]}));
             }
             steps
@@ -347,7 +349,17 @@ mod tests {
             weeks[0][0]["protocol"] = json!(id);
             publish(&root, id, weeks.clone()).unwrap();
             weeks[0][0]["protocol"] = json!(other);
-            assert!(publish(&root, "Swapped", weeks).is_err());
+            assert!(publish(&root, "Swapped", weeks.clone()).is_err());
+            weeks[0][0]["protocol"] = json!(id);
+            weeks[0][0]["blocks"][0]["steps"]
+                .as_array_mut()
+                .unwrap()
+                .remove(5);
+            assert_eq!(
+                publish(&root, "Missing", weeks).unwrap_err(),
+                "Regenerate the incomplete FTP test."
+            );
+            assert!(!root.join("Missing").exists());
         }
         fs::remove_dir_all(root).unwrap();
     }
