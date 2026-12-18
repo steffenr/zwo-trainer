@@ -22,10 +22,11 @@
     &.ftp { stroke: var(--ftp); stroke-dasharray: 6 4; opacity: .45; }
   }
   & .seg { cursor: pointer; }
-  & .seg path { transition: opacity .15s; }
-  & .seg.done path { opacity: var(--seg-done); }
-  & .seg:hover path { opacity: .8; }
-  & .seg.current path { opacity: 1; }
+  /* opacity on the group, not the path: a segment crossing several zones is colour-filled by clipped rects */
+  & .seg { transition: opacity .15s; }
+  & .seg.done { opacity: var(--seg-done); }
+  & .seg:hover { opacity: .8; }
+  & .seg.current { opacity: 1; }
   & .seg-sep { stroke: var(--bg); stroke-opacity: .55; stroke-width: 1; vector-effect: non-scaling-stroke; }
   & .pos-line { stroke: var(--pos); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
   & .done-bar { fill: var(--done); }
