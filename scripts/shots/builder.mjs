@@ -21,7 +21,7 @@ async function checkBuilder(browser, base, check, { theme = 'light', mode = 'wor
   } finally { await context.close(); }
 }
 
-async function checkGrouping({ page, s, button, click }) {
+async function checkGrouping({ page, s, button, click, name }) {
   const mark = (n) => page.getByRole('checkbox', { name: `Select block ${n} for grouping` });
   const repeat = page.getByRole('spinbutton', { name: 'Repetitions' });
   const power = page.getByRole('spinbutton', { name: 'Power · % FTP' });
@@ -44,6 +44,14 @@ async function checkGrouping({ page, s, button, click }) {
   await click(/2 Steady state/);
   await mark(2).check();
   await mark(3).check();
+  await name.clear();
+  for (const [label, invalid, valid] of [['s', '60', '30'], ['Duration · min', '1.5', '2']]) {
+    const field = page.getByRole('spinbutton', { name: label, exact: true });
+    await field.fill(invalid);
+    assert.ok(await button('Group').isDisabled());
+    await field.fill(valid);
+    assert.ok(await button('Group').isEnabled());
+  }
   for (const [field, value] of [[repeat, '10'], [power, '123']]) {
     await field.clear();
     assert.ok(await button('Group').isDisabled());

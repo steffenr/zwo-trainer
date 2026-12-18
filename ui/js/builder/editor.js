@@ -58,6 +58,8 @@ function groupType(b) {
   if (b.repeat > 1) return b.steps[0].type === 'ramp' ? 'bSawtooth' : 'bIntervals';
 }
 
+const markDisabled = (group, checked) => !!group && !checked;
+
 function dragHints(hasPower) {
   const key = OS === 'mac' ? '⌘' : t('bCtrl');
   return [tText(hasPower ? 'bDrag' : 'bDragDuration'), `${tText('bDragFine')} · ${tText('bDragMove', { key })}`];
@@ -71,7 +73,7 @@ function row(b, i, selected, checked) {
   const power = (s) => s.p0 == null ? kind(s) : powerText(s.p0) + (isRamp(s) ? ' → ' + powerText(s.p1) : '');
   return html`<div class="b-row b-block ${selected && 'on'}" data-i="${i}">
     <span class="muted b-handle" aria-hidden="true">⠿</span>
-    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${checked && 'checked'} ${disabled(group && !checked)}>
+    <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${checked && 'checked'} ${disabled(markDisabled(group, checked))}>
     <button class="b-row" data-act="select" aria-pressed="${String(selected)}"
       aria-description="${dragHints(b.steps.some((s) => s.p0 != null)).join(' ')}">
       <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
@@ -295,6 +297,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
   function tools() {
     const marks = marked();
     const group = marks.length > 1 && marks.at(-1) - marks[0] === marks.length - 1 &&
+      (!marks.includes(i) || !q('.b-selected input:invalid, .b-properties input:invalid')) &&
       expand(marks.map((n) => doc.blocks[n]));
     mount(q('.b-tools'), html`<h3>${tHtml('bBlocks')}</h3><span class="grow"></span>
       ${tool('up','moveUp','↑',i === 0)}${tool('down','moveDown','↓',i >= doc.blocks.length - 1)}
@@ -437,7 +440,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
   host.addEventListener('focusout', () => { input = null; });
   host.oninput = ({ target: el }) => {
     if (el.hasAttribute('data-mark')) {
-      if (!el.checked && groupType(doc.blocks[+el.dataset.mark])) el.disabled = true;
+      el.disabled = markDisabled(groupType(doc.blocks[+el.dataset.mark]), el.checked);
       return tools();
     }
     const key = el.dataset.field;
