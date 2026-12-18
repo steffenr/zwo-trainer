@@ -12,7 +12,7 @@ async function checkMixed(browser, base) {
   const fixture = loadFixture();
   const id = 'My Workouts';
   const workouts = Array.from({ length: 82 }, (_, i) => ({
-    ...fixture.library.plans[0].workouts[0], file: id + '/' + i + '.zwo', built: i > 0,
+    ...fixture.library.plans[0].workouts[0], file: id + '/' + i + '.zwo', built: i > 0, linked: i === 1,
     title: i ? 'Tempo ' + (82 - i) : 'Tempo import', duration: i * 60 + 60, zone: i === 1 ? 2 : 3,
   }));
   fixture.library.plans.push({ id, name: 'My workouts', count: workouts.length, kind: 'collection', workouts });
@@ -50,6 +50,9 @@ async function checkMixed(browser, base) {
   await page.getByRole('combobox').selectOption({ label: 'Shortest' });
   assert.deepEqual(await page.getByText(/^Tempo \d+$/).allTextContents(), ['Tempo 81', 'Tempo 80']);
   await button('Z2').click();
+  await button('More actions').click();
+  assert.ok(await button('Edit a copy').isVisible());
+  await s.key('Escape');
   const group = button('Custom Workouts');
   await group.press('Space');
   assert.equal(await group.getAttribute('aria-expanded'), 'false');

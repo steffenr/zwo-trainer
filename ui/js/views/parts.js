@@ -11,7 +11,7 @@ import { wdTag, zoneTag } from '../components/indicators.js';
 import { $, openModal, announce, state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
 
 export {
-  isPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
+  isPlan, fileInPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
   workoutRow, segmentText, zoneBreakdown, workoutPreview,
 };
 
@@ -33,6 +33,7 @@ function isPlan(p) {
   if (state.activePlan === p.id || Object.keys(state.plans?.[p.id]?.entries || {}).length) return true;
   return p.kind !== 'collection';
 }
+const fileInPlan = (file, scan) => isPlan(planById(folderOf(file), scan));
 const planWeeks = (p) => (p.kind === 'plan' && p.weeks ? p.weeks : null);
 const planMeta = (p) => [t('nWorkouts', { n: p.count }), planWeeks(p) ? t('nWeeks', { n: planWeeks(p) }) : null, fmtDur(p.duration)].filter(Boolean).join(' · ');
 /** Workouts of a collection carry fake Week01_DayNN numbers — don't show them. */

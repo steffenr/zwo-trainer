@@ -200,7 +200,7 @@ Each rider has one local draft. Choose **Create workout → Resume editing** to 
 
 **Save** writes a standard `.zwo` to **My Workouts** inside the selected workouts folder. Riders using this folder share the files. Repetitions become individual steps for other apps. The editor restores your groups, targets, cadence and messages when you reopen the file. The workout keeps its full title and punctuation even if the filename needs shortening or different characters.
 
-On a case-insensitive drive, the editor reuses an existing folder such as **my workouts** or **MY WORKOUTS** and keeps its spelling. On a case-sensitive drive these folders stay separate, and the editor saves to **My Workouts**. Editing a saved workout in place keeps its filename even when you change the title, so favorites and ride history still point to it.
+On a case-insensitive drive, the editor reuses an existing folder such as **my workouts** or **MY WORKOUTS** and keeps its spelling. On a case-sensitive drive these folders stay separate, and the editor saves to **My Workouts**. Linked builder workouts still appear under **Custom Workouts** with **Edit a copy**. Saving requires a local **My Workouts** folder.
 
 When saving a new workout or a copy, the editor checks for matching titles across the whole library, including plans and loose files. If the title is in use, confirm the suggested number, such as **Golden Zone: Sweet Spot 3x10min (2)**, or cancel to choose another name. Workouts in plans always open as copies.
 

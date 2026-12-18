@@ -1,11 +1,11 @@
 // Lazy route. Like library.js, imports app and actions only for calls made after boot.
-import { $, $$, library, state, planById, folderOf, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
+import { $, $$, library, state, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
 import { api, loadLibrary, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
 import { selectCustomWorkouts } from './library.js';
-import { intensityChoices, isPlan } from './parts.js';
+import { intensityChoices, fileInPlan } from './parts.js';
 import { html, mount, raw, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
 import { miniProfile, fmtTime, ZONES } from '../render.js';
@@ -92,7 +92,7 @@ async function writeWorkout(root, document, source) {
 export function renderBuilder(host, file) {
   host.className = 'builder';
   const id = state.id, draft = loadDraft(id);
-  if (draft?.source && (!library.exists || draft.root !== library.root || isPlan(planById(folderOf(draft.source.file))))) {
+  if (draft?.source && (!library.exists || draft.root !== library.root || fileInPlan(draft.source.file))) {
     detachDraft(id);
   }
   let cleanup, results, recipe;
@@ -105,7 +105,7 @@ export function renderBuilder(host, file) {
   }
 
   async function begin(document, source = null, resume = false) {
-    if (resume && source && isPlan(planById(folderOf(source.file)))) source = null;
+    if (resume && source && fileInPlan(source.file)) source = null;
     if (!active()) return;
     if (!resume && draft !== null) {
       const previous = draft?.document.name ?? t('bDraftUnreadable');
@@ -127,7 +127,7 @@ export function renderBuilder(host, file) {
         let scan = await api.library();
         if (!active()) return;
         let saved;
-        if (update && !isPlan(planById(folderOf(source.file), scan))) {
+        if (update && !fileInPlan(source.file, scan)) {
           saved = await writeWorkout(target, doc, source);
           if (!saved || !active()) return;
           if (saved.changed) scan = await api.library();
@@ -169,7 +169,7 @@ export function renderBuilder(host, file) {
       const loaded = await api.workout(path);
       if (!active() || cleanup) return;
       if (loaded.editor) {
-        copy ||= isPlan(planById(folderOf(path)));
+        copy ||= fileInPlan(path);
         const { document, source } = loaded.editor;
         if (copy) document.name = t('bCopyOf', { name: document.name });
         return begin(document, copy ? null : source);

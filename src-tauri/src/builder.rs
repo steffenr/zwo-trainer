@@ -502,6 +502,7 @@ mod tests {
                 .collect();
             assert_eq!(built.len(), 1);
             assert_eq!(built[0].file, file);
+            assert!(!built[0].linked);
             let mut edit = library::load(&root, &built[0].file)
                 .unwrap()
                 .editor
@@ -664,6 +665,9 @@ mod tests {
             return; // Windows without permission to create symlinks.
         }
         link.unwrap();
+        let scan = library::Cache::default().scan(&root);
+        let workout = &scan.plans[0].workouts[0];
+        assert!(workout.built && workout.linked);
         assert!(library::load(&root, &file).unwrap().editor.is_none());
         assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
         assert!(root.join(&file).is_symlink());
@@ -671,11 +675,29 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn linked_folder_is_read_only() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_dir as symlink;
+
         let root = temp_root();
-        std::os::unix::fs::symlink(&root, root.join(FOLDER)).unwrap();
+        let file = save(&root, sample(), None).unwrap().file;
+        let original = root.join(".original");
+        fs::rename(root.join(FOLDER), &original).unwrap();
+        let link = symlink(&original, root.join(FOLDER));
+        #[cfg(windows)]
+        if link.as_ref().is_err_and(|e| e.raw_os_error() == Some(1314)) {
+            fs::remove_dir_all(root).unwrap();
+            return; // Windows without permission to create symlinks.
+        }
+        link.unwrap();
+        let scan = library::Cache::default().scan(&root);
+        let workout = &scan.plans[0].workouts[0];
+        assert!(workout.built && workout.linked);
+        assert_eq!(workout.title, sample().name);
+        assert!(library::load(&root, &file).unwrap().editor.is_none());
         assert!(save(&root, sample(), None).is_err());
         fs::remove_dir_all(root).unwrap();
     }
