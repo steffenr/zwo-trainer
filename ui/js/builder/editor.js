@@ -8,7 +8,7 @@ import { Diagram, fmtTime, zoneColor } from '../render.js';
 import { IC } from '../components/icons.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import { zoneBreakdown } from '../views/parts.js';
-import { blockTime, expand, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCue } from './model.js';
+import { blockTime, cueTextError, expand, invalidXml, isRamp, MAX_STEP_SECS, MAX_WORKOUT_SECS, newBlock, single, stats, types, validCueTime } from './model.js';
 
 const kind = (s) => t(types[s.type]);
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -18,10 +18,13 @@ function cueTime(seconds) {
   const [whole, fraction] = decimal.format(seconds).split('.');
   return fmtTime(Number(whole)).padStart(5, '0') + (fraction ? '.' + fraction : '');
 }
-function cueError(cue, duration) {
-  if (!cue.msg.trim()) return t('bEnterMessage');
-  if (!Number.isInteger(duration) || duration <= 0) return t('bInvalid');
-  return validCue(cue, duration) ? '' : t('bCueBefore', { time: cueTime(duration) });
+function cueErrors(cue, duration, badTime = false) {
+  const text = cueTextError(cue.msg);
+  let timing = '';
+  if (badTime) timing = t('bCueTime');
+  else if (!Number.isInteger(duration) || duration <= 0) timing = t('bInvalid');
+  else if (!validCueTime(cue.t, duration)) timing = t('bCueBefore', { time: cueTime(duration) });
+  return { text, timing, warning: [text && t(text), timing].filter(Boolean).join(' ') };
 }
 const disabled = (v) => v && 'disabled';
 const repeatHint = (repeat) => html`<span class="b-repeats small muted" ${!(repeat > 1) && 'hidden'}>${tHtml('bRepeatHint')}</span>`;
@@ -91,11 +94,14 @@ function powerFields(s, watts) {
 }
 
 function messages(s) {
-  return s.texts.map((x, k) => html`<div class="b-row b-cue">
-    <strong>${cueTime(x.t)}</strong><span class="grow">${x.msg}</span>
-    <button class="btn sm ghost" data-act="editCue" data-k="${k}">${tHtml('edit')}</button>
-    <button class="btn sm ghost" data-act="uncue" data-k="${k}">${tHtml('bRemove')}</button>
-    <span class="small b-cue-error">${cueError(x, s.duration)}</span></div>`);
+  return s.texts.map((x, k) => {
+    const { timing, warning } = cueErrors(x, s.duration);
+    return html`<div class="b-row b-cue">
+      <strong>${cueTime(x.t)}</strong><span class="grow">${x.msg}</span>
+      <button class="btn sm ghost" data-act="editCue" data-k="${k}">${tHtml('edit')}</button>
+      <button class="btn sm ghost" data-act="uncue" data-k="${k}">${tHtml('bRemove')}</button>
+      <span class="small b-cue-error" ${timing && 'data-timing'}>${warning}</span></div>`;
+  });
 }
 
 function fields(b, j, watts) {
@@ -127,11 +133,12 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
   const noticeAttr = copyOnly && html`aria-describedby="b-copy-notice"`;
   mount(host, html`<fieldset class="b-row b-head">
     ${tool('back','back','←')}
-    <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" placeholder="${tText('name')}">
+    <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" aria-describedby="title-error" placeholder="${tText('name')}">
     ${tool('undo', 'bUndo', '↶')}${tool('redo', 'bRedo', '↷')}
     ${existing && html`<button class="btn ghost" data-act="saveAs">${tHtml('bSaveAs')}</button>`}
     <button class="btn" data-act="save" ${toolTitle('save', 'save')} ${noticeAttr}>${tHtml('save')}</button>
     <button class="btn primary" data-act="saveRide" ${noticeAttr}>▶ ${tHtml('bRide')}</button>
+    <span class="small b-title-error" id="title-error" role="status"></span>
   </fieldset>
   ${copyOnly && html`<div class="b-draft" id="b-copy-notice">${tHtml('bCopyNotice')}</div>`}
   <div class="card b-overview">
@@ -180,7 +187,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     showForm(true);
     form.dataset.index = index;
     mount(form, html`<label class="grow">${tHtml('bMessage')} · ${kind(step())}
-      <input type="text" name="message" value="${cue?.msg.replace(/\r\n?|\n/g, ' ')}" aria-label="${tText('bMessage')}" required></label>
+      <input type="text" name="message" aria-label="${tText('bMessage')}" aria-describedby="cue-error" required></label>
       <fieldset class="b-row" aria-describedby="cue-error"><legend>${tHtml('bAt')}</legend>
         <label>${tHtml('bMinutes')}<input type="number" name="minutes" value="${min}" min="0" required></label>
         <label>${tHtml('bSeconds')}<input type="number" name="seconds" value="${sec}" min="0" step="any" required></label>
@@ -190,7 +197,11 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       <button type="submit" class="btn primary" data-act="applyCue" disabled>${tHtml(cue ? 'bApply' : 'bAdd')}</button>
       <span class="small b-cue-error" id="cue-error" role="status"></span>
       ${repeatHint(current().repeat)}`);
-    if (cue) validateCueForm();
+    if (cue) {
+      // HTML parsing would replace an invalid NUL in a resumed draft with valid U+FFFD.
+      form.elements.message.defaultValue = cue.msg.replace(/\r\n?|\n/g, ' ');
+      validateCueForm();
+    }
     form.elements.message.focus({ preventScroll: true });
     q('.b-overview').scrollIntoView({ block: 'center' });
   }
@@ -199,14 +210,14 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     const cue = { t: minutes.valueAsNumber * 60 + seconds.valueAsNumber, msg: message.value };
     const badMinutes = !minutes.validity.valid;
     const badSeconds = !seconds.validity.valid || seconds.valueAsNumber >= 60;
-    const tooLate = !badMinutes && !badSeconds && cue.t >= step().duration;
-    message.setAttribute('aria-invalid', String(!cue.msg.trim()));
+    const { text, timing, warning } = cueErrors(cue, step().duration, badMinutes || badSeconds);
+    const tooLate = !badMinutes && !badSeconds && !!timing;
+    message.setAttribute('aria-invalid', String(!!text));
     minutes.setAttribute('aria-invalid', String(badMinutes || tooLate));
     seconds.setAttribute('aria-invalid', String(badSeconds || tooLate));
-    const error = badMinutes || badSeconds ? t('bCueTime') : cueError(cue, step().duration);
-    q('#cue-error').textContent = error;
-    q('[data-act=applyCue]').disabled = !!error;
-    if (!error) return cue;
+    q('#cue-error').textContent = warning;
+    q('[data-act=applyCue]').disabled = !!warning;
+    if (!warning) return cue;
   }
   form.oninput = validateCueForm;
   form.onsubmit = (e) => {
@@ -225,8 +236,12 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
 
   function overview() {
     clearHover();
+    const title = q('[data-field=name]');
+    const titleError = invalidXml(doc.name) ? t('bTitleCharacters') : '';
+    q('#title-error').textContent = titleError;
+    title.setAttribute('aria-invalid', String(!!titleError || !doc.name.trim()));
     const w = expand(doc.blocks, { preview: true });
-    const valid = w?.duration && !w.invalidCue && doc.name.trim() && !q('input:invalid');
+    const valid = w?.duration && !w.invalidCue && !titleError && doc.name.trim() && !q('input:invalid');
     for (const el of $$('[data-act^="save"]', host)) el.disabled = !valid || busy;
     q('[data-act=undo]').disabled = !undo.length;
     q('[data-act=redo]').disabled = !redo.length;
@@ -244,7 +259,8 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     mount(q('.b-extra'), html`<span class="meta">${tHtml('bNP')} ${m.np} W · ${tHtml('bPeak')} ${m.peak} W · ${tHtml('stEnergy')} ${m.kj} kJ</span>
       ${zoneBreakdown(w, { showTime: true })}`);
     const notes = [];
-    if (!valid) notes.push(t('bInvalid'));
+    if (w.invalidCue) notes.push(t('bCheckMessage', w.invalidCue));
+    else if (!valid && !titleError) notes.push(t('bInvalid'));
     if (w.segments[0].type !== 'warmup') notes.push(t('bNoWarm'));
     if (w.segments.at(-1).type !== 'cooldown') notes.push(t('bNoCool'));
     if (m.peak > ftp() * 2 || m.peak > 2000) notes.push(t('bHigh'));
@@ -306,7 +322,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
   function drawMessages() {
     const list = q('.b-cues');
     mount(list, messages(step()));
-    const error = q('.b-cues .b-cue-error:not(:empty)');
+    const error = q('.b-cues [data-timing]') || q('.b-cues .b-cue-error:not(:empty)');
     if (error) list.scrollTop = error.offsetTop + error.offsetHeight - list.clientHeight;
   }
   function checkpoint(before = snapshot()) {
