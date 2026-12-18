@@ -734,7 +734,8 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     }
     if (!e.ctrlKey && !e.metaKey) return;
     const action = shortcuts[e.shiftKey && key === 'z' ? 'Shift+Z' : key.toUpperCase()];
-    if (!action || (['copy','paste'].includes(action) && e.target.matches('input, textarea'))) return;
+    if (!action || (action !== 'save' && e.target.matches(':read-write'))) return;
+    if (action === 'copy' && window.getSelection()?.toString()) return;
     e.preventDefault();
     q('[data-act=' + action + ']')?.click();
   };

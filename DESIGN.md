@@ -330,6 +330,8 @@ See [rising ramps in light mode](docs/sawtooth-light.png) and [descending ramps 
 
 Put the editable title, undo, redo and save controls above the overview card. **Save and ride** is the primary action. Keep one header row even at 900 px. Align duration, TSS, IF and average power on the left, keeping the original duration beside the current duration for generated workouts. Let the gap after average power expand. On the right, place **% FTP / Watts** followed by **Blocks / Time**.
 
+Leave native editing shortcuts to text and number fields. When text is selected, Copy takes the text and preserves the copied block. Keep the Save shortcut available in fields unless the message editor or a dialog is open.
+
 Use the same power unit for the vertical tick labels and target fields. Keep the dashed FTP line at 100%. Pair each target input with a labelled, read-only live conversion. Show both endpoints on a ramp and omit power fields for free rides. Start the horizontal axis at zero elapsed time and adapt the interval to the chart width and duration. In Blocks mode, repeat the parent number where it fits. Bar width always represents duration.
 
 Place the selected step’s duration fields and Add message below the chart. List its messages with their times in a scrollable area that reveals the first timing error when the duration changes. Open the message fields in the same space with focus on the text and the chart in view. Show timing errors beside the affected message and keep the chart visible. Explain the scope of repeated steps beside the repetition count and in the message form.
