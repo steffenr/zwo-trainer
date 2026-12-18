@@ -227,13 +227,18 @@ async function checkResumedEdit(ui) {
   assert.equal(await page.locator('.wrow').count(), 1);
 }
 
+async function checkSavedCopy(page, original, copy) {
+  const row = (title) => page.locator(`.wrow[data-file="My Workouts/${title}.zwo"]`).getByText(title, { exact: true });
+  await row(copy).waitFor();
+  assert.ok(await row(original).isVisible());
+}
+
 async function saveVariation({ page, click, name, button }) {
   assert.equal(await name.inputValue(), 'Variation');
   assert.equal(await button('Save a copy').count(), 0);
   assert.ok(await page.getByText(copyNotice).isVisible());
   await click('Save');
-  await page.locator('.wrow[data-file="My Workouts/Variation.zwo"]').getByText('Variation', { exact: true }).waitFor();
-  assert.ok(await page.locator('.wrow[data-file="My Workouts/Original.zwo"]').getByText('Original', { exact: true }).isVisible());
+  await checkSavedCopy(page, 'Original', 'Variation');
 }
 
 async function checkMissingFolder(ui) {
@@ -365,6 +370,10 @@ async function checkReloadedEdit(browser, base, language) {
   await dialog.getByText('Original (2)', { exact: true }).waitFor();
   await s.key('Escape');
   assert.ok(await page.locator('#ride').isHidden());
+  const loadOriginal = () => page.evaluate((file) => window.__TAURI__.core.invoke('load_workout', { file }), file);
+  assert.deepEqual(await loadOriginal(), fixture.workouts[file]);
+  const library = await page.evaluate(() => window.__TAURI__.core.invoke('scan_library'));
+  assert.deepEqual(library.plans.find((p) => p.id === id).workouts.map((w) => w.file), [file]);
   assert.equal(await name.inputValue(), 'Original');
   assert.equal(await page.locator('[data-field=min]').inputValue(), '1');
   await name.fill('Variation');
@@ -373,8 +382,7 @@ async function checkReloadedEdit(browser, base, language) {
   assert.equal(await name.inputValue(), 'Variation');
   assert.ok(await page.getByText(notice).isVisible());
   await act('save');
-  await page.locator('.wrow[data-file="My Workouts/Variation.zwo"]').getByText('Variation', { exact: true }).waitFor();
-  assert.ok(await page.locator('.wrow[data-file="My Workouts/Original.zwo"]').getByText('Original', { exact: true }).isVisible());
+  await checkSavedCopy(page, 'Original', 'Variation');
 
   await s.open('#/builder/' + encodeURIComponent(file));
   await page.locator('[data-field=min]').fill('1');
@@ -393,7 +401,7 @@ async function checkReloadedEdit(browser, base, language) {
   await s.tick(62_000);
   const history = await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history);
   assert.equal(history[0].file, 'My Workouts/Original (2).zwo');
-  assert.deepEqual(await page.evaluate(async (file) => (await window.__TAURI__.core.invoke('load_workout', { file })).workout, file), workout);
+  assert.deepEqual(await loadOriginal(), fixture.workouts[file]);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -444,8 +452,7 @@ async function checkPlanCopy({ page, s, click, name }) {
   assert.equal(await page.getByRole('button', { name: 'Save a copy' }).count(), 0);
   assert.ok(await page.getByText(copyNotice).isVisible());
   await click('Save');
-  await page.getByText('Shorter again', { exact: true }).waitFor();
-  assert.ok(await page.getByText('Shorter', { exact: true }).isVisible());
+  await checkSavedCopy(page, 'Shorter', 'Shorter again');
 }
 
 async function checkPowerUnits(browser, base) {
