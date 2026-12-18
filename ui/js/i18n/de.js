@@ -106,6 +106,7 @@ export const de = {
   bRecoverAt: 'Speichere deine Änderungen als Kopie. Du findest das Original unter {path}',
   bExists: 'Name schon vergeben. Als Kopie speichern?',
   bSaveAs: 'Kopie speichern',
+  bCopyNotice: 'Beim Speichern dieses Entwurfs entsteht eine neue Datei. Bestehende Workouts bleiben unverändert.',
   bCopyOf: '{name} (Kopie)',
   bImport: 'Nur unterstützte Blöcke, Trittfrequenzen und Hinweise werden kopiert. Weitere XML-Inhalte können verloren gehen. Das Original bleibt unverändert.',
   bTemplate: 'Vorlage verwenden',

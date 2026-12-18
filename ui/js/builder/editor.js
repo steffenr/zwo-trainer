@@ -114,7 +114,7 @@ function fields(b, j, watts) {
     <div class="b-row">${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;
 }
 
-export function editWorkout(host, initial, existing, { back, persist, save, preferences, savePreferences }) {
+export function editWorkout(host, initial, { existing, copyOnly, back, persist, save, preferences, savePreferences }) {
   let watts = preferences?.powerUnit === 'watts';
   let xAxis = preferences?.xAxis === 'blocks' ? 'blocks' : 'time';
   let doc = initial, i = 0, j = 0, clipboard, chart, input, drag, moving, busy = false;
@@ -124,14 +124,16 @@ export function editWorkout(host, initial, existing, { back, persist, save, pref
   const step = () => current().steps[j];
   const snapshot = () => structuredClone({ doc, i, j });
   const marked = () => $$('[data-mark]:checked', host).map((el) => +el.dataset.mark);
+  const noticeAttr = copyOnly && html`aria-describedby="b-copy-notice"`;
   mount(host, html`<fieldset class="b-row b-head">
     ${tool('back','back','←')}
     <input class="grow" type="text" data-field="name" maxlength="100" required aria-label="${tText('name')}" placeholder="${tText('name')}">
     ${tool('undo', 'bUndo', '↶')}${tool('redo', 'bRedo', '↷')}
     ${existing && html`<button class="btn ghost" data-act="saveAs">${tHtml('bSaveAs')}</button>`}
-    <button class="btn" data-act="save" ${toolTitle('save', 'save')}>${tHtml('save')}</button>
-    <button class="btn primary" data-act="saveRide">▶ ${tHtml('bRide')}</button>
+    <button class="btn" data-act="save" ${toolTitle('save', 'save')} ${noticeAttr}>${tHtml('save')}</button>
+    <button class="btn primary" data-act="saveRide" ${noticeAttr}>▶ ${tHtml('bRide')}</button>
   </fieldset>
+  ${copyOnly && html`<div class="b-draft" id="b-copy-notice">${tHtml('bCopyNotice')}</div>`}
   <div class="card b-overview">
     <div class="b-row b-axes">
       <div class="b-metrics grow"></div>

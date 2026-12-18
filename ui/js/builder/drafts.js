@@ -15,10 +15,10 @@ export function loadDraft(id) {
   try {
     const stored = localStorage.getItem(key(id));
     if (stored === null) return null;
-    const { document } = JSON.parse(stored);
+    // Older drafts may be edits. Never restore a source or revision from local storage.
+    const { document, editing } = JSON.parse(stored);
     if (typeof document?.name === 'string' && Array.isArray(document.blocks)) {
-      // Older drafts include a source. Folder changes during storage failures can't be verified on restart.
-      const draft = { document };
+      const draft = { document, editing: editing !== false };
       session.set(id, { draft });
       return draft;
     }
@@ -29,7 +29,7 @@ export function loadDraft(id) {
 export function storeDraft(id, draft) {
   let failed = false;
   try {
-    if (draft) localStorage.setItem(key(id), JSON.stringify({ document: draft.document }));
+    if (draft) localStorage.setItem(key(id), JSON.stringify({ document: draft.document, editing: draft.editing }));
     else localStorage.removeItem(key(id));
   } catch {
     if (!session.get(id)?.failed) toast(t('bDraftError'));
