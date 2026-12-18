@@ -93,6 +93,8 @@ scripts/shots/              every website screenshot (site/img) from the real ui
   rider.mjs                 sample rider "Lena" (history, plan progress, tests) and the fixed clock time NOW
   fixture/                  sample library: make.mjs (definitions → .zwo → Rust scan) → library.json, workouts.json
 docs/releasing.md           release workflow, in-app update signing, releasing by hand (linked from the README)
+docs/workout-builder.md     builder and generator implementation notes: pinned source, attribution, data refresh (linked from the README)
+docs/plan-builder.md        plan builder design references (linked from the README)
 site/                       static website (home, features, download) with dark/light screenshots in site/img; no build step
 .github/workflows/
   ci.yml                    push/PR: tests + clippy + cargo audit + UI syntax + i18n + CSS + markup checks (Linux), tests (macOS, Windows)

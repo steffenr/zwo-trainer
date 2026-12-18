@@ -10,7 +10,7 @@ Build single workouts offline and ride them directly from your own library. No s
 
 **Website:** [steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/) · **Download:** [latest release](https://github.com/steffenr/zwo-trainer/releases/latest) · **License:** [MIT](LICENSE)
 
-- **Plans:** every folder with a weekly schedule is a plan. Ride the workouts in order; done and skipped ones are tracked and the next is always suggested.
+- **Plans:** every folder with a weekly schedule is a plan, or create a 4 to 16 week plan offline around your week. Ride the workouts in order; done and skipped ones are tracked and the next is always suggested.
 - **Workouts:** create, edit and ride individual workouts, with search, length and intensity filters, TSS and favorites.
 - **FTP tests:** Ramp, Ramp Lite, 20-minute, 8-minute and Power Profile, plus test workouts from your library. One click applies the new FTP.
 - **Riders:** profiles with their own FTP, zones, plan progress, history and devices, optionally synced through iCloud Drive, Dropbox or Nextcloud.
@@ -263,7 +263,7 @@ If you restart the app or change the workouts folder, even temporarily, the edit
 - **Current segment:** the target in watts in the ring with % of FTP below it, plus target power, target cadence, segment time with progress bar and time remaining.
 - **Next segment:** watts in the colour of the coming zone (the stripe beside it shows the same), % of FTP, duration and, if set, target cadence.
 
-The intensity control sits next to play/pause. The chart has a watt axis, dims finished segments and draws your live power, cadence and heart-rate lines (each can be switched off; remembered per rider). The clock and readouts scale up in full screen.
+The intensity control sits next to play/pause. The chart has a watt axis, dims finished segments (including those that cross several zones) and draws your live power, cadence and heart-rate lines (each can be switched off; remembered per rider). The clock and readouts scale up in full screen.
 
 **Every bar is coloured by the zones it passes through:** a segment that stays inside one zone has its zone's colour, and one that changes zone (a warm-up from 45 % to 80 % FTP, an interval with steps, a long mixed ride) is drawn in bands, each changing exactly where its power crosses a zone limit. The library rows, the workout preview, the home page and the compact view's graph show the same bands.
 
@@ -492,6 +492,7 @@ Nothing is sent anywhere except what you enable: uploads to the platforms you co
 ## For developers
 
 - **[docs/development.md](docs/development.md):** build from source, commands and tests, supported ZWO elements.
+- **[docs/workout-builder.md](docs/workout-builder.md) and [docs/plan-builder.md](docs/plan-builder.md):** the offline workout and plan generators: pinned source, attribution, data refresh, design references.
 - **[docs/releasing.md](docs/releasing.md):** CI, the release workflow, in-app update signing and releasing by hand.
 - **[AGENTS.md](AGENTS.md):** architecture, conventions and how to test. Read it before changing code.
 - **[DESIGN.md](DESIGN.md):** the visual design system: tokens, typography, components, icons and layout rules.
