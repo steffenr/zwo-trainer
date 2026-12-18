@@ -18,6 +18,11 @@ const experience = ['new', 'one', 'two', 'many'];
 const option = (value, label, selected) => html`<option value="${value}" ${selected === value && 'selected'}>${label}</option>`;
 const choices = (values, selected) => values.map((v) => option(v, tHtml(`builder.${v}`), selected));
 
+function answers({ weaknesses, days, ...rest }) {
+  return JSON.stringify({ ...rest, weaknesses: weaknesses.toSorted(),
+    days: days.map(({ day, minutes, outdoor }) => [day, minutes, !!minutes && outdoor]) });
+}
+
 function defaults() {
   const p = state.settings.builder || {};
   return {
@@ -97,6 +102,7 @@ export function renderBuilder(host, similar) {
   const active = () => host.isConnected && state.id === id;
   let draft = readPlanDraft(id);
   const persist = () => writePlanDraft(id, draft);
+  const stale = () => draft.plan && answers(draft.input) !== answers(draft.generated);
   const fresh = (input = defaults()) => ({ input, step: 0 });
   const session = (el) => draft.plan.weeks[+el.dataset.week].sessions[+el.dataset.index];
   const pending = async (fn) => {
@@ -113,6 +119,7 @@ export function renderBuilder(host, similar) {
 
   function show(focus, open) {
     host.inert = false;
+    if (draft.step === 3 && stale()) draft.step = 2;
     const { input, step, plan } = draft;
     const page = [rider, goal, week][step];
     mount(host, html`<div class="section-head">
@@ -128,6 +135,10 @@ export function renderBuilder(host, similar) {
           <button type="button" class="btn" data-act="again">${tHtml('plAgain')}</button>
           <button class="btn primary" type="submit" data-act="save-plan">${tHtml('plSave')}</button>
         </div><p class="meta">${tHtml('plStartLater')}</p>`}
+        ${page && plan && html`<div class="b-row" id="pl-stale" hidden>
+          <span class="meta">${tHtml('plStale')}</span>
+          <button type="button" class="btn sm" data-act="restore">${tHtml('plRestore')}</button>
+        </div>`}
         <div class="b-row">
           ${step > 0 && html`<button class="btn ghost" type="button" data-act="back">← ${tHtml('back')}</button>`}
           ${page && html`<button class="btn primary" type="submit" data-act="next">${tHtml(step === 2 ? 'plGenerate' : 'plNext')} →</button>`}
@@ -135,14 +146,21 @@ export function renderBuilder(host, similar) {
       </form>
       ${!page && preview(draft, open)}`);
     const form = $('form', host);
+    function updateReview() {
+      if (!page || !plan) return;
+      const changed = stale();
+      const notice = $('#pl-stale', form);
+      if (notice.hidden && changed) announce(t('plStale'));
+      notice.hidden = !changed;
+      if (step === 2) $('[data-act=next]', form).textContent = t(changed ? 'plAgain' : 'plGenerate') + ' →';
+    }
+    updateReview();
     if (step === 2) check(form, input);
     form.onsubmit = (e) => { e.preventDefault(); next(); };
     form.oninput = ({ target: el }) => {
       const { name, value } = el;
       if (name === 'name') plan.name = value;
       else {
-        delete draft.plan;
-        delete draft.undo;
         if (el.dataset.day) {
           const day = +el.dataset.day;
           const type = form.elements['day' + day].value;
@@ -154,6 +172,7 @@ export function renderBuilder(host, similar) {
         else if (name === 'years') input.years = experience.indexOf(value);
         else if (el.type === 'number' || ['weeks', 'intensity'].includes(name)) input[name] = value === '' ? null : +value;
         else input[name] = value;
+        updateReview();
         if (step === 2) {
           form.elements.protocol.disabled = input.tests === 'off';
           check(form, input);
@@ -172,20 +191,25 @@ export function renderBuilder(host, similar) {
   }
 
   async function generate() {
+    // Older previews have no swap count, so confirm before replacing those too.
+    if (draft.plan && draft.swaps !== 0 &&
+        !await confirmDialog(t('plReplace'), t('plLoseSwaps'), t('plAgain'), true)) return;
+    if (!active()) return;
     const data = await engineData();
     if (!active()) return;
     const random = Math.floor(Math.random() * 2 ** 32);
     const seed = random === draft.seed ? (random + 1) >>> 0 : random;
     const plan = buildPlan({ ...draft.input, seed }, data);
     if (draft.plan) plan.name = draft.plan.name;
-    Object.assign(draft, { plan, seed, undo: null });
+    Object.assign(draft, { plan, seed, generated: structuredClone(draft.input), swaps: 0, undo: null });
     go(3);
   }
 
   async function save() {
+    if (draft.step !== 3 || stale()) return;
     const { plan } = draft;
     const submitted = JSON.stringify(draft);
-    const input = structuredClone(draft.input);
+    const input = draft.generated;
     const root = await saveRoot();
     if (!root || !active()) return;
     const shared = plan.weeks.map((w) => ({ ...w, sessions: w.sessions.map(sharedSession) }));
@@ -228,7 +252,7 @@ export function renderBuilder(host, similar) {
     const form = $('form', host);
     if (!form.reportValidity() || $('[data-act=next]', form)?.disabled) return;
     if (draft.step === 3) return pending(save);
-    if (draft.step === 2 && !draft.plan) return pending(generate);
+    if (draft.step === 2 && (!draft.plan || stale())) return pending(generate);
     go(draft.step + 1);
   }
 
@@ -243,12 +267,14 @@ export function renderBuilder(host, similar) {
   }
 
   async function change(el) {
+    if (draft.step !== 3 || stale()) return;
     const week = +el.dataset.week, index = +el.dataset.index;
     const current = session(el);
     const undo = el.dataset.act === 'undo';
     const replacement = undo ? draft.undo.session : swapSession({ ...draft.input, seed: draft.seed }, await engineData(), week, current);
     if (!active()) return;
     if (!replacement) return toast(t('plNone'));
+    if (draft.swaps != null) draft.swaps += undo ? -1 : 1;
     draft.undo = undo ? null : { week, index, session: current };
     draft.plan.weeks[week].sessions[index] = replacement;
     persist();
@@ -259,6 +285,10 @@ export function renderBuilder(host, similar) {
   }
 
   bindActions(host, {
+    restore: () => {
+      draft.input = structuredClone(draft.generated);
+      go(3);
+    },
     reset: () => replace(), back: () => go(draft.step - 1), next, 'save-plan': next,
     again: () => pending(generate), inspect: (el) => inspect(session(el), draft.input.ftp, el),
     swap: (el) => pending(() => change(el)), undo: (el) => pending(() => change(el)),
