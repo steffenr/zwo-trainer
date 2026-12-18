@@ -162,7 +162,16 @@ export function renderBuilder(host, similar) {
     const trigger = document.activeElement;
     host.inert = true;
     try { await fn(); }
-    catch (e) { if (active()) toast(fn === save ? String(e) : t('plEngineError')); }
+    catch (e) {
+      if (!active()) return;
+      if (fn !== save) return toast(t('plEngineError'));
+      const code = String(e).split(' ', 1)[0];
+      const message = ['plUnsafe', 'plDenied', 'plFull', 'plFailed'].includes(code) ? t(code) : String(e);
+      const notice = $('#pl-save-error', host);
+      notice.hidden = false;
+      notice.textContent = message;
+      announce(message);
+    }
     finally {
       host.inert = false;
       if (active() && trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -227,7 +236,8 @@ export function renderBuilder(host, similar) {
           <label class="grow">${tHtml('plName')}<input type="text" name="name" maxlength="55" required value="${plan.name}"></label>
           <button type="button" class="btn" data-act="again">${tHtml('plAgain')}</button>
           <button class="btn primary" type="submit" data-act="save-plan">${tHtml('plSave')}</button>
-        </div><p class="meta">${tHtml('plStartLater')}</p>`}
+        </div><p class="meta">${tHtml('plStartLater')}</p>
+        <p id="pl-save-error" class="meta danger-text" hidden></p>`}
         ${page && plan && html`<div class="b-row" id="pl-stale" hidden>
           <span class="meta">${tHtml('plStale')}</span>
           <button type="button" class="btn sm" data-act="restore">${tHtml('plRestore')}</button>
@@ -283,6 +293,7 @@ export function renderBuilder(host, similar) {
 
   async function save() {
     if (draft.step !== 3 || stale()) return;
+    $('#pl-save-error', host).hidden = true;
     const { plan } = draft;
     const submitted = JSON.stringify(draft);
     const input = draft.generated;
@@ -307,11 +318,11 @@ export function renderBuilder(host, similar) {
     if (JSON.stringify(readPlanDraft(id)) === submitted) writePlanDraft(id, null);
     if (!active()) return;
     host.replaceChildren();
-    if (state.settings.mode !== 'plans') {
-      state.settings.mode = 'plans';
-      await api.saveState();
-    }
     try {
+      if (state.settings.mode !== 'plans') {
+        state.settings.mode = 'plans';
+        await api.saveState();
+      }
       if (!active()) return;
       await loadLibrary({ redraw: false });
       if (!active()) return;

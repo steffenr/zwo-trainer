@@ -534,10 +534,29 @@ async function matrix(language, theme) {
   await page.evaluate(() => { window.__shots.folder = null; });
   await act('save-plan').click();
   assert.ok(await field('name').isVisible());
+  const name = await field('name').inputValue();
   await page.evaluate(() => { window.__shots.folder = '/new'; });
+  for (const [code, message] of [
+    ['plDenied', { en: /write permission/, de: /Schreibrechte/, fr: /droits d’écriture/ }],
+    ['plFull', { en: /free up space/i, de: /Speicherplatz/, fr: /libérez de l’espace/i }],
+    ['plFailed', { en: /try saving again/, de: /erneut zu speichern/, fr: /réessayez/ }],
+    ['plUnsafe', { en: /local workouts folder/, de: /lokalen Workout-Ordner/, fr: /dossier local/ }],
+  ]) {
+    await page.evaluate((code) => { window.__shots.saveError = code + ' native error'; }, code);
+    await act('save-plan').press('Enter');
+    await page.locator('#view').getByText(message[language]).waitFor();
+  }
+  await fit();
+  assert.equal(await field('name').inputValue(), name);
+  assert.equal(await page.locator('[data-act=week]').count(), 16);
+  const reviewed = await page.evaluate(() => {
+    window.__shots.saveError = null;
+    return window.__shots.plan;
+  });
   await act('save-plan').press('Enter');
   await act('start-plan').waitFor();
   const saved = await page.evaluate(() => window.__shots.plan);
+  assert.deepEqual(saved, reviewed);
   assert.equal(saved.root, '/new');
   assert.equal(saved.weeks.at(-1)[0].protocol, 'ramp-lite');
   const ramp = saved.weeks[0][0];
@@ -595,6 +614,7 @@ async function refreshError() {
   await page.evaluate(() => { window.__shots.scanError = 'refresh error'; });
   await act('save-plan').click();
   await page.getByText(/Plan saved in/).first().waitFor();
+  assert.equal(await page.evaluate(() => window.__shots.calls.filter((cmd) => cmd === 'save_plan').length), 1);
   const ramp = await page.evaluate(() => window.__shots.plan.weeks[0].find((s) => s.protocol === 'ramp'));
   assert.equal(ramp.blocks[0].steps[0].p0, .4);
   assert.equal(ramp.blocks.at(-2).steps[0].p0, 2);

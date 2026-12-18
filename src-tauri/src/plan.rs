@@ -15,11 +15,23 @@ pub struct Session {
     blocks: Vec<builder::Block>,
 }
 
+// Keep a stable translation key before the native diagnostic on the string IPC boundary.
+fn save_error(e: io::Error) -> String {
+    use io::ErrorKind::*;
+    match e.kind() {
+        PermissionDenied | ReadOnlyFilesystem => {
+            format!("plDenied Check folder permissions and try again. {e}")
+        }
+        StorageFull | QuotaExceeded => format!("plFull Free up space and try again. {e}"),
+        _ => format!("plFailed Check the workouts folder and try again. {e}"),
+    }
+}
+
 fn write(path: &Path, data: &str) -> Res<()> {
-    let mut file = fs::File::create_new(path).map_err(|e| e.to_string())?;
+    let mut file = fs::File::create_new(path).map_err(save_error)?;
     file.write_all(data.as_bytes())
         .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string())
+        .map_err(save_error)
 }
 
 // fs::rename can replace an empty directory created between a check and publication.
@@ -130,8 +142,8 @@ pub fn save_selected(
     {
         return Err("Workouts folder changed. Choose a local folder again.".into());
     }
-    let root = dir.canonicalize().map_err(|e| e.to_string())?;
-    save(&root, name, overview, weeks, &reserved)
+    let root = dir.canonicalize().map_err(save_error)?;
+    save(&root, name, overview, weeks, &reserved, publish_new)
 }
 
 fn save(
@@ -140,6 +152,7 @@ fn save(
     overview: &str,
     weeks: Vec<Vec<Session>>,
     reserved: &HashSet<String>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Res<Value> {
     // The folder id also becomes a property of the UI's plain progress object.
     if builder::filename(name) != name
@@ -177,9 +190,15 @@ fn save(
     }
     // The scanner skips dot folders, including staging left by a process or power failure.
     let dir = root.join(format!(".plan-{}", uuid::Uuid::new_v4()));
-    fs::create_dir(&dir).map_err(|e| e.to_string())?;
-    let result = stage(&dir, overview, &weeks)
-        .and_then(|_| publish_new(&dir, &dest).map_err(|e| e.to_string()));
+    fs::create_dir(&dir).map_err(save_error)?;
+    let result = stage(&dir, overview, &weeks).and_then(|_| {
+        publish(&dir, &dest).map_err(|e| match e.kind() {
+            io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported => {
+                format!("plUnsafe Cannot publish plan safely. Choose a local workouts folder and try again. {e}")
+            }
+            _ => save_error(e),
+        })
+    });
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&dir);
         if dest.symlink_metadata().is_ok() {
@@ -281,6 +300,7 @@ mod tests {
             OVERVIEW,
             serde_json::from_value(weeks).unwrap(),
             &HashSet::new(),
+            publish_new,
         )
     }
 
@@ -412,11 +432,79 @@ mod tests {
             "Huge",
             &"x".repeat(65537),
             serde_json::from_value(sample()).unwrap(),
-            &HashSet::new()
+            &HashSet::new(),
+            publish_new,
         )
         .is_err());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_publication_explains_recovery_cleans_up_and_allows_retry() {
+        use io::ErrorKind::*;
+        let root = temp_root();
+        for (kind, code) in [
+            (InvalidInput, "plUnsafe"),
+            (Unsupported, "plUnsafe"),
+            (PermissionDenied, "plDenied"),
+            (StorageFull, "plFull"),
+            (Other, "plFailed"),
+        ] {
+            let error = save(
+                &root,
+                "Club",
+                OVERVIEW,
+                serde_json::from_value(sample()).unwrap(),
+                &HashSet::new(),
+                |_, _| Err(kind.into()),
+            )
+            .unwrap_err();
+            assert_eq!(error.split_once(' ').unwrap().0, code);
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        }
+        assert_eq!(
+            publish(&root, "Club", sample()).unwrap(),
+            json!({"id":"Club"})
+        );
+        assert_eq!(library::Cache::default().scan(&root).plans[0].count, 5);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_or_empty_directory_created_during_staging_survives_retry() {
+        for directory in [false, true] {
+            let root = temp_root();
+            let result = save(
+                &root,
+                "Club",
+                OVERVIEW,
+                serde_json::from_value(sample()).unwrap(),
+                &HashSet::new(),
+                |from, to| {
+                    if directory {
+                        fs::create_dir(to)?;
+                    } else {
+                        fs::write(to, "another app")?;
+                    }
+                    publish_new(from, to)
+                },
+            )
+            .unwrap();
+            assert_eq!(result, json!({"suggestion":"Club (2)"}));
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+            assert_eq!(
+                publish(&root, "Club (2)", sample()).unwrap(),
+                json!({"id":"Club (2)"})
+            );
+            let original = root.join("Club");
+            if directory {
+                assert_eq!(fs::read_dir(original).unwrap().count(), 0);
+            } else {
+                assert_eq!(fs::read_to_string(original).unwrap(), "another app");
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
