@@ -1,13 +1,22 @@
 // Generated FTP tests in a shared plan. Ride against the simulated trainer with a different FTP.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { loadPlaywright, loadFixture, helpers, newShotPage, startServer } from './lib.mjs';
-import { protocolById } from '../../ui/js/tests.js';
+import { buildPlan, sharedSession } from '../../ui/js/builder/engine/plan.js';
+import { expand } from '../../ui/js/builder/model.js';
 
-async function checkRide(id, check, theme = 'light', language = 'en') {
+const data = JSON.parse(readFileSync(new URL('../../ui/js/builder/engine/data.json', import.meta.url)));
+
+function scheduled(protocol) {
+  const plan = buildPlan({ goal: 'ftp', ftp: 250, weeks: 4, seed: 1, tests: 'beginning', protocol,
+    days: [{ day: 1, minutes: 75 }] }, data);
+  const { name, blocks } = sharedSession(plan.weeks[0].sessions[0]);
+  return { name, tags: [`zwoTrainer:test:${protocol}`], ...expand(blocks) };
+}
+
+async function checkRide(workout, check, theme = 'light', language = 'en') {
   const fixture = loadFixture();
   const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
-  const workout = protocolById(id).build(250);
-  workout.tags = [`zwoTrainer:test:${id}`];
   const { name, duration, segments } = workout;
   const file = `${plan.id}/Week01_Day01_${name}.zwo`;
   Object.assign(plan.workouts[0], { file, title: name, name, duration, profile: segments.map((s) => [s.duration, s.p0, s.p1]) });
@@ -27,6 +36,22 @@ async function checkRide(id, check, theme = 'light', language = 'en') {
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
   } finally { await context.close(); }
+}
+
+async function steadyRide({ page, s, click, target, profile, file }) {
+  await click('Details');
+  const dialog = page.getByRole('dialog');
+  assert.equal(await dialog.getByRole('slider').getAttribute('aria-valuemax'), '1');
+  await dialog.locator('.seg').click();
+  assert.match(await dialog.innerText(), /70% · 186 W/);
+  await dialog.getByRole('button', { name: 'Start workout' }).click();
+  assert.equal(await target(), 186);
+  await click('Start');
+  await s.tick(2000);
+  await click('Done');
+  const saved = await profile();
+  assert.equal(saved.history[0].file, file);
+  assert.deepEqual(saved.tests, []);
 }
 
 async function openDraft(page, s, protocol) {
@@ -199,14 +224,19 @@ async function outsidePlan({ page, s, button, click, profile, file, plan }) {
 const browser = await loadPlaywright('scripts/shots/plan-ride.mjs').chromium.launch();
 const server = await startServer();
 try {
-  await checkRide('ramp-lite', draftRamp);
-  await checkRide('20min', draftEffort, 'dark', 'fr');
-  await checkRide('ramp', outsidePlan);
-  await checkRide('20min', incomplete);
-  await checkRide('ramp-lite', decline, 'dark');
-  await checkRide('20min', discardAndSkip, 'dark');
-  await checkRide('ramp', accept);
-  console.log('Draft previews and plan rides passed for scheduled tests, FTP choices, progress and trainer targets.');
+  for (const id of [null, 'ramp', 'ramp-lite', '20min', '8min']) {
+    const tags = id ? [`zwoTrainer:test:${id}`] : [];
+    await checkRide({ name: 'Steady', tags, duration: 60,
+      segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] }, steadyRide, id === 'ramp-lite' ? 'dark' : 'light');
+  }
+  await checkRide(scheduled('ramp-lite'), draftRamp);
+  await checkRide(scheduled('20min'), draftEffort, 'dark', 'fr');
+  await checkRide(scheduled('ramp'), outsidePlan);
+  await checkRide(scheduled('20min'), incomplete);
+  await checkRide(scheduled('ramp-lite'), decline, 'dark');
+  await checkRide(scheduled('20min'), discardAndSkip, 'dark');
+  await checkRide(scheduled('ramp'), accept);
+  console.log('Draft previews and plan rides passed for scheduled tests, stray tags, FTP choices, progress and trainer targets.');
 } finally {
   server.close();
   await browser.close();

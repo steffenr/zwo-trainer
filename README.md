@@ -246,7 +246,9 @@ If you restart the app or change the workouts folder, even temporarily, the edit
 - **History:** every result with its change against the previous FTP and a small trend chart.
 - **W/kg and VO2max** need your weight. VO2max comes from 8-minute power (ACSM: `10.8 · W/kg + 7` ml/kg/min) or, after a ramp, from peak power (Hawley & Noakes: `0.01141 · W + 0.435` L/min).
 
-**Tests in your library:** test-themed ZWO files (FTP Test, Ramp Test, Critical Power, Best effort, Benchmarking, …) are recognised automatically, including inside plans. Their free-ride blocks are the all-out efforts (Zwift's convention). Ramp-test files that lack the actual ramp (a known WhatsOnZwift export issue) start the built-in Ramp Test instead.
+**Scheduled tests** use your current FTP in the preview and ride when the file’s test tag matches a complete Ramp Test, Ramp Test Lite or 20-minute test. If the tag is unsupported or the intervals no longer match, zwoTrainer ignores the tag and handles the file like any other library workout.
+
+**Tests in your library:** test-themed ZWO files (FTP Test, Ramp Test, Critical Power, Best effort, Benchmarking, …) are recognised automatically, including inside plans. Their free-ride blocks are the all-out efforts (Zwift's convention). Ramp-test files that lack the actual ramp (a known WhatsOnZwift export issue) offer to start the built-in Ramp Test instead.
 
 ---
 

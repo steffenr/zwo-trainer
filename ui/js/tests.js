@@ -216,9 +216,22 @@ export const PROTOCOLS = [
 
 export const protocolById = (id) => PROTOCOLS.find((p) => p.id === id);
 
-/** Generated plan tests use the current rider's protocol in previews and rides. */
-export function plannedProtocol(workout) {
-  const id = ['ramp', 'ramp-lite', '20min'].find((key) => workout.tags?.includes(`zwoTrainer:test:${key}`));
+/** Match plan.rs::complete_test on the shared file before rebuilding at the current rider's FTP. */
+export function plannedProtocol({ tags, segments }) {
+  const id = ['ramp', 'ramp-lite', '20min'].find((key) => tags?.includes(`zwoTrainer:test:${key}`));
+  if (!id) return;
+  const warm = segments[0], cool = segments.at(-1);
+  if (warm?.type !== 'warmup' || cool?.type !== 'cooldown') return;
+  if (id === '20min') {
+    const durations = [1200, 60, 60, 60, 60, 60, 300, 300, 600, 1200, 600];
+    if (segments.length !== durations.length || !segments.every((s, i) => s.duration === durations[i])) return;
+    if (segments[7].type !== 'maxeffort' || segments[9].type !== 'maxeffort') return;
+  } else {
+    const steps = segments.slice(1, -1);
+    if (warm.duration !== 300 || cool.duration !== 300 || steps.length < (id === 'ramp' ? 15 : 22)) return;
+    if (!steps.every((s, i) => s.type === 'steady' && s.duration === 60 && s.p0 !== null &&
+      (!i || s.p0 > steps[i - 1].p0))) return;
+  }
   return protocolById(id);
 }
 
