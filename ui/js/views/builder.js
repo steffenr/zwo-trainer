@@ -1,6 +1,6 @@
 // Lazy route. Like library.js, imports app and actions only for calls made after boot.
 import { $, $$, library, state, allWorkouts, bounds, ftp, weight, workoutInfo, confirmDialog, choiceDialog, toast, mode } from '../core.js';
-import { api, loadLibrary, saveRoot } from '../app.js';
+import { api, loadLibrary, route, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
@@ -80,6 +80,7 @@ async function writeWorkout(root, document, source) {
     const message = String(e);
     if (source && message.startsWith('Workout changed.')) return { changed: true };
     if (message.startsWith('Cannot create hard link.')) throw t('bHardLink');
+    if (message === 'Cannot publish workout safely.') throw t('bPublish');
     const recovery = 'Original workout kept at ';
     if (message.startsWith(recovery)) {
       await choiceDialog(t('bRestoreFailed'), t('bRecoverAt', { path: message.slice(recovery.length) }), [['ok', t('ok'), 'primary']]);
@@ -155,7 +156,14 @@ export function renderBuilder(host, file) {
         if (!active()) return;
         history.replaceState(null, '', '#/');
         selectCustomWorkouts();
-        await loadLibrary();
+        try {
+          await loadLibrary();
+        } catch {
+          if (state.id !== id) return;
+          route();
+          toast(t('bRefresh', { file: saved.file }));
+          if (!ride) return;
+        }
         if (state.id !== id) return;
         if (ride) await startRide(saved.file, null, saved.workout);
         else toast(t('savedFile', { file: saved.file }));

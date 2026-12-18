@@ -6,6 +6,7 @@ mod garmin;
 mod library;
 mod obc;
 mod plan;
+mod publish;
 mod ride_window;
 mod shifter;
 mod services;

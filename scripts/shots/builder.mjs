@@ -237,7 +237,7 @@ async function checkFolderPickedInPlanner(ui) {
   const { page, s, click } = ui;
   await editOriginal(ui);
   await click('Back');
-  await click('Plans');
+  await s.click('[data-mode=plans]');
   await click('Settings');
   await s.click('#tab-app');
   await page.evaluate(() => { window.__shots.missing = true; });
@@ -678,22 +678,26 @@ async function checkSaving(browser, base, language) {
   const fixture = loadFixture();
   if (language === 'fr') Object.assign(fixture.library, { plans: [], singles: [], exists: false });
   const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture,
-    viewport: [1400, 900], tweakRider: (p) => Object.assign(p.settings, { language, mode: 'workouts', ftp: 250 }),
+    viewport: [1400, 900], tweakRider(p) {
+      p.history = [];
+      Object.assign(p.settings, { language, mode: 'workouts', ftp: 250 });
+    },
   });
   page.setDefaultTimeout(5000);
   const s = helpers(page, base, 'light');
   const act = (a) => s.click('[data-act="' + a + '"]');
   const name = page.getByRole('textbox', { name: language === 'fr' ? 'Nom' : 'Name' });
   const title = 'Golden Zone: Sweet Spot 3x10min';
-  const [copy, changed, retry, links, more] = {
-    en: ['Save a copy', 'Workout changed outside the editor', 'try again', 'hard links', 'More actions'],
-    de: ['Kopie speichern', 'Workout wurde außerhalb des Editors geändert', 'erneut', 'Hardlinks', 'Weitere Aktionen'],
-    fr: ['Enregistrer une copie', 'Séance modifiée en dehors de l’éditeur', 'réessayez', 'liens physiques', 'Plus d’actions'],
+  const [copy, changed, retry, links, unsupported, more] = {
+    en: ['Save a copy', 'Workout changed outside the editor', 'try again', 'hard links', 'another local folder', 'More actions'],
+    de: ['Kopie speichern', 'Workout wurde außerhalb des Editors geändert', 'erneut', 'Hardlinks', 'anderen lokalen Ordner', 'Weitere Aktionen'],
+    fr: ['Enregistrer une copie', 'Séance modifiée en dehors de l’éditeur', 'réessayez', 'liens physiques', 'autre dossier local', 'Plus d’actions'],
   }[language];
   await s.open('#/builder');
   await act('blank');
   await name.fill(title);
   await s.click('[data-type=steady]');
+  await page.locator('[data-field=min]').fill('1');
   await page.locator('[data-field=p0]').fill('90');
   await page.evaluate(() => {
     const { invoke } = window.__TAURI__.core;
@@ -709,7 +713,10 @@ async function checkSaving(browser, base, language) {
     assert.equal(await name.inputValue(), title);
     assert.ok(await page.locator('#ride').isHidden());
   }
-  for (const [error, detail] of [['Disk full', 'Disk full'], ['Cannot create hard link. Operation unsupported.', links]]) {
+  for (const [error, detail] of [
+    ['Disk full', 'Disk full'], ['Permission denied', 'Permission denied'],
+    ['Cannot publish workout safely.', unsupported],
+  ]) {
     await page.evaluate((e) => { window.__shots.error = e; }, error);
     await act('saveRide');
     const text = await page.locator('#toast').innerText();
@@ -735,6 +742,10 @@ async function checkSaving(browser, base, language) {
     .getByRole('button', { name: more }).click();
   await act('build');
   assert.equal(await name.inputValue(), title);
+  await page.evaluate(() => { window.__shots.error = 'Cannot create hard link. Operation unsupported.'; });
+  await act('saveRide');
+  assert.ok((await page.locator('#toast').innerText()).includes(links));
+  assert.ok(await page.locator('#ride').isHidden());
   const recovery = 'My Workouts/' + 'W'.repeat(100) + '.recovery';
   await page.evaluate((path) => { window.__shots.error = 'Original workout kept at ' + path; }, recovery);
   await act('saveRide');
@@ -748,12 +759,16 @@ async function checkSaving(browser, base, language) {
   await dialog.getByRole('button', { name: 'OK' }).click();
   assert.equal(await name.inputValue(), title);
   await page.evaluate(() => { delete window.__shots.error; });
-  // Another app replaces the file as soon as the save succeeds.
+  // The library goes offline after publication and reopening would return different targets.
   await page.evaluate(() => {
     const { invoke } = window.__TAURI__.core;
     window.__TAURI__.core.invoke = async (cmd, args) => {
       if (cmd === 'save_workout' && args.source) throw 'Workout changed. Save a copy.';
       const result = await invoke(cmd, args);
+      if (cmd === 'save_workout') {
+        result.file = 'My Workouts/Golden Zone_ Sweet Spot 3x10min (3).zwo';
+        window.__shots.scanError = 'Library offline';
+      }
       if (cmd === 'load_workout') Object.assign(result.workout.segments[0], { p0: 0.4, p1: 0.4 });
       return result;
     };
@@ -763,13 +778,22 @@ async function checkSaving(browser, base, language) {
   await dialog.getByText(title + ' (3)', { exact: false }).waitFor();
   await s.key('Escape');
   assert.equal(await name.inputValue(), title);
+  assert.ok(await page.locator('#ride').isHidden());
   assert.equal(await page.evaluate(() => window.__shots.ride.target), null);
   await act('saveRide');
   await confirm();
-  await page.getByRole('heading', { name: title + ' (3)' }).waitFor();
-  await page.locator('#btn-play').click();
-  await s.tick(1200);
+  const saved = title + ' (3)';
+  await page.getByRole('heading', { name: saved }).waitFor();
   assert.equal(await page.evaluate(() => window.__shots.ride.target), 225);
+  await page.locator('#btn-play').click();
+  await s.tick(62_000);
+  await dialog.getByRole('heading', { name: saved, exact: true }).waitFor();
+  const history = await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].title, saved);
+  assert.equal(history[0].file, 'My Workouts/Golden Zone_ Sweet Spot 3x10min (3).zwo');
+  assert.equal(history[0].plan, null);
+  assert.equal(history[0].completed, true);
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
   await context.close();
