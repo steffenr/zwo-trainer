@@ -186,14 +186,24 @@ fn complete_test(id: &str, segments: &[zwo::Segment]) -> bool {
                 .iter()
                 .map(|s| s.duration)
                 .eq([60, 60, 60, 60, 60, 300, 300, 600, 1200])
-            && steps[6].kind == "maxeffort"
-            && steps[8].kind == "maxeffort";
+            && steps.iter().enumerate().all(|(i, s)| match i {
+                6 | 8 => s.kind == "maxeffort",
+                _ => s.kind == "steady",
+            });
     }
-    let min_steps = if id == "ramp" { 15 } else { 22 };
+    // Exclude the other protocol's SHARED_RAMP_POWERS even when the step counts overlap.
+    let (min_steps, other_easy, other_top) = if id == "ramp" {
+        (15, 0.32, 1.8)
+    } else {
+        (22, 0.4, 2.0)
+    };
     warm.duration == 300
         && cool.duration == 300
         && steps.len() >= min_steps
-        && steps.iter().all(|s| s.kind == "steady" && s.duration == 60)
+        && !(warm.p0 == Some(other_easy) && steps[steps.len() - 1].p0 == Some(other_top))
+        && steps
+            .iter()
+            .all(|s| s.kind == "steady" && s.duration == 60 && s.p0.is_some())
         && steps.windows(2).all(|p| p[0].p0 < p[1].p0)
 }
 
@@ -314,6 +324,51 @@ mod tests {
             .unwrap()
             .pop();
         assert!(publish(&root, "Truncated", weeks).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_swapped_shared_ramp_protocols() {
+        let root = temp_root();
+        for (id, other, easy, top) in [
+            ("ramp", "ramp-lite", 0.4, 2.0),
+            ("ramp-lite", "ramp", 0.32, 1.8),
+        ] {
+            let mut weeks = sample();
+            let mut steps =
+                vec![json!({"type":"warmup","duration":300,"p0":easy,"p1":easy,"texts":[]})];
+            for i in 1..=22 {
+                let p = easy + (top - easy) * (f64::from(i) / 22.);
+                steps.push(json!({"type":"steady","duration":60,"p0":p,"p1":p,"texts":[]}));
+            }
+            steps
+                .push(json!({"type":"cooldown","duration":300,"p0":easy,"p1":easy*0.8,"texts":[]}));
+            weeks[0][0]["blocks"] = json!([{"repeat":1,"steps":steps}]);
+            weeks[0][0]["protocol"] = json!(id);
+            publish(&root, id, weeks.clone()).unwrap();
+            weeks[0][0]["protocol"] = json!(other);
+            assert!(publish(&root, "Swapped", weeks).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scheduled_twenty_minutes_requires_steady_recovery_between_efforts() {
+        let root = temp_root();
+        let mut weeks = sample();
+        let steady =
+            |duration| json!({"type":"steady","duration":duration,"p0":0.65,"p1":0.65,"texts":[]});
+        let effort = |duration| json!({"type":"maxeffort","duration":duration,"texts":[]});
+        weeks[0][0]["protocol"] = json!("20min");
+        weeks[0][0]["blocks"] = json!([{"repeat":1,"steps":[
+            {"type":"warmup","duration":1200,"p0":0.65,"p1":0.65,"texts":[]},
+            steady(60), steady(60), steady(60), steady(60), steady(60),
+            steady(300), effort(300), steady(600), effort(1200),
+            {"type":"cooldown","duration":600,"p0":0.6,"p1":0.45,"texts":[]}
+        ]}]);
+        publish(&root, "Complete", weeks.clone()).unwrap();
+        weeks[0][0]["blocks"][0]["steps"][8] = effort(600);
+        assert!(publish(&root, "Extra effort", weeks).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

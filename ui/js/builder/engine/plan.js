@@ -3,7 +3,7 @@ import { expand, fromEngine, single, stats } from '../model.js';
 import { GOALS, RIDER_TYPES, athleteModel, levelTargets, keyList, makeWorkout, resolveStyle, sessionX } from './single.js';
 import { clamp, makeRng } from './rng.js';
 import { workoutName } from './naming.js';
-import { protocolById } from '../../tests.js';
+import { protocolById, SHARED_RAMP_POWERS } from '../../tests.js';
 
 const testNames = { ramp: 'Ramp Test', 'ramp-lite': 'Ramp Test Lite', '20min': '20-Minute Test' };
 
@@ -45,7 +45,7 @@ function testSession(day, protocol, ftp) {
 export function sharedSession(session) {
   const { protocol, blocks } = session;
   if (protocol !== 'ramp' && protocol !== 'ramp-lite') return session;
-  const [easy, top] = protocol === 'ramp' ? [.4, 2] : [.32, 1.8];
+  const [easy, top] = SHARED_RAMP_POWERS[protocol];
   const steps = blocks.length - 2;
   const relative = blocks.map(({ steps: [step] }, i) => {
     const power = i > steps ? easy : easy + (top - easy) * (i / steps);
