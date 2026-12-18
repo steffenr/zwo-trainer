@@ -210,7 +210,9 @@ You can save new workouts, copies and updates without hard links if the filesyst
 
 If the workouts folder is missing, choose one when saving. Cancelling or failing to save keeps your draft. Check free space and write permissions, or choose another local folder under **Settings → App** if the current one can’t save safely. Resume the draft and try again.
 
-If the editor can’t restore the original after a failed update, save your edits as a copy. If another app changes the original while your update is being saved, the editor may save your edits and keep the other version separately. In either case, the dialog shows the recovery path. Show hidden files and copy that file to an unused `.zwo` name in **My Workouts**.
+If the original changes or disappears before an update, the editor offers to save your edits as a copy. Also save a copy if the editor can’t restore the original after a failed update.
+
+If the editor detects a change to the original just after saving, or can’t remove the original, your edits are already saved. Whenever a recovery file remains, the dialog shows its path. To see that version in your library, show hidden files and copy it to an unused `.zwo` name in **My Workouts**.
 
 **Save and ride** opens the exact workout you saved, even if the library can’t refresh. Rescan the folder later to see it in the library. Pedal or press Space to start. An ordinary ride does not advance a plan.
 

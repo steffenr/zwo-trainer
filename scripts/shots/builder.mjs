@@ -690,6 +690,12 @@ async function checkSaving(browser, base, language) {
   const act = (a) => s.click('[data-act="' + a + '"]');
   const name = page.getByRole('textbox', { name: language === 'fr' ? 'Nom' : 'Name' });
   const title = 'Golden Zone: Sweet Spot 3x10min';
+  async function resumeDraft(expectedTitle) {
+    await act('back');
+    await act('create-workout');
+    await act('resume');
+    assert.equal(await name.inputValue(), expectedTitle);
+  }
   const [copy, changed, retry, kept, unsupported, more] = {
     en: ['Save a copy', 'Workout changed outside the editor', 'try again', 'Your edits were saved', 'another local folder', 'More actions'],
     de: ['Kopie speichern', 'Workout wurde außerhalb des Editors geändert', 'erneut', 'Deine Änderungen wurden gespeichert', 'anderen lokalen Ordner', 'Weitere Aktionen'],
@@ -730,10 +736,7 @@ async function checkSaving(browser, base, language) {
     assert.equal(await page.evaluate(() => window.__shots.ride.target), null);
   }
   await page.evaluate(() => { delete window.__shots.error; });
-  await act('back');
-  await act('create-workout');
-  await act('resume');
-  assert.equal(await name.inputValue(), original);
+  await resumeDraft(original);
   await act('save');
   await page.getByRole('button', { name: more }).click();
   await act('build');
@@ -743,14 +746,14 @@ async function checkSaving(browser, base, language) {
   await act('saveRide');
   assert.ok((await page.locator('#toast').innerText()).includes(unsupported));
   assert.ok(await page.locator('#ride').isHidden());
-  await act('back');
-  await act('create-workout');
-  await act('resume');
-  assert.equal(await name.inputValue(), title);
+  await resumeDraft(title);
   const recovery = 'My Workouts/' + 'W'.repeat(100) + '.recovery';
   await page.evaluate((path) => { delete window.__shots.error; window.__shots.recovery = path; }, recovery);
   await act('save');
   await dialog.getByText(kept, { exact: false }).waitFor();
+  assert.equal(await dialog.getByRole('heading').innerText(), {
+    en: 'Workout saved', de: 'Workout gespeichert', fr: 'Séance enregistrée',
+  }[language]);
   assert.ok((await dialog.innerText()).includes(recovery));
   await dialog.getByRole('button', { name: 'OK' }).click();
   await page.getByText(title, { exact: true }).waitFor();

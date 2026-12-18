@@ -77,7 +77,7 @@ async function writeWorkout(root, document, source) {
   try {
     const saved = await invoke('save_workout', { root, document, source });
     if (saved.recovery) {
-      await choiceDialog(t('bChanged'), t('bSavedBoth', { path: saved.recovery }), [['ok', t('ok'), 'primary']]);
+      await choiceDialog(t('workoutSaved'), t('bSavedBoth', { path: saved.recovery }), [['ok', t('ok'), 'primary']]);
     }
     return saved;
   } catch (e) {
