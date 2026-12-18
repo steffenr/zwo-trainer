@@ -28,6 +28,75 @@ async function open(theme, language, empty = false) {
   return { page, s, field, act, next, finish };
 }
 
+async function setup() {
+  const { page, field, act, next, finish } = await open('light', 'en');
+  const button = (name) => page.getByRole('button', { name });
+  const focused = (el) => el.evaluate((node) => node === document.activeElement);
+  await act('create-plan').press('Enter');
+  const summary = page.getByRole('status', { name: 'Plan summary' });
+  const radio = (name) => page.getByRole('radio', { name });
+  await field('weight').fill('');
+  await field('hours').fill('5');
+  await radio('Under a year').press('ArrowRight');
+  assert.match(await summary.innerText(), /1–3 years/);
+  assert.match(await summary.innerText(), /5h 00m/);
+  await next();
+  await radio(/Raise FTP/).press('Space');
+  await field('weeks').selectOption('4');
+  await page.getByText('Advanced', { exact: true }).press('Enter');
+  await radio('Polarized').press('Space');
+  await page.getByRole('radio', { name: 'Hard', exact: true }).press('Space');
+  assert.match(await summary.innerText(), /Raise FTP/);
+  assert.match(await summary.innerText(), /Polarized/);
+  assert.match(await summary.innerText(), /Hard/);
+  assert.match(await summary.innerText(), /4 weeks/);
+  await next();
+  await field('tests').selectOption('both');
+  await field('protocol').selectOption('20min');
+  await radio('Saturday · Outdoor').press('Space');
+  await button('Thursday · +15 min').press('Enter');
+  assert.ok(await act('next').isDisabled());
+  assert.match(await summary.innerText(), /3h 30m/);
+  assert.match(await summary.innerText(), /Indoor 2h 00m/);
+  await button('Tuesday · +15 min').press('Enter');
+  assert.ok(await act('next').isEnabled());
+  await radio('Tuesday · Rest').check();
+  await page.reload();
+  await radio('Tuesday · Ride').press('Space');
+  assert.match(await summary.innerText(), /Indoor 2h 15m/);
+  assert.ok(await act('next').isEnabled());
+  assert.equal(await act('save-plan').count(), 0);
+  await button(/1 · Rider/).press('Space');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Rider/ })));
+  await field('ftp').fill('40');
+  await button(/3 · Training week/).press('Enter');
+  assert.ok(await focused(field('ftp')));
+  await page.reload();
+  assert.equal(await field('ftp').inputValue(), '40');
+  await field('ftp').fill('250');
+  await page.reload();
+  await button(/3 · Training week/).press('Enter');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Training week/ })));
+  await next();
+  await act('save-plan').waitFor();
+  await button(/1 · Rider/).press('Enter');
+  await field('ftp').fill('260');
+  assert.ok(await button(/4 · Preview/).isDisabled());
+  await field('ftp').fill('250');
+  await button(/4 · Preview/).press('Space');
+  assert.ok(await focused(page.getByRole('heading', { name: /Create plan · Preview/ })));
+  await button(/3 · Training week/).press('Enter');
+  const more = button('Saturday · +15 min');
+  for (let i = 0; i < 14; i++) await more.press('Enter');
+  assert.ok(await more.isDisabled());
+  for (const day of ['Monday', 'Wednesday', 'Friday', 'Sunday']) await radio(day + ' · Ride').press('Space');
+  assert.match(await summary.innerText(), /Outdoor 5h 00m/);
+  assert.match(await page.getByRole('status').filter({ hasText: 'Every day' }).innerText(), /more than twice/);
+  assert.ok(await act('next').isEnabled());
+  assert.ok(await button(/4 · Preview/).isDisabled());
+  await finish();
+}
+
 async function recovery() {
   const { page, s, field, act, next, finish } = await open('light', 'en');
   const restore = page.getByRole('button', { name: 'Restore previous answers' });
@@ -174,13 +243,15 @@ async function workflow() {
   await field('hours').fill('5');
   await next();
   assert.equal(await field('weeks').inputValue(), '12');
-  await field('goal').selectOption('ftp');
+  await page.getByRole('radio', { name: /Raise FTP/ }).click();
   await act('back').click();
   assert.equal(await field('ftp').inputValue(), '250');
   await next();
   await next();
-  await field('day6').selectOption('outdoor');
-  await field('minutes6').selectOption('120');
+  await page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+  const add = page.getByRole('button', { name: 'Saturday · +15 min' });
+  await add.click();
+  await add.click();
   await field('tests').selectOption('both');
   await field('protocol').selectOption('20min');
   assert.ok(await act('next').isDisabled());
@@ -211,7 +282,9 @@ async function workflow() {
   await page.waitForFunction((previous) => document.querySelector('#view').innerText !== previous, original);
   assert.notEqual(await review(), original);
   await act('back').click();
-  await field('minutes4').selectOption('30');
+  const less = page.getByRole('button', { name: 'Thursday · −15 min' });
+  await less.click();
+  assert.ok(await less.isDisabled());
   assert.equal(await act('save-plan').count(), 0);
   await next();
   await field('name').fill('base-builder-6wk');
@@ -243,13 +316,13 @@ async function workflow() {
   await page.getByText('Create similar plan').click();
   assert.equal(await field('ftp').inputValue(), '250');
   await next();
-  assert.equal(await field('goal').inputValue(), 'ftp');
+  assert.ok(await page.getByRole('radio', { name: /Raise FTP/ }).isChecked());
   await next();
-  assert.equal(await field('minutes4').inputValue(), '30');
+  assert.ok(await less.isDisabled());
   await act('reset').click();
   await page.getByRole('dialog').getByText('Cancel').click();
   await s.tick(300);
-  assert.equal(await field('minutes4').inputValue(), '30');
+  assert.ok(await less.isDisabled());
   await s.click('#btn-profile');
   await s.click('[data-id="p_jo"] [data-act=switch]');
   await page.locator('#plan-filter').selectOption('own');
@@ -290,10 +363,11 @@ async function workflow() {
 
 async function matrix(language, theme) {
   const { page, field, act, next, finish } = await open(theme, language, true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const fit = async () => {
     for (const [width, height] of [[1920,1080], [1360,880], [900,640]]) {
       await page.setViewportSize({ width, height });
-      const overflow = await page.evaluate(() => [...document.querySelectorAll('#view, #view button, #view select, #view label, #view summary')]
+      const overflow = await page.evaluate(() => [...document.querySelectorAll('#view, #view button, #view select, #view label, #view summary, #view fieldset, #view [role=status]')]
         .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText.slice(0, 60)));
       assert.deepEqual(overflow, [], [language, theme, width].join(' '));
     }
@@ -306,10 +380,12 @@ async function matrix(language, theme) {
   await page.locator('summary').press('Enter');
   await fit();
   await next();
-  for (const day of [2, 4, 6]) await field('day' + day).selectOption('rest');
+  for (const day of [2, 4, 6]) await field('day' + day).last().press('ArrowLeft');
   assert.ok(await act('next').isDisabled());
-  await field('day7').selectOption('indoor');
-  await field('minutes7').selectOption('90');
+  await field('day7').first().press('ArrowRight');
+  const add = page.getByRole('button', { name: /\+15 min/ });
+  await add.press('Enter');
+  await add.press('Enter');
   await field('tests').selectOption('both');
   await field('protocol').selectOption('ramp-lite');
   await fit();
@@ -396,6 +472,7 @@ async function refreshError() {
 }
 
 try {
+  await setup();
   await recovery();
   await draftStorage();
   await leaveDuringSave(false);

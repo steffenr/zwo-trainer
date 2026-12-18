@@ -5,6 +5,8 @@ import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { html, mount, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
+import { fmtDur } from '../render.js';
+import { intensityChoices } from './parts.js';
 import { protocolById } from '../tests.js';
 import { weeklyHours } from '../builder/model.js';
 import { planRecipe, readPlanDraft, writePlanDraft, saveRecipe } from '../builder/plans.js';
@@ -15,6 +17,8 @@ import { preview, overview, inspect, weekday, load } from './plan-preview.js';
 
 const steps = ['plRider', 'bGoal', 'plWeek', 'plPreview'];
 const experience = ['new', 'one', 'two', 'many'];
+const styles = { auto: 'plAuto', pyramidal: 'plPyramid', polarized: 'plPolar', sweetspot: 'builder.sweetspot' };
+const tests = { off: 'off', beginning: 'plBeginning', end: 'plEnd', both: 'plBoth' };
 const option = (value, label, selected) => html`<option value="${value}" ${selected === value && 'selected'}>${label}</option>`;
 const choices = (values, selected) => values.map((v) => option(v, tHtml(`builder.${v}`), selected));
 
@@ -34,27 +38,48 @@ function defaults() {
   };
 }
 
+function summary(p) {
+  const minutes = (outdoor) => p.days.reduce((n, d) => n + (d.outdoor === outdoor ? d.minutes : 0), 0);
+  const indoor = minutes(false), outdoor = minutes(true);
+  return html`<div><div class="eyebrow">${tHtml('plRider')}</div>
+      <strong>${p.ftp ?? '–'} W${p.weight != null && html` · ${p.weight} kg`}</strong>
+      ${tHtml(`builder.${experience[p.years]}`)}</div>
+    <div><div class="eyebrow">${tHtml('bGoal')}</div>
+      <strong>${tHtml(`builder.${p.goal}`)} · ${tHtml('nWeeks', { n: p.weeks })}</strong>
+      ${tHtml(styles[p.style])} · ${tHtml(`builder.level${p.intensity}`)}</div>
+    <div><div class="eyebrow">${tHtml('plAvailable')}</div>
+      <strong>${fmtDur((indoor + outdoor) * 60)} · ${tHtml('plUsual', { time: p.hours == null ? '–' : fmtDur(p.hours * 3600) })}</strong>
+      ${tHtml('plIndoor')} ${fmtDur(indoor * 60)} · ${tHtml('plOutdoor')} ${fmtDur(outdoor * 60)}
+      ${p.tests !== 'off' && html`<div>${protocolById(p.protocol).name} · ${tHtml(tests[p.tests])}</div>`}</div>`;
+}
+
 function rider(p) {
   return html`<p class="meta">${tHtml('plLocal')}</p>
     <div class="b-fields">
       <label>FTP (W)<input type="number" name="ftp" min="50" max="600" required value="${p.ftp}"></label>
       <label>${tHtml('weight')} (kg, ${tHtml('plOptional')})<input type="number" name="weight" min="30" max="200" step="0.1" value="${p.weight}"></label>
-      <label>${tHtml('bExperience')}<select name="years">${choices(experience, experience[p.years])}</select></label>
       <label>${tHtml('bHours')}<input type="number" name="hours" min="0" max="168" step="0.1" required value="${p.hours}">
         <small class="muted">${tHtml(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}</small></label>
-    </div>`;
+    </div>
+    <fieldset class="b-choices pl-four"><legend>${tHtml('bExperience')}</legend>
+      ${experience.map((v, i) => html`<label><input type="radio" name="years" value="${v}" ${i === p.years && 'checked'}>
+        ${tHtml(`builder.${v}`)}</label>`)}
+    </fieldset>`;
 }
 
 function goal(p) {
-  return html`<div class="b-fields">
-    <label>${tHtml('bGoal')}<select name="goal">${choices(Object.keys(GOALS), p.goal)}</select></label>
-    <label>${tHtml('plLength')}<select name="weeks">${Array.from({ length: 13 }, (_, i) => option(i + 4, i + 4, p.weeks))}</select></label>
-    </div>
+  return html`<fieldset class="b-choices pl-goals"><legend class="sr-only">${tHtml('bGoal')}</legend>
+      ${Object.keys(GOALS).map((v) => html`<label><input type="radio" name="goal" value="${v}" ${v === p.goal && 'checked'}>
+        <span>${tHtml(`builder.${v}`)}<small>${tHtml(`plGoal.${v}`)}</small></span></label>`)}
+    </fieldset>
+    <label class="pl-length">${tHtml('plLength')}<select name="weeks">${Array.from({ length: 13 }, (_, i) => option(i + 4, i + 4, p.weeks))}</select></label>
     <details><summary>${tHtml('advanced')}</summary>
+      <fieldset class="b-choices pl-four"><legend>${tHtml('plStyle')}</legend>
+        ${Object.entries(styles).map(([v, key]) => html`<label><input type="radio" name="style" value="${v}" ${v === p.style && 'checked'}>
+          ${tHtml(key)}</label>`)}
+      </fieldset>
+      ${intensityChoices(p.intensity)}
       <div class="b-fields">
-        <label>${tHtml('plStyle')}<select name="style">${Object.entries({ auto: 'plAuto', pyramidal: 'plPyramid', polarized: 'plPolar', sweetspot: 'builder.sweetspot' })
-          .map(([v, key]) => option(v, tHtml(key), p.style))}</select></label>
-        <label>${tHtml('intensity')}<select name="intensity">${[1,2,3,4,5].map((v) => option(v, v + ' · ' + t(`builder.level${v}`), p.intensity))}</select></label>
         <label>${tHtml('bRider')}<select name="riderType">${choices(Object.keys(RIDER_TYPES), p.riderType)}</select></label>
       </div>
       <fieldset><legend>${tHtml('bWeak')}</legend><div class="b-row">${Object.keys(WEAKNESSES).map((w) =>
@@ -63,20 +88,29 @@ function goal(p) {
     </details>`;
 }
 
+function dayTile({ day, minutes, outdoor }) {
+  const label = weekday(day);
+  const radio = (name, value, key, checked) => html`<label>
+    <input type="radio" name="${name}${day}" value="${value}" ${checked && 'checked'}
+      aria-label="${label} · ${tText(key)}">${tHtml(key)}</label>`;
+  const adjust = (delta) => html`<button type="button" class="btn sm" data-act="adjust" data-delta="${delta}"
+    aria-label="${label} · ${delta < 0 ? '−' : '+'}15 min"
+    ${(delta < 0 ? minutes <= 30 : minutes >= 300) && 'disabled'}>${delta < 0 ? '−' : '+'}</button>`;
+  return html`<fieldset data-day="${day}"><legend>${label}</legend>
+    <div class="pl-mode">${radio('day', 'rest', 'plRest', !minutes)}${radio('day', 'ride', 'ride', !!minutes)}</div>
+    <div class="pl-ride" ${!minutes && 'hidden'}>
+      ${radio('place', 'indoor', 'plIndoor', !outdoor)}
+      ${radio('place', 'outdoor', 'plOutdoor', outdoor)}
+      <div class="pl-time">${adjust(-15)}<output aria-label="${label} · ${tText('plMax')}">${minutes} min</output>${adjust(15)}</div>
+    </div>
+  </fieldset>`;
+}
+
 function week(p) {
   return html`<p class="meta">${tHtml('plRepeat')}</p>
-    <div class="pl-days">${p.days.map(({ day, minutes, outdoor }) => html`<div>
-      <label>${weekday(day)}<select name="day${day}" data-day="${day}">
-        ${option('rest', tHtml('plRest'), !minutes && 'rest')}
-        ${option('indoor', tHtml('plIndoor'), minutes && !outdoor && 'indoor')}
-        ${option('outdoor', tHtml('plOutdoor'), outdoor && 'outdoor')}
-      </select></label>
-      <select aria-label="${weekday(day)} · ${tText('plMax')}" name="minutes${day}" data-day="${day}" ${!minutes && 'disabled'}>
-        ${Array.from({ length: 19 }, (_, i) => option(30 + i * 15, (30 + i * 15) + ' min', minutes || 60))}
-      </select>
-    </div>`)}</div>
+    <div class="pl-days">${p.days.map(dayTile)}</div>
     <div class="b-fields">
-      <label>${tHtml('ftpTest')}<select name="tests">${Object.entries({ off: 'off', beginning: 'plBeginning', end: 'plEnd', both: 'plBoth' })
+      <label>${tHtml('ftpTest')}<select name="tests">${Object.entries(tests)
         .map(([v, key]) => option(v, tHtml(key), p.tests))}</select></label>
       <label>${tHtml('plTest')}<select name="protocol" ${p.tests === 'off' && 'disabled'}>
         ${['ramp', 'ramp-lite', '20min'].map((v) => option(v, protocolById(v).name, p.protocol))}
@@ -90,9 +124,10 @@ function check(form, p) {
   const total = p.days.reduce((n, d) => n + d.minutes, 0);
   const error = !indoor.length ? t('plNeedIndoor') : !Number.isFinite(needed) ? t('plRampLimit')
     : !indoor.some((d) => d.minutes >= needed) ? t('plNeeds', { n: needed }) : '';
-  const notes = [needed && !error && t('plSlot', { n: needed }), p.days.every((d) => d.minutes) && t('plNoRest'),
-    p.hours && total > p.hours * 120 && t('plBig'), error];
-  $('#pl-check', form).textContent = notes.filter(Boolean).join(' ');
+  const notes = [p.days.every((d) => d.minutes) && t('plNoRest'), p.hours && total > p.hours * 120 && t('plBig')]
+    .filter(Boolean).join(' ');
+  const message = error ? html`<strong class="danger-text">${error}</strong>` : needed > 0 && tHtml('plSlot', { n: needed });
+  mount($('#pl-check', form), html`${message}${notes && html`<div class="warn-text">${notes}</div>`}`);
   $('[data-act=next]', form).disabled = !!error;
 }
 
@@ -117,6 +152,42 @@ export function renderBuilder(host, similar) {
     }
   };
 
+  function updateReview() {
+    const { input, step, plan } = draft;
+    const form = $('form', host);
+    mount($('.pl-summary', host), summary(input));
+    if (step === 2) {
+      form.elements.protocol.disabled = input.tests === 'off';
+      check(form, input);
+    }
+    if (!plan) return;
+    const changed = stale();
+    $('[data-step="3"]', host).disabled = changed;
+    const notice = $('#pl-stale', form);
+    if (notice.hidden && changed) announce(t('plStale'));
+    notice.hidden = !changed;
+    if (step === 2) $('[data-act=next]', form).textContent = t(changed ? 'plAgain' : 'plGenerate') + ' →';
+  }
+
+  function editDay(el) {
+    const tile = el.closest('[data-day]');
+    const d = draft.input.days[+tile.dataset.day - 1];
+    if (el.value === 'rest') {
+      d.lastMinutes = d.minutes;
+      d.minutes = 0;
+    } else if (el.value === 'ride') d.minutes = d.lastMinutes || 60;
+    else if (el.dataset.delta) d.minutes += +el.dataset.delta;
+    else d.outdoor = el.value === 'outdoor';
+    $('.pl-ride', tile).hidden = !d.minutes;
+    $('output', tile).textContent = d.minutes + ' min';
+    const [less, more] = $$('button', tile);
+    less.disabled = d.minutes <= 30;
+    more.disabled = d.minutes >= 300;
+    if (el.disabled) (el === less ? more : less).focus();
+    updateReview();
+    persist();
+  }
+
   function show(focus, open) {
     host.inert = false;
     if (draft.step === 3 && stale()) draft.step = 2;
@@ -126,7 +197,12 @@ export function renderBuilder(host, similar) {
         <a class="back" href="#/">← ${tHtml('allPlans')}</a>
         <button class="btn ghost sm" data-act="reset">${tHtml('plNew')}</button>
       </div>
-      <ol class="pl-steps">${steps.map((key, i) => html`<li aria-current="${i === step ? 'step' : 'false'}">${i + 1} · ${tHtml(key)}</li>`)}</ol>
+      <ol class="pl-steps">${steps.map((key, i) => html`<li>
+        <button data-act="step" data-step="${i}" aria-current="${i === step ? 'step' : 'false'}"
+          ${(i === step || (!plan && i > (draft.visited ?? step))) && 'disabled'}>${i + 1} · ${tHtml(key)}</button>
+      </li>`)}</ol>
+      <div class="${page ? 'pl-setup' : ''}">
+      ${page && html`<aside class="card pl-summary" role="status" aria-label="${tText('plSummary')}"></aside>`}
       <form class="card b-generator">
         <div class="b-row"><h1 tabindex="-1">${tHtml('plCreate')} · ${tHtml(steps[step])}</h1>
           <span class="grow"></span><span class="meta">${state.name}</span></div>
@@ -143,40 +219,22 @@ export function renderBuilder(host, similar) {
           ${step > 0 && html`<button class="btn ghost" type="button" data-act="back">← ${tHtml('back')}</button>`}
           ${page && html`<button class="btn primary" type="submit" data-act="next">${tHtml(step === 2 ? 'plGenerate' : 'plNext')} →</button>`}
         </div>
-      </form>
+      </form></div>
       ${!page && preview(draft, open)}`);
     const form = $('form', host);
-    function updateReview() {
-      if (!page || !plan) return;
-      const changed = stale();
-      const notice = $('#pl-stale', form);
-      if (notice.hidden && changed) announce(t('plStale'));
-      notice.hidden = !changed;
-      if (step === 2) $('[data-act=next]', form).textContent = t(changed ? 'plAgain' : 'plGenerate') + ' →';
-    }
-    updateReview();
-    if (step === 2) check(form, input);
+    if (page) updateReview();
     form.onsubmit = (e) => { e.preventDefault(); next(); };
     form.oninput = ({ target: el }) => {
       const { name, value } = el;
       if (name === 'name') plan.name = value;
       else {
-        if (el.dataset.day) {
-          const day = +el.dataset.day;
-          const type = form.elements['day' + day].value;
-          const duration = form.elements['minutes' + day];
-          duration.disabled = type === 'rest';
-          input.days[day - 1] = { day, minutes: duration.disabled ? 0 : +duration.value, outdoor: type === 'outdoor' };
-        } else if (name === 'weaknesses') input.weaknesses = new FormData(form).getAll(name);
+        if (el.closest('[data-day]')) return editDay(el);
+        if (name === 'weaknesses') input.weaknesses = new FormData(form).getAll(name);
         else if (name === 'cadence') input.cadence = el.checked;
         else if (name === 'years') input.years = experience.indexOf(value);
         else if (el.type === 'number' || ['weeks', 'intensity'].includes(name)) input[name] = value === '' ? null : +value;
         else input[name] = value;
         updateReview();
-        if (step === 2) {
-          form.elements.protocol.disabled = input.tests === 'off';
-          check(form, input);
-        }
       }
       persist();
     };
@@ -185,6 +243,7 @@ export function renderBuilder(host, similar) {
   }
 
   function go(step) {
+    draft.visited = Math.max(step, draft.visited ?? draft.step);
     draft.step = step;
     persist();
     show();
@@ -285,6 +344,12 @@ export function renderBuilder(host, similar) {
   }
 
   bindActions(host, {
+    adjust: editDay,
+    step: (el) => {
+      const step = +el.dataset.step;
+      if (step === 3 && (!draft.plan || stale())) return;
+      if (step < draft.step || $('form', host).reportValidity()) go(step);
+    },
     restore: () => {
       draft.input = structuredClone(draft.generated);
       go(3);

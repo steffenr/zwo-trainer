@@ -298,7 +298,9 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 
 ## Plan builder
 
-Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Use the same card and field spacing as Create workout. The four numbered steps use an underline and `aria-current` for the current step. The seven days wrap to four columns below 1041 px.
+Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Underline the current step and mark it with `aria-current`. Use buttons for visited steps and move focus to the destination heading.
+
+Use Create workout’s radio cards for experience, the nine goals with short descriptions, training style and intensity. Show the live summary to the right of the setup form, above it below 1160 px. Compare weekly availability with usual training time. Keep generated time in Preview. Show seven weekday tiles in one row above 1300 px and wrap to four columns at smaller widths. Label choices and time adjustments by weekday. Disable adjustments at 30 and 300 minutes. Pair a blocking message with a disabled preview button. Keep volume and rest advice in the warning colour.
 
 In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Let translated actions wrap while keeping names and profiles readable.
 
