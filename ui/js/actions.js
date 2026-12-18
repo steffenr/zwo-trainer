@@ -15,7 +15,7 @@ import {
   setJustDone,
 } from './core.js';
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
-import { favs, isFav, isPlan } from './views/parts.js';
+import { favs, isFav, fileInPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
 import { renderHistory } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
@@ -192,13 +192,15 @@ function openMenu(anchor) {
 /** ⋯ menu of a workout row / the preview: favourite, open its folder, show in the file manager, move to the trash. */
 function moreMenu(anchor, file) {
   $('#popover')?.remove();
+  const workout = workoutInfo(file);
+  const editable = workout?.built && !workout.linked && !fileInPlan(file);
   const r = anchor.getBoundingClientRect();
   const pop = document.createElement('div');
   pop.id = 'popover';
   pop.className = 'popover';
   mount(pop, html`
     <button data-act="fav">${isFav(file) ? html`★ ${tHtml('favRemove')}` : html`☆ ${tHtml('favAdd')}`}</button>
-    <button data-act="build">${tHtml(workoutInfo(file)?.built && !isPlan(planById(folderOf(file))) ? 'edit' : 'bEditCopy')}</button>
+    <button data-act="build">${tHtml(editable ? 'edit' : 'bEditCopy')}</button>
     <button data-act="reveal">${tHtml('showIn', { app: PLAT.files })}</button>
     <button data-act="folder">${tHtml('openItsFolder')}</button>
     <hr><button data-act="trash" class="danger-text">${tHtml('trashWorkout', { trash: PLAT.trash })}</button>`);
