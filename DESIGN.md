@@ -310,6 +310,8 @@ Open indoor proposals in the same wide dialog as saved workouts. Place week and 
 
 When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
 
+Keep save errors visible below **Save plan** in the preview and announce the recovery instructions. If only the library refresh fails, show a saved confirmation with the folder name and directions to **Rescan**.
+
 Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
 
 ## Single-workout builder
