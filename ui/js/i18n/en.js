@@ -107,6 +107,7 @@ export const en = {
   bRecoverAt: 'Save your edits as a copy. You can recover the original from {path}',
   bExists: 'Name already used. Save as a copy?',
   bSaveAs: 'Save a copy',
+  bCopyNotice: 'Saving this draft creates a new file. Existing workouts stay unchanged.',
   bCopyOf: '{name} (copy)',
   bImport: 'Only supported blocks, cadence targets and messages are copied. Other XML details may be lost. The original stays unchanged.',
   bTemplate: 'Use a template',

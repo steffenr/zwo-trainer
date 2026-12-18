@@ -214,7 +214,9 @@ If the workouts folder is missing, choose one when saving. Cancelling or failing
 
 **Save and ride** opens the exact workout you saved, even if the library can’t refresh. Rescan the folder later to see it in the library. Pedal or press Space to start. An ordinary ride does not advance a plan.
 
-Use **⋯ → Edit** on a builder workout to update it in place or **Save a copy** to keep both versions. Changing the title in place keeps the file path, favorites and ride history. When you resume a draft after restarting the app or changing the workouts folder, even temporarily, **Save** creates a copy. The same applies if the original now belongs to a plan. If the file changed externally, save a copy. Built-in FTP tests remain separate.
+Use **⋯ → Edit** on a builder workout to update it in place or **Save a copy** to keep both versions. You can resume the edit in the same session and still update the original. Changing the title in place keeps the file path, favorites and ride history. If the file changed externally, save a copy. Built-in FTP tests remain separate.
+
+If you restart the app or change the workouts folder, even temporarily, the editor shows a notice below the save buttons when you resume. The same applies if the folder is missing or the original now belongs to a plan. **Save** and **Save and ride** create a separate file and leave the original unchanged. If the title is in use, confirm the suggested numbered copy or cancel to keep editing. An unused title saves directly.
 
 ---
 

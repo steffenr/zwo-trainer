@@ -106,6 +106,7 @@ export const fr = {
   bRecoverAt: 'Enregistrez vos modifications dans une copie. Vous pouvez récupérer l’original dans {path}',
   bExists: 'Nom déjà utilisé. Enregistrer une copie ?',
   bSaveAs: 'Enregistrer une copie',
+  bCopyNotice: 'Ce brouillon sera enregistré dans un nouveau fichier. Les séances existantes resteront inchangées.',
   bCopyOf: '{name} (copie)',
   bImport: 'Seuls les blocs reconnus, les cadences et les messages sont copiés. Les autres données XML peuvent être perdues. L’original est conservé.',
   bTemplate: 'Utiliser un modèle',

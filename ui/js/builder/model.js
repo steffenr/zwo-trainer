@@ -65,6 +65,7 @@ function firstInvalidCue(blocks) {
       if (k >= 0) return { block: i + 1, step: j + 1, message: k + 1 };
     }
   }
+  return false;
 }
 
 export function expand(blocks, { preview = false } = {}) {

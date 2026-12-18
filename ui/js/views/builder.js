@@ -114,9 +114,12 @@ export function renderBuilder(host, file) {
     }
     if (!active()) return;
     const root = library.root;
-    const persist = (document) => storeDraft(id, { document, source, root });
+    const editing = resume ? draft.editing : !!source;
+    const persist = (document) => storeDraft(id, { document, source, root, editing });
     if (!resume) persist(document);
-    cleanup = editWorkout(host, document, !!source, {
+    cleanup = editWorkout(host, document, {
+      existing: !!source,
+      copyOnly: editing && !source,
       back,
       preferences: state.settings.builder,
       savePreferences,
