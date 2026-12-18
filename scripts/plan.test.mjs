@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { expand, stats } from '../ui/js/builder/model.js';
-import { reservation, buildPlan, swapSession } from '../ui/js/builder/engine/plan.js';
+import { reservation, buildPlan, sharedSession, swapSession } from '../ui/js/builder/engine/plan.js';
+import { plannedProtocol } from '../ui/js/tests.js';
 
 test('reserve the full FTP protocol including conditional ramp cool-down in quarter hours', () => {
   for (const [ftp, expected] of [[250, [30, 60, 75]], [300, [45, 60, 75]], [400, [45, 75, 75]]]) {
@@ -70,6 +71,18 @@ test('even on four or five weeks every selected test replaces an indoor ride in 
   const six = buildPlan({ ...input, weeks: 6, tests: 'end' }, data);
   assert.equal(six.weeks.at(-1).kind, 'recovery');
   assert.equal(six.weeks.at(-1).sessions.find((s) => s.protocol).protocol, 'ramp');
+});
+
+test('scheduled ramps cannot be relabelled as the other shared ramp protocol', () => {
+  for (const [protocol, other] of [['ramp', 'ramp-lite'], ['ramp-lite', 'ramp']]) {
+    const plan = buildPlan({ ...input, ftp: 300, tests: 'beginning', protocol }, data);
+    const session = plan.weeks[0].sessions.find((s) => s.protocol);
+    const { segments } = expand(sharedSession(session).blocks);
+    const tags = [`zwoTrainer:test:${other}`];
+    assert.equal(plannedProtocol({ tags, segments }), undefined);
+    tags.push(`zwoTrainer:test:${protocol}`);
+    assert.equal(plannedProtocol({ tags, segments })?.id, protocol);
+  }
 });
 
 test('reject invalid lengths, days, missing indoor rides and unsupported protocol choices', () => {
