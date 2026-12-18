@@ -36,11 +36,12 @@ import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
 import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
 import { initUpdates } from './updates.js';
+import { detachDraft } from './builder/drafts.js';
 
 // Imported back by actions, riders, devices, connections, views/library, views/tests, views/settings,
 // ride/ride, ride/summary and sync (see the note on import cycles above).
 export {
-  api, route, applyTheme, applyLanguage, THEME_LABEL, pickDir, loadLibrary, applyAppState, setMode, refreshView,
+  api, route, applyTheme, applyLanguage, THEME_LABEL, pickDir, saveRoot, loadLibrary, applyAppState, setMode, refreshView,
 };
 
 // ------------------------------------------------------------------ app state from Rust
@@ -100,19 +101,32 @@ function applyAppState(a) {
 }
 
 /** Scan the workouts folder (scan_library in Rust; cached by mtime) and re-index it. */
-async function loadLibrary() {
-  setLibrary(await api.library());
+async function loadLibrary({ redraw = true } = {}) {
+  renderModeSwitch();
+  const id = state.id, scanned = await api.library();
+  if (state.id !== id) return;
+  setLibrary(scanned);
   indexLibrary();
-  route();
+  if (redraw) route();
 }
 
-/** Ask Rust for a folder (native dialog); resolves the path or null. */
-async function pickDir() {
+/** Ask Rust for a folder. A builder can keep its current screen while saving. */
+async function pickDir({ redraw = true } = {}) {
+  const id = state.id;
   const dir = await invoke('pick_zwo_dir').catch((e) => toast(String(e)));
-  if (!dir) return;
-  setState((await api.appState()).profile);
-  await loadLibrary();
-  toast(t('plansIn', { n: library.plans.length, dir: dir.split(/[\\/]/).pop() }));
+  if (!dir || state.id !== id) return;
+  if (!library.exists || dir !== library.root) detachDraft(id);
+  const { profile } = await api.appState();
+  if (state.id !== id || profile.id !== id) return;
+  setState(profile);
+  await loadLibrary({ redraw });
+  if (state.id !== id) return;
+  if (redraw) toast(t('plansIn', { n: library.plans.length, dir: dir.split(/[\\/]/).pop() }));
+  return dir;
+}
+
+function saveRoot() {
+  return library.exists ? library.root : pickDir({ redraw: false });
 }
 
 // ------------------------------------------------------------------ theme & language
@@ -209,12 +223,24 @@ function afterRoute() {
   setJustDone(null);
 }
 
-/** Render #view for the current hash and mode (plans, workouts, tests, history, plan page). Never called during a ride. */
+let builderCleanup;
+/** Render #view for the current hash and mode. Never called during a ride. */
 function routeView() {
+  builderCleanup?.();
+  builderCleanup = null;
   if (!state) return;
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
-  $('#view').classList.toggle('wide', mode() === 'workouts' && !view);
+  $('#view').classList.toggle('wide', view === 'builder' || view === 'planner' || (mode() === 'workouts' && !view));
+  if (view === 'builder' || view === 'planner') {
+    const host = document.createElement('section');
+    $('#view').replaceChildren(host);
+    const screen = view === 'planner' ? import('./views/planner.js') : import('./views/builder.js');
+    screen.then(({ renderBuilder }) => {
+      if (host.isConnected) builderCleanup = renderBuilder(host, decodeURIComponent(rest.join('/')));
+    }).catch((e) => toast(String(e)));
+    return;
+  }
   if (view === 'history') return renderHistory();
   if (view === 'plan') return renderPlan(decodeURIComponent(rest.join('/')));
   if (mode() === 'tests') return renderTests();

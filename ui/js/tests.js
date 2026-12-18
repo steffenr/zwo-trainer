@@ -136,6 +136,7 @@ export const PROTOCOLS = [
       const m5 = bestAvg(samples, 300);
       const e = effort(samples, '20', 1200);
       if (!e.done) return incomplete(t('effMin', { n: 20 }), e, { m5 }, m5 ? [[t('best5min'), `${m5} W`]] : []);
+      if (!e.power) return { ftp: null, bests: { m5 } };
       return { ftp: Math.round(e.power * 0.95), details: [[t('avg20min'), `${e.power} W`], ['× 0.95', '']], bests: { m20: e.power, m5 } };
     },
   },
@@ -215,6 +216,36 @@ export const PROTOCOLS = [
 
 export const protocolById = (id) => PROTOCOLS.find((p) => p.id === id);
 
+const SHARED_RAMP_POWERS = { ramp: [.4, 2], 'ramp-lite': [.32, 1.8] };
+
+export function sharedRampPower(id, i, steps) {
+  const [easy, top] = SHARED_RAMP_POWERS[id];
+  return easy + (top - easy) * (i / steps);
+}
+
+/** Match plan.rs::complete_test on the shared file before rebuilding at the current rider's FTP. */
+export function plannedProtocol({ tags, segments }) {
+  const matches = ['ramp', 'ramp-lite', '20min'].filter((id) =>
+    tags?.includes(`zwoTrainer:test:${id}`) && completeTest(id, segments));
+  if (matches.length === 1) return protocolById(matches[0]);
+}
+
+function completeTest(id, segments) {
+  const warm = segments[0], cool = segments.at(-1);
+  if (warm?.type !== 'warmup' || cool?.type !== 'cooldown') return false;
+  const steps = segments.slice(1, -1);
+  if (id === '20min') {
+    const durations = [60, 60, 60, 60, 60, 300, 300, 600, 1200];
+    return warm.duration === 1200 && cool.duration === 600 && steps.length === durations.length &&
+      steps.every((s, i) => s.duration === durations[i] && s.type === (i === 6 || i === 8 ? 'maxeffort' : 'steady'));
+  }
+  // A missing minute can leave a rising sequence. Match each shared target, allowing XML rounding.
+  return warm.duration === 300 && cool.duration === 300 && steps.length >= (id === 'ramp' ? 15 : 22) &&
+    warm.p0 === SHARED_RAMP_POWERS[id][0] &&
+    steps.every((s, i) => s.type === 'steady' && s.duration === 60 &&
+      Math.abs(s.p0 - sharedRampPower(id, i + 1, steps.length)) <= 1e-6);
+}
+
 // ------------------------------------------------------------------ VO2max
 /**
  * VO2max estimates (need body weight):
@@ -269,7 +300,7 @@ for (const p of PROTOCOLS) {
 const TEST_RE = /ftp[ _-]*test|ramp[ _-]*test|crit(ical)?[ _-]*power[ _-]*test|power[ _-]*test|best[ _-]*effort|benchmark|verification[ _-]*test/i;
 
 /** Library ZWO files whose theme is a test (title or name). */
-export const isTestWorkout = (w) => TEST_RE.test(`${w.title} ${w.name}`);
+export const isTestWorkout = (w) => !w.built && TEST_RE.test(`${w.title} ${w.name}`);
 
 /** Effort detection, Zwift convention: max efforts are free-ride blocks; exported files sometimes
  *  carry a ≥10-min block at ≥100 % FTP instead — that one must be ridden all-out too, not in ERG. */

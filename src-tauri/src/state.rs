@@ -33,6 +33,7 @@ fn default_settings() -> Value {
         "devices": {},
         "overlay": { "power": true, "cadence": false, "hr": true },
         "bests": {},
+        "builder": { "powerUnit": "percent", "xAxis": "time" },
         "garmin": { "autoOpen": false }
     })
 }
@@ -339,9 +340,33 @@ impl Store {
     }
 
     pub fn zwo_dir(&self) -> PathBuf {
-        let p = self.active_profile();
+        Self::profile_library(&self.active_profile())
+    }
+
+    fn profile_library(p: &Value) -> PathBuf {
         let d = p["settings"]["zwoDir"].as_str().map(str::to_string).unwrap_or_else(default_zwo_dir);
         expand(&d)
+    }
+
+    /// Progress is keyed by folder id, even after a folder has been removed.
+    pub fn plan_target(&self) -> Result<(PathBuf, std::collections::HashSet<String>), String> {
+        let _g = self.lock.lock().unwrap();
+        let doc = self.load()?;
+        let profiles = &doc["profiles"];
+        let root = Self::profile_library(&profiles[doc["activeProfile"].as_str().unwrap_or_default()]);
+        let mut reserved = std::collections::HashSet::new();
+        for profile in profiles.as_object().unwrap().values() {
+            if let Some(plans) = profile["plans"].as_object() {
+                reserved.extend(plans.keys().cloned());
+            }
+            if let Some(kinds) = profile["settings"]["folderKinds"].as_object() {
+                reserved.extend(kinds.iter().filter(|(_, kind)| *kind == "collection").map(|(id, _)| id.clone()));
+            }
+            if let Some(id) = profile["activePlan"].as_str() {
+                reserved.insert(id.to_owned());
+            }
+        }
+        Ok((root, reserved))
     }
 
     // ---------------------------------------------------------------- secrets

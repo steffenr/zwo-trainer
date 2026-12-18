@@ -2,17 +2,27 @@
 // (isPlan, planMeta, showWeekDay), the plan description block, favourites (favs, isFav, starBtn), the plan
 // progress bar, the "W3 D2" tag, one workout row (workoutRow) and one segment in words (segmentText, also
 // the ride chart's tooltip). Imports only core.js and leaf modules, so it is not part of an import cycle.
-import { zoneOf, fmtTime, fmtDur, miniProfile } from '../render.js';
+import { ZONES, FREE_COLOR, zoneBands, zoneOf, fmtTime, fmtDur, miniProfile, Diagram, motionOK } from '../render.js';
 import { renderMarkdown, markdownPlain, smartTrim } from '../markdown.js';
 import { t, pct } from '../i18n/index.js';
-import { html, raw, tHtml, tText } from '../html.js';
+import { html, raw, tHtml, tText, mount } from '../html.js';
+import { closeBtn } from '../components/dialog.js';
 import { wdTag, zoneTag } from '../components/indicators.js';
-import { state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
+import { $, openModal, announce, state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
 
 export {
-  isPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
-  workoutRow, segmentText,
+  isPlan, fileInPlan, planWeeks, planMeta, showWeekDay, descriptionBlock, favs, isFav, starBtn, progressBar, weekDay,
+  workoutRow, segmentText, zoneBreakdown, workoutPreview,
 };
+
+export function intensityChoices(selected) {
+  const levels = [1, 2, 3, 4, 5];
+  if (!levels.includes(selected)) selected = 3;
+  return html`<fieldset class="b-choices"><legend>${tHtml('intensity')}</legend>
+    ${levels.map((n) => html`<label><input type="radio" name="intensity" value="${n}" ${n === selected && 'checked'}>
+      ${tHtml(`builder.level${n}`)}</label>`)}
+  </fieldset>`;
+}
 
 /** Folder shown under Plans? Rider override first, then folders already ridden as a plan, then
  *  the library's guess (≥ 2 weeks = plan, otherwise a collection that lives in Workouts only). */
@@ -23,6 +33,7 @@ function isPlan(p) {
   if (state.activePlan === p.id || Object.keys(state.plans?.[p.id]?.entries || {}).length) return true;
   return p.kind !== 'collection';
 }
+const fileInPlan = (file, scan) => isPlan(planById(folderOf(file), scan));
 const planWeeks = (p) => (p.kind === 'plan' && p.weeks ? p.weeks : null);
 const planMeta = (p) => [t('nWorkouts', { n: p.count }), planWeeks(p) ? t('nWeeks', { n: planWeeks(p) }) : null, fmtDur(p.duration)].filter(Boolean).join(' · ');
 /** Workouts of a collection carry fake Week01_DayNN numbers — don't show them. */
@@ -87,16 +98,72 @@ function workoutRow(w, { status, isNext, locked, free, showFolder, note, favTool
   </div>`;
 }
 
-function targetText(s, mult = 1) {
+function targetText(s, watts) {
   if (s.p0 === null) return s.type === 'maxeffort' ? t('maxEffort') : t('freeRide');
-  const a = Math.round(s.p0 * 100 * mult), b = Math.round(s.p1 * 100 * mult);
-  const wa = Math.round(s.p0 * ftp() * mult), wb = Math.round(s.p1 * ftp() * mult);
+  const a = Math.round(s.p0 * 100), b = Math.round(s.p1 * 100);
+  const wa = Math.round(s.p0 * watts), wb = Math.round(s.p1 * watts);
   return a === b ? `${pct(a)} · ${wa} W` : `${pct(`${a}–${b}`)} · ${wa}–${wb} W`;
 }
 
 /** One segment in words (name, type, duration, target, cadence, zone): chart tooltip and preview line. */
-function segmentText(s) {
-  const kind = tHtml({ steady: 'segSteady', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'segOn', off: 'segOff', freeride: 'freeRide', maxeffort: 'maxEffort' }[s.type] || 'segment');
+function segmentText(s, watts = ftp()) {
+  const kind = tHtml({ steady: 'segSteady', recovery: 'bRecovery', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'segOn', off: 'segOff', freeride: 'freeRide', maxeffort: 'maxEffort' }[s.type] || 'segment');
   const z = s.p0 !== null ? zoneOf((s.p0 + s.p1) / 2, bounds()) : null;
-  return html`<b>${s.label}${s.reps > 0 && ` (${s.rep}/${s.reps})`}</b> ${kind} · ${fmtTime(s.duration)} · ${targetText(s)}${s.cadence > 0 && ` · ${s.cadence} rpm`}${z && html` · <span style="color:var(--z${z.id}-ink)">${z.short} ${z.name}</span>`}`;
+  return html`<b>${s.label}${s.reps > 0 && ` (${s.rep}/${s.reps})`}</b> ${kind} · ${fmtTime(s.duration)} · ${targetText(s, watts)}${s.cadence > 0 && ` · ${s.cadence} rpm`}${z && html` · <span style="color:var(--z${z.id}-ink)">${z.short} ${z.name}</span>`}`;
+}
+
+/** Shared presentation only. The caller supplies the FTP and binds its own actions. */
+function workoutPreview(workout, watts, { eyebrow, title, meta, tools, details, actions }) {
+  const count = workout.segments.length;
+  const modal = openModal(html`
+    <div class="pv-head">
+      <div><div class="eyebrow">${eyebrow}</div><h2>${title}</h2><div class="meta">${meta}</div></div>
+      <div class="pv-tools">${tools}${closeBtn()}</div>
+    </div>
+    <div class="pv-diagram" ${count > 0 && html`tabindex="0" role="slider" aria-label="${tText('segment')}"
+      aria-valuemin="1" aria-valuemax="${count}" aria-valuenow="1"`}></div>
+    <div class="seg-info muted">${tHtml('tapSegment', { ftp: watts })}</div>
+    ${zoneBreakdown(workout)}
+    ${details}
+    ${actions && html`<div class="modal-actions">${actions}</div>`}`, 'wide');
+
+  const chart = $('.pv-diagram', modal);
+  const info = $('.seg-info', modal);
+  let selected = 0;
+  function select(i) {
+    selected = i;
+    d.highlight(i);
+    mount(info, segmentText(workout.segments[i], watts));
+    const value = `${i + 1}/${count} · ${info.textContent.trim()}`;
+    chart.setAttribute('aria-valuenow', i + 1);
+    chart.setAttribute('aria-valuetext', value);
+    announce(value);
+  }
+  const d = new Diagram(chart, workout, { bounds: bounds(), ftp: watts, onSelect: select });
+  chart.onfocus = () => select(selected);
+  chart.onkeydown = (e) => {
+    const next = { ArrowRight: selected + 1, ArrowUp: selected + 1, ArrowLeft: selected - 1,
+      ArrowDown: selected - 1, Home: 0, End: count - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    if (next >= 0 && next < count) select(next);
+  };
+  if (motionOK()) d.segEls.forEach((g, i) => { g.style.animationDelay = `${80 + Math.min(i, 30) * 12}ms`; g.classList.add('grow'); });
+  return modal;
+}
+
+/** Seconds per zone of a workout, for the zone bar and legend in the editor and workout preview. */
+function zoneBreakdown(workout, { showTime = false } = {}) {
+  const secs = [0, 0, 0, 0, 0];
+  let free = 0;
+  for (const s of workout.segments) {
+    if (s.p0 === null) { free += s.duration; continue; }
+    // Count even the narrow bands merged away for display in the chart.
+    for (const { id, from, to } of zoneBands(s, bounds(), 0)) secs[id - 1] += (to - from) * s.duration;
+  }
+  const total = workout.duration || 1;
+  return html`<div class="zones-bar">${ZONES.map((z, i) => secs[i] > 0 && html`<i style="flex:${secs[i]};background:${z.color}" title="${z.short} ${z.name}: ${fmtTime(secs[i])}"></i>`)}${free > 0 && html`<i style="flex:${free};background:${FREE_COLOR}" title="${tText('freeRide')} ${fmtTime(free)}"></i>`}</div>
+  <div class="zones-legend">${ZONES.map((z, i) => html`<span><i style="background:${z.color}"></i>${z.short} ${z.name}
+    ${showTime && fmtTime(secs[i])} <b>${pct(Math.round((secs[i] / total) * 100))}</b></span>`)}
+    ${showTime && free > 0 && html`<span><i style="background:${FREE_COLOR}"></i>${tHtml('freeRide')} ${fmtTime(free)}</span>`}</div>`;
 }

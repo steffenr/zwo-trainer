@@ -23,7 +23,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "multipart", "form", "query", "http2"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Builder metadata must reproduce the exact XML, including fractional FTP targets.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 roxmltree = "0.21"
 btleplug = "0.13"
 tokio = { version = "1", features = ["sync", "time", "macros", "rt", "rt-multi-thread"] }

@@ -80,8 +80,8 @@ const maxHr = () => Number(state.settings.maxHr) || 185;
 const weight = () => Number(state.settings.weight) || null;
 const wkg = (w) => (weight() && w ? (w / weight()).toFixed(2) : null);
 const mode = () => (['workouts', 'tests'].includes(state.settings.mode) ? state.settings.mode : 'plans');
-const planById = (id) => library.plans.find((p) => p.id === id);
-const allWorkouts = () => [...library.singles, ...library.plans.flatMap((p) => p.workouts)];
+const planById = (id, { plans } = library) => plans.find((p) => p.id === id);
+const allWorkouts = ({ singles, plans } = library) => [...singles, ...plans.flatMap((p) => p.workouts)];
 
 let workoutIndex = new Map();
 const workoutInfo = (file) => workoutIndex.get(file);

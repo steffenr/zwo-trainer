@@ -6,6 +6,7 @@
 // Import cycles with app.js (api, route, setMode …) and with the views (they bind their actions here, and
 // actions open the preview or redraw the history). Safe because nothing from those modules is used while
 // this module is evaluated: VIEW_ACTIONS only holds functions that run on a click.
+import { saveRecipe } from './builder/plans.js';
 import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
 import { html, tHtml, mount } from './html.js';
@@ -14,7 +15,7 @@ import {
   setJustDone,
 } from './core.js';
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
-import { favs, isFav } from './views/parts.js';
+import { favs, isFav, fileInPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
 import { renderHistory } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
@@ -45,6 +46,8 @@ const VIEW_ACTIONS = {
   'ride-free': (el) => startRide(el.dataset.file, null),
   'start-plan': (el) => activatePlan(el.dataset.plan),
   'restart-plan': (el) => { delete state.plans[el.dataset.plan]; return activatePlan(el.dataset.plan); },
+  'create-workout': () => { location.hash = '#/builder'; },
+  'create-plan': (el) => { location.hash = '#/planner' + (el.dataset.plan ? '/' + encodeURIComponent(el.dataset.plan) : ''); },
   'mode-workouts': () => setMode('workouts'),
   'pause-plan': async () => {
     if (await confirmDialog(t('leavePlanQ'), t('leavePlanText'), t('leavePlan'))) { state.activePlan = null; await api.saveState(); route(); }
@@ -189,12 +192,15 @@ function openMenu(anchor) {
 /** ⋯ menu of a workout row / the preview: favourite, open its folder, show in the file manager, move to the trash. */
 function moreMenu(anchor, file) {
   $('#popover')?.remove();
+  const workout = workoutInfo(file);
+  const editable = workout?.built && !workout.linked && !fileInPlan(file);
   const r = anchor.getBoundingClientRect();
   const pop = document.createElement('div');
   pop.id = 'popover';
   pop.className = 'popover';
   mount(pop, html`
     <button data-act="fav">${isFav(file) ? html`★ ${tHtml('favRemove')}` : html`☆ ${tHtml('favAdd')}`}</button>
+    <button data-act="build">${tHtml(editable ? 'edit' : 'bEditCopy')}</button>
     <button data-act="reveal">${tHtml('showIn', { app: PLAT.files })}</button>
     <button data-act="folder">${tHtml('openItsFolder')}</button>
     <hr><button data-act="trash" class="danger-text">${tHtml('trashWorkout', { trash: PLAT.trash })}</button>`);
@@ -206,6 +212,7 @@ function moreMenu(anchor, file) {
   const act = (fn) => async () => { close(); await fn(); };
   bindActions(pop, {
     fav: act(async () => { await toggleFav(file); refreshView(); }),
+    build: act(() => { location.hash = '#/builder/' + encodeURIComponent(file); }),
     reveal: act(() => openExternal('reveal_in_library', { rel: file })),
     folder: act(async () => { const f = folderOf(file); if (mode() !== 'workouts') await setMode('workouts'); wf.folder = f && planById(f) ? f : '@singles'; route(); }),
     trash: act(() => trashItem(file, false)),
@@ -225,6 +232,7 @@ async function trashItem(rel, isFolder) {
   const inFolder = (f) => (isFolder ? f.startsWith(`${rel}/`) : f === rel);
   state.favorites = favs().filter((f) => !inFolder(f));
   if (isFolder) {
+    saveRecipe(rel, null);
     delete state.plans[rel];
     if (state.activePlan === rel) state.activePlan = null;
     if (wf.folder === rel) wf.folder = '';

@@ -1,5 +1,5 @@
 // SVG rendering: zone colours, workout diagram, mini profiles and the power gauge.
-import { t } from './i18n/index.js';
+import { t, pct as percent } from './i18n/index.js';
 import { maxPOf, segmentPoints } from './compact.js';
 
 // Zone colours follow the classic Zwift / WhatsOnZwift palette.
@@ -155,7 +155,7 @@ function paintSegment(parent, shape, bands, bandRect) {
  * the completed bar and the live overlay lines (power, cadence, heart rate).
  */
 export class Diagram {
-  constructor(container, workout, { bounds, ftp, maxHr = 185, overlay = { power: true }, onSelect } = {}) {
+  constructor(container, workout, { bounds, ftp, maxHr = 185, overlay = { power: true }, onSelect, axes } = {}) {
     this.c = container;
     this.w = workout;
     this.bounds = bounds;
@@ -166,16 +166,16 @@ export class Diagram {
     this.W = 1000;
     this.H = 220;
     this.top = 22;
-    this.draw();
+    this.draw(axes);
   }
 
   get scale() { return this.adjust || 1; }
 
   /** Build the static SVG: grid, FTP line, one path per segment, axis labels. Called once per workout. */
-  draw() {
+  draw(axes) {
     const { W, H, top } = this;
-    const total = this.w.duration || 1;
-    const maxP = Math.max(1.2, ...this.w.segments.map((s) => Math.max(s.p0 ?? 0, s.p1 ?? 0))) * 1.08;
+    const total = axes?.duration ?? (this.w.duration || 1);
+    const maxP = axes?.maxP ?? Math.max(1.2, ...this.w.segments.map((s) => Math.max(s.p0 ?? 0, s.p1 ?? 0))) * 1.08;
     this.maxP = maxP;
     const y = (p) => H - (p / maxP) * (H - top);
     const x = (sec) => (sec / total) * W;
@@ -198,27 +198,30 @@ export class Diagram {
     this.labels = labels;
     const pct = (v) => `${((v / W) * 100).toFixed(3)}%`;
 
-    // grid: watt axis (HTML labels, nice steps) + FTP line
-    const maxW = maxP * (this.ftp || 250);
-    const step = [20, 25, 40, 50, 80, 100, 150, 200, 250, 500].find((st) => maxW / st <= 5) || 500;
+    // The grid uses the displayed unit. Segment geometry stays in fractions of FTP.
+    const asPercent = axes?.powerUnit === 'percent';
+    const unit = asPercent ? 100 : this.ftp || 250;
+    const max = maxP * unit;
+    const step = asPercent ? [25, 50, 100].find((n) => max <= n * 6) || 100
+      : [20, 25, 40, 50, 80, 100, 150, 200, 250, 500].find((st) => max / st <= 5) || 500;
     const axis = document.createElement('div');
     axis.className = 'dg-yaxis';
-    for (let w = 0; w <= maxW; w += step) {
-      const f = w / (this.ftp || 250);
-      if (w > 0) el('line', { x1: 0, x2: W, y1: y(f), y2: y(f), class: 'grid' }, svg);
+    for (let value = 0; value <= max; value += step) {
+      const f = value / unit;
+      if (value > 0) el('line', { x1: 0, x2: W, y1: y(f), y2: y(f), class: 'grid' }, svg);
       const lab = document.createElement('span');
-      lab.textContent = w;
+      lab.textContent = asPercent ? percent(value) : axes?.powerUnit === 'watts' ? t('bWattsShort', { n: value }) : value;
       lab.style.top = `${(y(f) / H) * 100}%`;
       axis.append(lab);
     }
     stage.append(axis);
-    el('line', { x1: 0, x2: W, y1: y(1), y2: y(1), class: 'grid ftp' }, svg);
+    const ftpLine = el('line', { x1: 0, x2: W, y1: y(1), y2: y(1), class: 'grid ftp' }, svg);
 
+    const time = axes?.xAxis === 'time';
     this.segEls = this.w.segments.map((s, i) => {
-      const a = s.p0 ?? 0.5, b = s.p1 ?? 0.5;
       const x0 = x(s.start), x1 = x(s.start + s.duration);
       const g = el('g', { class: 'seg', 'data-i': i }, svg);
-      paintSegment(g, `M${x0},${H} L${x0},${y(a)} L${x1},${y(b)} L${x1},${H} Z`, zoneBands(s, this.bounds), (band) => {
+      paintSegment(g, this.segmentPath(s), zoneBands(s, this.bounds), (band) => {
         const bx = x(s.start + band.from * s.duration), bw = x(s.start + band.to * s.duration) - bx;
         return { x: bx, y: 0, width: bw, height: H };
       });
@@ -230,14 +233,17 @@ export class Diagram {
       }
       g.addEventListener('click', (e) => { e.stopPropagation(); this.onSelect?.(i, s); });
       // labels below — hidden by fitLabels() when the segment is too narrow on screen
-      const lab = document.createElement('span');
-      lab.style.left = pct(x0); lab.style.width = pct(x1 - x0);
-      lab.textContent = s.reps ? `${s.label}${toSup(s.rep)}` : s.label;
-      labels.append(lab);
+      if (!time) {
+        const lab = document.createElement('span');
+        lab.style.left = pct(x0); lab.style.width = pct(x1 - x0);
+        lab.textContent = s.reps ? `${s.label}${toSup(s.rep)}` : s.label;
+        labels.append(lab);
+      }
       el('line', { x1: x0, x2: x0, y1: top - 4, y2: H, class: 'seg-sep' }, svg);
       return g;
     });
 
+    if (axes?.powerUnit) svg.append(ftpLine);
     this.traces = {
       hr: el('polyline', { class: 'trace trace-hr', points: '' }, svg),
       cadence: el('polyline', { class: 'trace trace-cad', points: '' }, svg),
@@ -248,13 +254,38 @@ export class Diagram {
     this.done = el('rect', { x: 0, y: H - 4, width: 0, height: 4, class: 'done-bar' }, svg);
     this.pos = el('line', { x1: 0, x2: 0, y1: 0, y2: H, class: 'pos-line' }, svg);
     this.ro?.disconnect();
-    this.ro = new ResizeObserver(() => this.fitLabels());
+    this.ro = new ResizeObserver(() => {
+      if (time) this.timeLabels(total);
+      else this.fitLabels(labels);
+      if (axes?.xAxis) this.fitLabels(freeLayer);
+    });
     this.ro.observe(this.c);
   }
 
+  segmentPath(s) {
+    const { x, y, H } = this;
+    const x0 = x(s.start), x1 = x(s.start + s.duration);
+    return `M${x0},${H} L${x0},${y(s.p0 ?? 0.5)} L${x1},${y(s.p1 ?? 0.5)} L${x1},${H} Z`;
+  }
+
+  timeLabels(total) {
+    const width = this.labels.clientWidth;
+    const intervals = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200];
+    const step = intervals.find((n) => n * width >= 120 * total) || 43200;
+    this.labels.replaceChildren();
+    for (let sec = 0; sec <= total; sec += step) {
+      if (sec !== total && (total - sec) * width < 64 * total) break;
+      const lab = document.createElement('span');
+      lab.textContent = step < 60 ? t('bSecondsShort', { n: sec }) : t('bMinutesShort', { n: sec / 60 });
+      if (sec === total) lab.style.right = '0';
+      else lab.style.left = `${100 * sec / total}%`;
+      this.labels.append(lab);
+    }
+  }
+
   /** Show a segment label only if it fits its segment's on-screen width. */
-  fitLabels() {
-    for (const lab of this.labels.children) {
+  fitLabels(layer) {
+    for (const lab of layer.children) {
       lab.classList.remove('hide');
       if (lab.clientWidth < 22 || lab.scrollWidth > lab.clientWidth + 1) lab.classList.add('hide');
     }

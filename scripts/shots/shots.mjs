@@ -38,8 +38,43 @@ const mode = (m, more) => (p) => { p.settings.mode = m; more?.(p); };
 export default [
   // ---------------------------------------------------------------- screens (1600 × 1000 frames)
   { name: 'home', about: 'Plans home: active plan, up next, plan cards', async run(s) { await s.open(); } },
+  {
+    name: 'planner', about: 'Offline plan preview with indoor and outdoor load, recovery weeks and workout profiles',
+    async run(s) {
+      await s.open('#/planner');
+      await s.page.locator('[name=hours]').fill('5');
+      await s.click('[data-act=next]');
+      await s.page.getByRole('radio', { name: /Raise FTP/ }).check();
+      await s.click('[data-act=next]');
+      await s.page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+      const add = s.page.getByRole('button', { name: 'Saturday · +15 min' });
+      await add.click();
+      await add.click();
+      await s.click('[data-act=next]');
+      await s.wait('[data-act=save-plan]');
+    },
+  },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
-  { name: 'workouts', about: 'Workout library with sidebar, filters and rows', rider: mode('workouts'), async run(s) { await s.open(); } },
+  {
+    name: 'builder', about: 'Create workout with type, duration, intensity and three suggestions', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.wait('[data-act=use]');
+    },
+  },
+  {
+    name: 'workouts', about: 'Workout library with Custom Workouts, plans and collections', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.click('[data-act=use]');
+      await s.click('[data-act=save]');
+      await s.wait('[data-group=custom]');
+      await s.click('[data-folder=""]');
+      await s.tick(4000); // Let the save toast disappear.
+    },
+  },
   { name: 'tests', about: 'FTP Tests page: current FTP, trend, protocols', rider: mode('tests'), async run(s) { await s.open(); } },
   {
     name: 'ride', about: 'Ride screen mid-workout (Sweet Spot 3x12, first interval)',

@@ -1,6 +1,6 @@
 /* Transient and persistent notices: toast (bottom centre) and the update card (bottom right). */
 
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: var(--r-lg); z-index: 100; box-shadow: var(--shadow-lg); font-weight: 550; }
+.toast { pointer-events: none; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: var(--r-lg); z-index: 100; box-shadow: var(--shadow-lg); font-weight: 550; }
 
 .update-card {
   position: fixed; right: 24px; bottom: 24px; z-index: 90; width: 340px; background: var(--surface);

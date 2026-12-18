@@ -11,6 +11,7 @@ export const IC = {
   // UI
   x: fixed(18, 2, '<path d="M6 6l12 12M18 6 6 18"/>'),
   check: fixed(14, 2.6, '<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  sawtooth: fixed(18, 2, '<path d="M2 19 9 5v14l7-14v14l6-14"/>'),
   download: fixed(16, 2.2, '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
   // ride screen
   pulse: ic('<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>', ' style="opacity:.6"'),

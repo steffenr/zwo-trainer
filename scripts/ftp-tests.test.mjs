@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PROTOCOLS, protocolById, bestAvg, effort, COMPLETE, cpModel, vo2max,
-  classifyTest, isTestWorkout, prepareTestWorkout, evaluateGeneric,
+  classifyTest, isTestWorkout, prepareTestWorkout, evaluateGeneric, plannedProtocol,
 } from '../ui/js/tests.js';
 
 // 1 Hz samples shaped like the ones Ride.tick records ({ t, p, c, hr, …, measure }).
@@ -128,6 +128,12 @@ test('20 min: 95 % of the tagged 20 minutes, CP from best 5 min + 20 min', () =>
   assert.deepEqual(r.details.at(-1), ['Critical Power (5 + 20 min)', '257 W']);
 });
 
+test('20 min: a full effort without power keeps earlier bests and yields no FTP', () => {
+  const result = m20.evaluate(samples([1200, 180], [1200, null, '20']));
+  assert.equal(result.ftp, null);
+  assert.equal(result.bests.m5, 180);
+});
+
 test('20 min: at 95 % ridden the average is over what was ridden', () => {
   const r = m20.evaluate(samples([1140, 300, '20']));
   assert.equal(r.ftp, 285);
@@ -228,6 +234,38 @@ test('vo2max: ACSM from 8-min power, Hawley & Noakes from ramp peak power', () =
 // ------------------------------------------------------------------ library tests
 
 const seg = (duration, p0, type = 'steady') => ({ type, duration, p0, p1: p0, texts: [] });
+const tagged = (...ids) => (segments) => plannedProtocol({ tags: ids.map((id) => `zwoTrainer:test:${id}`), segments })?.id;
+
+test('scheduled ramps require the full rising sequence for the tagged protocol', () => {
+  for (const [id, count, easy, top] of [['ramp', 15, .4, 2], ['ramp-lite', 22, .32, 1.8]]) {
+    const steps = Array.from({ length: count }, (_, i) => seg(60, +(easy + (top - easy) * (i + 1) / count).toFixed(6)));
+    const segments = [seg(300, easy, 'warmup'), ...steps, seg(300, easy, 'cooldown')];
+    const match = tagged(id);
+    assert.equal(match(segments), id);
+    assert.equal(tagged('ramp', 'ramp-lite')(segments), id);
+    assert.equal(match(segments.toSpliced(1, 1)), undefined);
+    assert.equal(match(segments.with(2, steps[0])), undefined);
+    assert.equal(match(segments.with(1, { ...steps[0], duration: 59 })), undefined);
+    assert.equal(match(segments.with(1, { ...steps[0], type: 'ramp' })), undefined);
+    assert.equal(match(segments.with(0, seg(299, easy, 'warmup'))), undefined);
+    assert.equal(match(segments.slice(0, -1)), undefined);
+  }
+});
+
+test('scheduled 20-minute tests require both max efforts and the full sequence in order', () => {
+  const segments = [seg(1200, .65, 'warmup'), ...[.7, .65, .7, .65, .7].map((p) => seg(60, p)),
+    seg(300, .65), seg(300, null, 'maxeffort'), seg(600, .65), seg(1200, null, 'maxeffort'), seg(600, .6, 'cooldown')];
+  const match = tagged('20min');
+  assert.equal(match(segments), '20min');
+  assert.equal(tagged('ramp')(segments), undefined);
+  assert.equal(tagged('ramp', '20min')(segments), '20min');
+  assert.equal(match(segments.with(8, seg(600, null, 'maxeffort'))), undefined);
+  assert.equal(match(segments.with(7, seg(300, null, 'freeride'))), undefined);
+  assert.equal(match(segments.with(9, seg(1200, 1.05))), undefined);
+  assert.equal(match(segments.with(8, seg(599, .65))), undefined);
+  assert.equal(match(segments.toSpliced(1, 1)), undefined);
+  assert.equal(match(segments.with(-1, seg(300, .6, 'cooldown'))), undefined);
+});
 
 test('isTestWorkout and classifyTest recognise library tests', () => {
   assert.ok(isTestWorkout({ title: 'FTP Test (shorter)', name: 'a.zwo' }));

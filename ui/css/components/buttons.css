@@ -13,7 +13,7 @@
   transition: background .15s, border-color .15s, transform .05s;
   &:hover { background: var(--surface-2); }
   &:active { transform: translateY(1px) scale(.98); }
-  &:disabled { opacity: .45; cursor: not-allowed; }
+  &:disabled, &[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
   &.primary {
     background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
     &:hover { background: var(--accent-hover); border-color: var(--accent-hover); }

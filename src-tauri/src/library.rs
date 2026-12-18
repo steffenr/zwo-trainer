@@ -1,6 +1,6 @@
 //! Workout library: every sub-folder of the ZWO root is a plan; loose files are single workouts.
 
-use crate::zwo;
+use crate::{builder, zwo};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -10,6 +10,10 @@ use std::time::SystemTime;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkoutInfo {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
     pub file: String,
     pub week: Option<u32>,
     pub day: Option<u32>,
@@ -62,19 +66,35 @@ fn description_file(folder_name: &str, md_files: &[String]) -> Option<String> {
 }
 
 /// Bytes read from a description file; the rest of a bigger file is never read.
-const MAX_DESCRIPTION: usize = 64 * 1024;
+pub(crate) const MAX_DESCRIPTION: usize = 64 * 1024;
 
 /// Upper bound for a workout file that is read into memory. Real `.zwo` files are a few KB; a
 /// multi-GB file in the folder (by accident or not) must not be loaded whole by the scan.
 pub const MAX_ZWO_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The whole file as text, refusing anything above `MAX_ZWO_BYTES` before it is read.
-fn read_workout(path: &Path) -> Result<String, String> {
+pub(crate) fn read_workout(path: &Path) -> Result<String, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    check_size(len)?;
+    read_xml(path, len)
+}
+
+fn check_size(len: u64) -> Result<(), String> {
     if len > MAX_ZWO_BYTES {
         return Err(format!("larger than {} MB", MAX_ZWO_BYTES / (1024 * 1024)));
     }
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
+    Ok(())
+}
+
+fn read_xml(path: &Path, len: u64) -> Result<String, String> {
+    use std::io::Read;
+    // The file may grow between directory enumeration and opening it.
+    let mut xml = String::with_capacity(len as usize);
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_ZWO_BYTES + 1).read_to_string(&mut xml))
+        .map_err(|e| e.to_string())?;
+    check_size(xml.len() as u64)?;
+    Ok(xml)
 }
 
 /// The first `max` bytes of a text file, cut back to the last whole UTF-8 character.
@@ -101,8 +121,10 @@ pub struct Library {
     pub singles: Vec<WorkoutInfo>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Serialize)]
 pub struct LoadedWorkout {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<builder::Editor>,
     pub file: String,
     pub week: Option<u32>,
     pub day: Option<u32>,
@@ -110,7 +132,7 @@ pub struct LoadedWorkout {
     pub workout: zwo::Workout,
 }
 
-/// Parsed-file cache keyed by absolute path, invalidated by mtime.
+/// Parsed-file cache keyed by absolute path, invalidated by mtime or a change of library root.
 #[derive(Default)]
 pub struct Cache(Mutex<HashMap<PathBuf, (SystemTime, WorkoutInfo)>>);
 
@@ -207,18 +229,27 @@ fn rel_string(p: &Path) -> String {
 // ---------------------------------------------------------------- scanning
 
 impl Cache {
-    fn info(&self, abs: &Path, rel: &str) -> Result<WorkoutInfo, String> {
-        let mtime = std::fs::metadata(abs).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    pub fn invalidate(&self, path: &Path) {
+        self.0.lock().unwrap().remove(path);
+    }
+
+    fn info(&self, abs: &Path, rel: &str, meta: &std::fs::Metadata, custom: bool) -> Result<WorkoutInfo, String> {
+        check_size(meta.len())?;
+        let mtime = meta.modified().map_err(|e| e.to_string())?;
         if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
-            if *t == mtime {
+            if *t == mtime && info.file == rel {
                 return Ok(info.clone());
             }
         }
-        let xml = read_workout(abs)?;
+        let xml = read_xml(abs, meta.len())?;
         let w = zwo::parse(&xml)?;
         let (week, day, title) = parse_file_name(rel);
         let r3 = |v: Option<f64>| v.map(|x| (x * 1000.0).round() / 1000.0);
+        let built = custom && builder::marked(&xml);
+        let (week, day, title) = if built { (None, None, w.name.clone()) } else { (week, day, title) };
         let info = WorkoutInfo {
+            built,
+            linked: false,
             file: rel.to_string(),
             week,
             day,
@@ -237,13 +268,13 @@ impl Cache {
     pub fn scan(&self, root: &Path) -> Library {
         let mut plans = vec![];
         let mut singles = vec![];
-        self.walk(root, Path::new(""), &mut plans, &mut singles, &mut HashSet::new());
+        self.walk(root, Path::new(""), false, &mut plans, &mut singles, &mut HashSet::new());
         plans.sort_by(|a: &Plan, b| natural_cmp(&a.id, &b.id));
         Library { root: root.display().to_string(), exists: root.is_dir(), plans, singles }
     }
 
     /// `seen`: folders already walked (resolved), so a symlink back up the tree can't loop.
-    fn walk(&self, abs: &Path, rel: &Path, plans: &mut Vec<Plan>, singles: &mut Vec<WorkoutInfo>, seen: &mut HashSet<PathBuf>) {
+    fn walk(&self, abs: &Path, rel: &Path, custom: bool, plans: &mut Vec<Plan>, singles: &mut Vec<WorkoutInfo>, seen: &mut HashSet<PathBuf>) {
         if !seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf())) {
             return;
         }
@@ -256,34 +287,41 @@ impl Cache {
             if name.starts_with('.') {
                 continue;
             }
-            // a symlink counts as what it points to (a plan folder linked in from elsewhere)
-            // (only links cost an extra stat; ~2,600 files must stay well under a second)
-            let Ok(mut ft) = e.file_type() else { continue };
-            if ft.is_symlink() {
-                let Ok(m) = std::fs::metadata(e.path()) else { continue };
-                ft = m.file_type();
-            }
+            // Windows provides metadata with directory entries. Follow symlinks explicitly.
+            let Ok(ft) = e.file_type() else { continue };
+            let linked = ft.is_symlink();
+            let target = if linked {
+                let Ok(meta) = std::fs::metadata(e.path()) else { continue };
+                Some(meta)
+            } else { None };
+            let ft = target.as_ref().map_or(ft, std::fs::Metadata::file_type);
             if ft.is_dir() {
                 dirs.push(name);
             } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".zwo") {
-                files.push(name);
+                let Ok(meta) = target.map_or_else(|| e.metadata(), Ok) else { continue };
+                files.push((name, meta, linked));
             } else if ft.is_file() && name.to_ascii_lowercase().ends_with(".md") {
                 md_files.push(name);
             }
         }
-        files.sort_by(|a, b| natural_cmp(a, b));
+        files.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         dirs.sort_by(|a, b| natural_cmp(a, b));
 
+        let rel_s = rel_string(rel);
+        let linked_folder = custom && abs.parent().and_then(builder::local_folder).as_deref() != Some(&rel_s);
         let mut workouts = vec![];
-        for f in &files {
+        for (f, meta, linked) in &files {
             let r = rel_string(&rel.join(f));
-            match self.info(&abs.join(f), &r) {
-                Ok(i) => workouts.push(i),
+            match self.info(&abs.join(f), &r, meta, custom) {
+                Ok(mut i) => {
+                    i.linked = linked_folder || *linked;
+                    workouts.push(i);
+                }
                 Err(e) => eprintln!("skip {r}: {e}"),
             }
         }
-        let rel_s = rel_string(rel);
-        if rel_s.is_empty() {
+        let at_root = rel_s.is_empty();
+        if at_root {
             singles.extend(workouts);
         } else if !workouts.is_empty() {
             let weeks: BTreeSet<u32> = workouts.iter().filter_map(|w| w.week).collect();
@@ -306,8 +344,12 @@ impl Cache {
                 workouts,
             });
         }
+        // Scans follow links. Prefer the exact entry when multiple spellings coexist.
+        let exact = at_root && dirs.iter().any(|d| d == builder::FOLDER);
         for d in dirs {
-            self.walk(&abs.join(&d), &rel.join(&d), plans, singles, seen);
+            let custom = at_root && (d == builder::FOLDER
+                || (!exact && d.eq_ignore_ascii_case(builder::FOLDER) && abs.join(builder::FOLDER).is_dir()));
+            self.walk(&abs.join(&d), &rel.join(&d), custom, plans, singles, seen);
         }
     }
 }
@@ -319,7 +361,7 @@ pub fn load(root: &Path, rel: &str) -> Result<LoadedWorkout, String> {
     let abs = inside_root(root, rel)?;
     let xml = read_workout(&abs).map_err(|e| format!("{rel}: {e}"))?;
     let (week, day, title) = parse_file_name(rel);
-    Ok(LoadedWorkout { file: rel.to_string(), week, day, title, workout: zwo::parse(&xml)? })
+    Ok(LoadedWorkout { editor: builder::editor(root, rel, &xml), file: rel.to_string(), week, day, title, workout: zwo::parse(&xml)? })
 }
 
 #[cfg(test)]
@@ -327,7 +369,7 @@ mod tests {
     use super::*;
 
     fn wi(week: Option<u32>) -> WorkoutInfo {
-        WorkoutInfo { file: String::new(), week, day: Some(1), title: String::new(), name: String::new(), duration: 60, tss: 1, zone: 2, zone_time: [0; 5], profile: vec![] }
+        WorkoutInfo { built: false, linked: false, file: String::new(), week, day: Some(1), title: String::new(), name: String::new(), duration: 60, tss: 1, zone: 2, zone_time: [0; 5], profile: vec![] }
     }
 
     /// Screenshot fixture (scripts/shots/fixture/make.mjs): scan FIXTURE_DIR with the real code and
@@ -353,9 +395,14 @@ mod tests {
         let big = dir.join("big.zwo");
         // a valid workout, padded past the cap: never read, so never parsed
         let xml = r#"<workout_file><name>W</name><workout><SteadyState Duration="600" Power="0.6"/></workout></workout_file>"#;
+        std::fs::write(&big, xml).unwrap();
+        let mtime = big.metadata().unwrap().modified().unwrap();
+        let cache = Cache::default();
+        assert_eq!(cache.scan(&dir).singles.len(), 1);
         std::fs::write(&big, format!("{xml}{}", " ".repeat(MAX_ZWO_BYTES as usize))).unwrap();
+        std::fs::File::options().write(true).open(&big).unwrap().set_modified(mtime).unwrap();
         assert!(load(&dir, "big.zwo").is_err(), "load refuses it");
-        assert!(Cache::default().info(&big, "big.zwo").is_err(), "scan skips it");
+        assert!(cache.scan(&dir).singles.is_empty(), "scan skips oversized files even with a cached mtime");
         // a normal file next to it still loads
         std::fs::write(dir.join("ok.zwo"), xml).unwrap();
         assert!(load(&dir, "ok.zwo").is_ok());

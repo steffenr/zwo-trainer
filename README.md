@@ -6,12 +6,12 @@
 
 zwoTrainer rides Zwift `.zwo` workouts on a Bluetooth smart trainer in ERG mode and turns folders of workouts into training plans. Every ride is recorded as a FIT file and uploaded to Garmin Connect (and from there to Strava) and Intervals.icu. It runs on macOS, Windows and Linux.
 
-No video courses, workout builder, music or subscription. You get a workout display and your own library.
+Build single workouts offline and ride them directly from your own library. No subscription or account is required.
 
 **Website:** [steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/) · **Download:** [latest release](https://github.com/steffenr/zwo-trainer/releases/latest) · **License:** [MIT](LICENSE)
 
 - **Plans:** every folder with a weekly schedule is a plan. Ride the workouts in order; done and skipped ones are tracked and the next is always suggested.
-- **Workouts:** ride anything freely, with search, length and intensity filters, TSS and favorites.
+- **Workouts:** create, edit and ride individual workouts, with search, length and intensity filters, TSS and favorites.
 - **FTP tests:** Ramp, Ramp Lite, 20-minute, 8-minute and Power Profile, plus test workouts from your library. One click applies the new FTP.
 - **Riders:** profiles with their own FTP, zones, plan progress, history and devices, optionally synced through iCloud Drive, Dropbox or Nextcloud.
 - **Devices:** smart trainers (FTMS), power meters, heart-rate straps, Zwift Ride / Click / Play and OpenBikeControl controllers, with virtual shifting.
@@ -109,6 +109,33 @@ During a workout the bar stays the same, except that the mode switch shows the w
 
 ## Plans
 
+### Create a plan offline
+
+Choose **Plans → + Create plan**. The same button is available in an empty library.
+
+1. Check your FTP, optional weight, structured training experience and weekly hours. The estimate uses the last six weeks of ride history. Add time spent training elsewhere. Changes here apply only to this plan.
+2. Compare nine goals and choose **4–16 weeks** (12 by default). Maintenance keeps a steady workload target between recovery weeks. Under **Advanced**, choose a style, intensity, rider type, focus areas and cadence drills.
+3. Choose **Rest** or **Ride** for each weekday. Mark each ride **Indoor** or **Outdoor** and use **−** and **+** to allow **30–300 minutes** in 15-minute steps. Switching to Rest and back keeps the duration. The summary compares your available time with your usual week. Recovery and workload limits can shorten rides or leave days free. You need at least one indoor day and enough indoor time for any FTP test. Warnings about volume and rest are optional advice.
+4. Compare indoor, estimated outdoor and combined totals. Select a weekly TSS bar to highlight that week and open it alongside the others. **Regenerate** changes the whole sequence and keeps your plan name.
+
+On an indoor workout, **Swap** looks for a different workout of the same kind and duration with similar difficulty. The chart and totals update in place. **Undo** restores the most recently swapped workout. If no alternative fits, the row tells you and the workout stays unchanged. Outdoor estimates and FTP tests stay fixed.
+
+Use **Back** or select a completed step to review your answers. Changing them marks the preview out of date. Change them back or choose **Restore previous answers** to return to the same workouts, swaps and Undo. To use the new answers, choose **Regenerate** on Training week. The app asks before replacing swapped workouts. If you cancel or generation fails, the draft keeps both your edits and the previous preview.
+
+In **Preview**, open an indoor session to see its power zones. Click a bar or Tab to the chart and use the arrow keys to inspect targets at your planning FTP. Expand **All segments** to compare durations, power, cadence and zones. **Close** or Esc returns to the same session. Ride and file actions become available after saving the plan.
+
+Optional FTP tests replace an indoor ride at the beginning, end or both. At 250 W, allow 30 minutes for Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test. Ramp tests include room for a five-minute cool-down. Tests run at the current rider’s FTP. Saving an incomplete test advances the plan without changing FTP. **Discard** keeps it pending and **Count as skipped** moves on. Only accepting a valid result changes FTP. Later workouts use the new FTP automatically.
+
+**Save plan** writes indoor workouts and a weekly Markdown overview to a new folder. The overview includes outdoor estimates in the language selected at save time. Day 1 is Monday and day 7 is Sunday. Weekdays guide order without calendar deadlines. Only indoor files count towards progress. If a file or folder already uses the name, accept the suggested number or cancel and enter another name. Saving opens the plan. Choose **Start plan** when ready.
+
+If saving fails, your preview stays available. Follow the message beside **Save plan** to check write permissions or free up space, then try again. If the plan still can’t be saved safely, choose a writable local workouts folder in **Settings → App**. Return to **Create plan** and select **Save plan** again. If the app says the plan was saved but it’s missing from the list, use **Settings → App → Rescan**. You don’t need to save again.
+
+To keep your planning FTP private, shared ramp ZWOs and overview estimates use a standard relative power profile. The planner previews the test at your planning FTP. Saved workout details and rides use the current rider’s test protocol, so targets and duration can differ from the shared file.
+
+Your draft resumes on this device under **Create plan**, separately from the workout draft. **Start over…** asks before replacing it. Saving clears the published draft and keeps any newer edits. Only the creator on this device and in this library sees **Self-created** and **⋯ → Create similar plan**. Personal settings stay local. Other riders can use the files with their own FTP and progress. **⋯ → Edit a copy** puts changes in **My Workouts**.
+
+### Follow a plan
+
 - **Plan or collection:** a sub-folder whose files span **at least two weeks** (`Week01_…`, `Week02_…`) is a **plan**. Everything else (one week only, e.g. WhatsOnZwift collections exported as `Week01_Day01…Day39`, or no week numbering) is a **collection**, shown only under **Workouts** without week/day labels. A folder you have started as a plan stays one.
 - **Override:** in the folder's **⋯** menu, *Use as plan* or *Show as collection*. Stored per rider and synced.
 - **Order:** natural sort by file name, so `Week01_Day01_…`, `Week01_Day02_…`, `Week02_Day01_…` group by week and day.
@@ -127,7 +154,8 @@ During a workout the bar stays the same, except that the mode switch shows the w
 
 Browse every workout across all folders and ride anything. Free rides are saved to your history but never change plan progress.
 
-- **Sidebar:** *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, then **Plans** and **Collections**. Click a group heading to collapse its folders and click again to expand them; the groups start expanded and remember their state while the app runs. A selected folder shows its description and a *Plan* / *Collection* badge.
+- The **sidebar** starts with *+ Create workout*, followed by *All workouts*, *★ Favorites*, *Recently ridden*, *Single workouts*, **Custom Workouts**, **Plans** and **Collections**. Click a group heading or focus it and press Enter or Space to hide or show its folders. Groups start expanded and remember their state while the app runs. Collapsing a group keeps the selected folder and filters in place. A selected folder shows its description and a *Plan* / *Collection* badge.
+- **Custom Workouts → My Workouts** appears after your first save. **Save** opens this list of workouts you built from scratch, generated or adapted from templates. Search, length and zone filters, and sorting apply within this list. Drafts stay in **Create workout**. If the folder also contains other workouts or serves as a plan, open it under **Collections** or **Plans** for the full list and folder actions. *All workouts* counts each file once.
 - **Search** by title, name or file name.
 - **Length filter:** ≤ 30, 30–60, 60–90 or > 90 minutes.
 - **Intensity filter:** Z1 to Z5, several at once (see [Zones & intensity](#zones--intensity)).
@@ -137,6 +165,66 @@ Browse every workout across all folders and ride anything. Free rides are saved 
 - **⋯ menus:** on a row, favorite, *Show in Finder*, *Open its folder*, *Move workout to Trash…*; on a folder, *Show in Finder*, *Use as plan…* / *Show as collection*, *Move folder to Trash…*.
 
 Deleting goes to the system Trash (Recycle Bin on Windows), so it can be restored. Favorites and plan progress that point to deleted files are cleaned up; ride history stays.
+
+### Create a workout
+
+Choose **Workouts → + Create workout**. You can also create your first workout from the empty library. The template and blank workout buttons sit beside the title. If you have a draft, choose **Resume editing** just below them.
+
+- **Generate** a session by choosing a workout type and one of five intensity levels. Click a choice or use the arrow keys to change it. Drag the slider or type a duration from 30 to 180 minutes in five-minute steps. Under **Advanced**, set a goal, rider type, experience and cadence drills. Choose **Pick for me** as the workout type to set focus areas. Adjust the weekly hours estimate from the last six weeks to include other riding.
+  Choose **Show suggestions** to compare the types, main sets, profiles, durations, TSS and intensity factors of up to three workouts. Choose **New suggestions** for another set. Changing any generator setting clears the suggestions, even while they’re loading. Select a card to edit it, or press Tab from the generator button to reach the first card and Enter to open it.
+  Each card shows an English series name above its main set. For example, **Golden Zone: Sweet Spot 3x10min** has three ten-minute efforts. Mixed sets can show total work time, such as **Tempo 2 efforts, 19min45s**. Endurance and recovery titles include the total ride time. You can rename the workout in the editor. Editing intervals or changing the app language keeps your title.
+- **Start blank** and add warm-up, steady, interval, ramp, sawtooth, recovery, free ride and cool-down blocks.
+- **Use a template** or choose **⋯ → Edit a copy** on a library workout. Only supported steps, cadence targets and messages carry over. The original and any plan progress stay intact.
+
+The chart starts at zero and shows elapsed **Time**. Choose **Blocks** above the chart to match the numbers in the list. Repetitions share a block number. Bar width always shows duration. Hover over a bar to see its block and step types, duration, power targets and drag controls without selecting it. Screen readers can read the drag controls when you focus a block in the list.
+
+Choose **% FTP** (default) or **Watts** for both the chart and target fields. The dashed line marks your FTP. Type a target to see the other unit alongside it, including at both ends of a ramp. The editor remembers both axis choices for each rider. Switching either axis leaves the workout unchanged. Targets are relative to FTP, so 275 W at an FTP of 250 W saves as 110% and becomes 297 W if your FTP rises to 270 W.
+
+To move a block on the chart, hold **Ctrl** (Windows or Linux) or **Command** (Mac) as you start dragging a bar. A translucent copy follows the pointer. Release at the highlighted line to move the whole block, including all repetitions, cadence targets and messages. Choose **Ungroup** first to move a single repetition. Press **Escape** to cancel or **Undo** to reverse a move.
+
+In the list, drag a block by its handle or select it and use **↑** or **↓**. Hold a dragged block near the top or bottom of the visible list to scroll.
+
+Choose **+ Sawtooth** beside **+ Ramp** for three one-minute ramps from 100% to 150% FTP. Each ramp starts immediately at 100% FTP. The duration fields apply to one ramp and the block list shows the total time. Set the end below the start for descending ramps. Repeating a single **Ramp** also gives it the **Sawtooth** label. Set **Repetitions** to 1 to return to **Ramp**. The saved `.zwo` contains standard ramps that reopen as one editable block in zwoTrainer.
+
+Check adjacent blocks and choose **Group** to repeat a sequence. Blocks stay checked while you edit their settings. If a checked block has an invalid value, correct it to enable **Group** again. If you increase **Repetitions** on a checked block, each repetition becomes a separate step in the sequence. Changing the block list or using **Undo** or **Redo** clears the checks.
+
+Edit each step using the buttons in the properties panel. Changes and messages apply to every repetition of the sequence. Choose **Ungroup** first to change just one. Groups have one level.
+
+Select a step. Below the chart you can adjust its duration or choose **Add message**. Type the message and set **Show after** in minutes and seconds from the start of the step. Leave it at **00:00** to show the message right away. Choose **Add** to confirm or **Cancel** (Esc) to discard. Use **Edit** or **Remove** beside a message to change it later. If you shorten a step, the editor keeps any messages that fall outside it and shows the first timing error in the list. Move each one before the end of the step or remove it to save. For a three-minute step, **02:59** works and **03:00** is too late.
+
+Pasted text can include invisible characters that a `.zwo` file can’t store. If the editor flags a title or message, retype the affected text. For a message in a resumed draft, follow the block and step numbers and choose **Edit** beside the message. Your blocks and message timing stay in place. If the message also falls outside the step, the editor shows both warnings. Correct the text and time before choosing **Apply**. You can save or start the ride once the warnings clear.
+
+Drag a bar vertically to change power by 5 percentage points or horizontally to change duration by 30 seconds. Hold Shift for steps of 1 percentage point or 5 seconds. On a ramp, drag the left half to change the start power or the right half to change the end power. Free rides only change in duration. You can also type exact power targets, minutes and seconds. In the cadence field, ↑ and ↓ adjust the current value by 5 rpm or 1 rpm with Shift, within 1–300 rpm.
+
+While you drag, a translucent shape with a dashed outline marks the original bar. If the chart needs more room, both bars stay on the same scale. The tooltip compares the original and current duration and shows the selected target in both % FTP and watts. Other editor controls pause until you release to update the draft in one undoable edit or press Escape to cancel.
+
+Duration, estimated TSS, intensity factor and average power appear above the chart. Expand **Details** beside your FTP at the bottom of the card for normalized power, peak power, estimated energy and the time and percentage spent in each zone. Details and the library preview split ramps at your power zone boundaries. TSS uses the same estimate as the library. IF uses a 30-second rolling power average. Untargeted blocks count as 60% FTP for these estimates, including peak power. Above 100 expanded steps the FIT recording still contains the ride, but omits the planned steps.
+
+Outside text and number fields, hold **Ctrl** (**Command** on Mac) with **Z** to undo, **Shift+Z** or **Y** to redo, **C** or **V** to copy or paste a block, and **D** to duplicate it. You can select and copy message text directly below the chart. The copied block stays available to paste later.
+
+While editing a field, use the usual text shortcuts. **Ctrl+S** (**Command+S** on Mac) still saves the workout unless a message editor or dialog is open. Hover over the buttons to see their shortcuts.
+
+Each rider has one local draft. Choose **Create workout → Resume editing** to recover your title, blocks, groups and messages. Starting another workout asks before replacing a draft, even if the app can’t read it. Cancelling the folder picker or a failed save keeps the draft available. If local storage is unavailable, you can still resume edits made during this session. **Save before closing the app** to keep those edits. Generator preferences follow the rider through profile sync. Drafts stay on this device. You can sync the workouts folder separately.
+
+**Save** writes a standard `.zwo` to **My Workouts** inside the selected workouts folder. Riders using this folder share the files. Repetitions become individual steps for other apps. The editor restores your groups, targets, cadence and messages when you reopen the file. The workout keeps its full title and punctuation even if the filename needs shortening or different characters.
+
+On a case-insensitive drive, the editor reuses an existing folder such as **my workouts** or **MY WORKOUTS** and keeps its spelling. On a case-sensitive drive these folders stay separate, and the editor saves to **My Workouts**. Linked builder workouts still appear under **Custom Workouts** with **Edit a copy**. Saving requires a local **My Workouts** folder.
+
+When saving a new workout or a copy, the editor checks for matching titles across the whole library, including plans and loose files. If the title is in use, confirm the suggested number, such as **Golden Zone: Sweet Spot 3x10min (2)**, or cancel to choose another name. Workouts in plans always open as copies.
+
+You can save new workouts, copies and updates without hard links if the filesystem can rename a file without replacing an existing one. If another app takes the filename, the editor picks the next free number for a new workout or copy. During an update, it leaves the competing file untouched.
+
+If the workouts folder is missing, choose one when saving. Cancelling or failing to save keeps your draft. Check free space and write permissions, or choose another local folder under **Settings → App** if the current one can’t save safely. Resume the draft and try again.
+
+If the original changes or disappears before an update, the editor offers to save your edits as a copy. Also save a copy if the editor can’t restore the original after a failed update.
+
+If the editor detects a change to the original just after saving, or can’t remove the original, your edits are already saved. Whenever a recovery file remains, the dialog shows its path. To see that version in your library, show hidden files and copy it to an unused `.zwo` name in **My Workouts**.
+
+**Save and ride** opens the exact workout you saved, even if the library can’t refresh. Rescan the folder later to see it in the library. Pedal or press Space to start. An ordinary ride does not advance a plan.
+
+Use **⋯ → Edit** on a builder workout to update it in place or **Save a copy** to keep both versions. You can resume the edit in the same session and still update the original. Changing the title in place keeps the file path, favorites and ride history. If the file changed externally, save a copy. Built-in FTP tests remain separate.
+
+If you restart the app or change the workouts folder, even temporarily, the editor shows a notice below the save buttons when you resume. The same applies if the folder is missing or the original now belongs to a plan. **Save** and **Save and ride** create a separate file and leave the original unchanged. If the title is in use, confirm the suggested numbered copy or cancel to keep editing. An unused title saves directly.
 
 ---
 
@@ -162,7 +250,9 @@ Deleting goes to the system Trash (Recycle Bin on Windows), so it can be restore
 - **History:** every result with its change against the previous FTP and a small trend chart.
 - **W/kg and VO2max** need your weight. VO2max comes from 8-minute power (ACSM: `10.8 · W/kg + 7` ml/kg/min) or, after a ramp, from peak power (Hawley & Noakes: `0.01141 · W + 0.435` L/min).
 
-**Tests in your library:** test-themed ZWO files (FTP Test, Ramp Test, Critical Power, Best effort, Benchmarking, …) are recognised automatically, including inside plans. Their free-ride blocks are the all-out efforts (Zwift's convention). Ramp-test files that lack the actual ramp (a known WhatsOnZwift export issue) start the built-in Ramp Test instead.
+**Scheduled tests** use your current FTP in the preview and ride when the file’s tags and intervals identify one complete Ramp Test, Ramp Test Lite or 20-minute test. Each one-minute ramp step must match the shared test’s power progression. If a step is missing, zwoTrainer ignores the tag and handles the file like any other library workout. The same applies to unsupported, mismatched or ambiguous tags.
+
+**Tests in your library:** test-themed ZWO files (FTP Test, Ramp Test, Critical Power, Best effort, Benchmarking, …) are recognised automatically, including inside plans. Their free-ride blocks are the all-out efforts (Zwift's convention). Ramp-test files that lack the actual ramp (a known WhatsOnZwift export issue) offer to start the built-in Ramp Test instead.
 
 ---
 
@@ -376,7 +466,7 @@ Limits can be changed per rider (Settings → Rider) and drive the colours, targ
 | Riders, settings, progress, history, update setting | `state.json` in the app data folder: `~/Library/Application Support/dev.steffenr.zwotrainer/` (macOS), `%APPDATA%\dev.steffenr.zwotrainer\` (Windows), `~/.local/share/dev.steffenr.zwotrainer/` (Linux). A damaged file is kept as `state.json.corrupt-<number>` and zwoTrainer starts fresh, so nothing is overwritten. |
 | Garmin session tokens (with the OAuth consumer pair, downloaded once per Garmin sign-in) and the Intervals.icu API key | `secrets.json` in the same folder (owner-only: mode `0600` on macOS/Linux, an owner-only ACL on Windows; never synced) |
 | Ride files | `activities/<rider>/*.fit` in the same folder (plus `*.garmin.fit`). Rides started in the same minute get separate files (`…-2.fit`); nothing ever replaces an existing ride file. |
-| Workouts | your workouts folder; zwoTrainer only reads it, except *Move to Trash* |
+| Workouts | your workouts folder. The builder writes to a real **My Workouts** subfolder using hard links or exclusive rename. Library items can also be moved to the Trash. |
 
 Nothing is sent anywhere except what you enable: uploads to the platforms you connect and the cloud folder you choose for profile sync. The update check only downloads the release manifest from GitHub (switch it off under Settings → App → Updates).
 
@@ -411,5 +501,7 @@ Nothing is sent anywhere except what you enable: uploads to the platforms you co
 ## License
 
 zwoTrainer is free and open source under the [MIT License](LICENSE) © 2026 SteffenR.
+
+The offline generator adapts code and derived data from [zwoWorkoutBuilder](https://github.com/steffenr/zwo-workout-builder) under the MIT License (© 2026 SteffenR). See the [source revision and adaptations](docs/workout-builder.md).
 
 The installers bundle open-source Rust crates under their own licences (MIT, Apache-2.0, BSD, ISC, MPL-2.0 and others). Their notices are attached to every release as `THIRD-PARTY-NOTICES.html` and linked in the app under *Settings → App → About*. The countdown and end-of-workout sounds in `ui/sounds/` are under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (public domain). Zwift, Garmin, Strava, Intervals.icu and COROS are trademarks of their owners; zwoTrainer isn't affiliated with them.

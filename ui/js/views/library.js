@@ -1,5 +1,5 @@
 // Workouts mode and the workout preview: the folder sidebar (all, favourites, recently ridden, single
-// workouts, plans, collections; the plans / collections headings collapse their folders, state in
+// workouts, custom workouts, plans, collections; the group headings collapse their folders, state in
 // `wf.collapsed`, kept while the app runs), search, length / intensity filters and sort over a paged list
 // of workout rows (filter state in `wf`), and openPreview(): the details dialog with chart, zones,
 // description and Ride / Start / Skip / Open plan.
@@ -8,36 +8,43 @@
 // moreMenu, markEntry, toggleFav here; its preview action and ⋯ menu use openPreview and `wf`), and through
 // ride/ride.js (startRide). Safe because nothing from those modules is used while this module is evaluated,
 // only inside functions that run after boot.
-import { powerAt, estimateTss } from '../zwo.js';
-import { ZONES, FREE_COLOR, zoneOf, fmtTime, fmtDur, Diagram, motionOK } from '../render.js';
-import { t, pct } from '../i18n/index.js';
+import { estimateTss } from '../zwo.js';
+import { plannedProtocol } from '../tests.js';
+import { ZONES, fmtDur, motionOK } from '../render.js';
+import { t } from '../i18n/index.js';
 import { html, tHtml, tText, mount, raw } from '../html.js';
 import { badge } from '../components/indicators.js';
-import { closeBtn } from '../components/dialog.js';
 import { segCtl, selectSeg, menuBtn } from '../components/buttons.js';
 import { IC } from '../components/icons.js';
 import {
-  PLAT, $, $$, library, state, bounds, ftp, mode, planById, allWorkouts, workoutInfo, folderOf, planProgress,
-  restartAnim, modal, openModal, closeModal, confirmDialog, rovingKey, lastRidden, lastRiddenText,
+  PLAT, $, $$, library, state, ftp, mode, planById, allWorkouts, workoutInfo, folderOf, planProgress,
+  restartAnim, openModal, closeModal, confirmDialog, rovingKey, lastRidden, lastRiddenText,
 } from '../core.js';
 import { api, setMode, refreshView } from '../app.js';
 import { bindActions, moreMenu, markEntry, toggleFav } from '../actions.js';
-import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, segmentText } from './parts.js';
+import { isPlan, showWeekDay, descriptionBlock, favs, starBtn, workoutRow, workoutPreview } from './parts.js';
 import { startRide } from '../ride/ride.js';
 
-export { wf, renderWorkouts, openPreview };
+export { wf, selectCustomWorkouts, renderWorkouts, openPreview };
 
 // ------------------------------------------------------------------ workouts mode
-const wf = { folder: '', q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set(), collapsed: new Set() };
+const CUSTOM_WORKOUTS = '@custom/'; // A scanned folder id never ends in a slash.
+const defaultFilters = () => ({ q: '', dur: 'all', sort: 'name', limit: 80, zones: new Set() });
+const wf = { folder: '', ...defaultFilters(), collapsed: new Set() };
 const DUR_FILTERS = [['all', 'anyLength'], ['30', '≤ 30 min'], ['60', '30–60 min'], ['90', '60–90 min'], ['90+', '> 90 min']];
 
+function selectCustomWorkouts() {
+  Object.assign(wf, { folder: CUSTOM_WORKOUTS }, defaultFilters());
+}
+
 /** Workouts mode list after folder, search, duration, zone filters and sort. */
-function filteredWorkouts() {
+function filteredWorkouts(custom) {
   let list = wf.folder === '@fav'
     ? favs().map((f) => workoutInfo(f)).filter(Boolean)
     : wf.folder === '@recent'
     ? [...lastRidden.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : -1)).map(([f]) => workoutInfo(f)).filter(Boolean)
     : wf.folder === '@singles' ? library.singles
+    : wf.folder === CUSTOM_WORKOUTS ? custom
       : wf.folder ? (planById(wf.folder)?.workouts || []) : allWorkouts();
   const q = wf.q.trim().toLowerCase();
   if (q) list = list.filter((w) => w.title.toLowerCase().includes(q) || w.name.toLowerCase().includes(q) || w.file.toLowerCase().includes(q));
@@ -49,7 +56,7 @@ function filteredWorkouts() {
   if (wf.zones.size) list = list.filter((w) => wf.zones.has(w.zone));
   if (!['@recent', '@fav'].includes(wf.folder) || wf.sort !== 'name') {
     const by = {
-      name: (a, b) => (wf.folder ? 0 : a.title.localeCompare(b.title, undefined, { numeric: true })),
+      name: (a, b) => (wf.folder && wf.folder !== CUSTOM_WORKOUTS ? 0 : a.title.localeCompare(b.title, undefined, { numeric: true })),
       short: (a, b) => a.duration - b.duration,
       long: (a, b) => b.duration - a.duration,
       tss: (a, b) => b.tss - a.tss,
@@ -65,24 +72,34 @@ function filteredWorkouts() {
 function renderWorkouts() {
   const v = $('#view');
   const folders = library.plans;
+  const all = allWorkouts();
+  const custom = all.filter((w) => w.built);
+  const filters = ['', '@fav', '@recent', '@singles'];
+  if (custom.length) filters.push(CUSTOM_WORKOUTS);
+  if (!filters.includes(wf.folder) && !planById(wf.folder)) wf.folder = '';
+  // Only fold a physical collection into the filter when they contain exactly the same files.
+  const customFolder = custom.length && folders.find((p) => !isPlan(p) && p.count === custom.length && p.workouts.every((w) => w.built));
+  if (customFolder && wf.folder === customFolder.id) wf.folder = CUSTOM_WORKOUTS;
   const recentCount = lastRidden.size;
-  const folderBtn = (id, label, count) => html`<button class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
+  const folderBtn = (id, label, count) => html`<button data-act="folder" class="wk-folder ${wf.folder === id ? 'on' : ''}" data-folder="${id}"><span>${label}</span><small>${count}</small></button>`;
   const groups = [
+    ['custom', tHtml('customWorkouts'), custom.length ? [{ id: CUSTOM_WORKOUTS, name: tHtml('myWorkouts'), count: custom.length }] : []],
     ['plans', tHtml('plans'), folders.filter(isPlan)],
-    ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p))],
+    ['collections', tHtml('collections'), folders.filter((p) => !isPlan(p) && p !== customFolder)],
   ].filter(([, , list]) => list.length);
   const SORTS = [['name', 'name'], ['short', 'sortShortest'], ['long', 'sortLongest'], ['tss', 'sortHardest'], ['zone', 'intensity'], ['recent', 'recentlyRidden']];
   mount(v, html`
     <div class="wk-layout">
       <aside class="wk-side">
-        ${folderBtn('', tHtml('allWorkouts'), allWorkouts().length)}
+        <button class="btn primary" data-act="create-workout">+ ${tHtml('bCreate')}</button>
+        ${folderBtn('', tHtml('allWorkouts'), all.length)}
         ${folderBtn('@fav', html`★ ${tHtml('favorites')}`, favs().filter((f) => workoutInfo(f)).length)}
         ${recentCount > 0 && folderBtn('@recent', tHtml('recentlyRidden'), recentCount)}
         ${library.singles.length > 0 && folderBtn('@singles', tHtml('singleWorkouts'), library.singles.length)}
         ${groups.map(([key, label, list]) => {
           const collapsed = wf.collapsed.has(key);
           return html`<section class="wk-group" data-group="${key}">
-            <button type="button" class="wk-sep ${collapsed ? 'is-collapsed' : ''}" data-group-toggle="${key}" aria-expanded="${String(!collapsed)}" aria-controls="wk-group-${key}">
+            <button type="button" data-act="toggle-group" class="wk-sep ${collapsed ? 'is-collapsed' : ''}" data-group-toggle="${key}" aria-expanded="${String(!collapsed)}" aria-controls="wk-group-${key}">
               ${IC.chevron}<span>${label}</span>
             </button>
             <div class="wk-group-list" id="wk-group-${key}" ${collapsed && raw('hidden')}>${list.map((p) => folderBtn(p.id, p.name, p.count))}</div>
@@ -105,45 +122,44 @@ function renderWorkouts() {
   // heading of the list: folder name and actions, Favorites hint, or "All workouts"
   const head = () => {
     const f = wf.folder;
-    const plan = !f.startsWith('@') && f ? planById(f) : null;
+    const plan = f === CUSTOM_WORKOUTS ? customFolder : !f.startsWith('@') && f ? planById(f) : null;
     let frag = html``;
     if (plan) {
       const items = html`<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button>${isPlan(plan)
         ? html`<button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollection')}</button>`
         : html`<button data-act="set-kind" data-kind="plan" data-rel="${plan.id}">${tHtml('useAsPlan')}</button>`}<hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashFolder', { trash: PLAT.trash })}</button>`;
-      frag = html`<h2>${plan.name}</h2>${badge(isPlan(plan) ? tHtml('plan') : tHtml('collection'), 'muted')}<span class="grow"></span>${isPlan(plan) && html`<a class="btn ghost sm" href="#/plan/${encodeURIComponent(plan.id)}" data-act="open-plan">${tHtml('openPlan')}</a>`}${menuBtn(items, tText('folderActions'))}${plan.description && html`<div class="wk-desc">${descriptionBlock(plan.description)}</div>`}`;
+      frag = html`<h2>${f === CUSTOM_WORKOUTS ? tHtml('myWorkouts') : plan.name}</h2>${badge(isPlan(plan) ? tHtml('plan') : tHtml('collection'), 'muted')}<span class="grow"></span>${isPlan(plan) && html`<a class="btn ghost sm" href="#/plan/${encodeURIComponent(plan.id)}" data-act="open-plan">${tHtml('openPlan')}</a>`}${menuBtn(items, tText('folderActions'))}${plan.description && html`<div class="wk-desc">${descriptionBlock(plan.description)}</div>`}`;
     } else if (f === '@fav') frag = html`<h2>${tHtml('favorites')}</h2><span class="muted small">${tHtml('favHint')}</span>`;
+    else if (f === CUSTOM_WORKOUTS) frag = html`<h2>${tHtml('myWorkouts')}</h2>`;
     else if (f === '') frag = html`<h2>${tHtml('allWorkouts')}</h2><span class="grow"></span>${menuBtn(html`<button data-act="reveal" data-rel="">${tHtml('showLibraryIn', { app: PLAT.files })}</button>`, tText('libraryActions'))}`;
     mount($('#wk-head'), frag);
     bindActions($('#wk-head'));
   };
   const draw = (animate) => {
     head();
-    const list = filteredWorkouts();
+    const list = filteredWorkouts(custom);
     $('#wk-count').textContent = t('nWorkouts', { n: list.length });
-    const opts = { free: true, showFolder: !wf.folder || wf.folder.startsWith('@'), favTools: wf.folder === '@fav' && !wf.q && wf.dur === 'all' };
+    const opts = { free: true, showFolder: !wf.folder || (wf.folder.startsWith('@') && wf.folder !== CUSTOM_WORKOUTS), favTools: wf.folder === '@fav' && !wf.q && wf.dur === 'all' };
     mount($('#wk-list'), list.length ? html`${list.slice(0, wf.limit).map((w) => workoutRow(w, opts))}` : html`<p class="muted">${tHtml(wf.folder === '@fav' ? 'noFavs' : 'nothingMatches')}</p>`);
     mount($('#wk-more'), list.length > wf.limit ? html`<button class="btn ghost" data-more>${tHtml('showMoreLeft', { n: list.length - wf.limit })}</button>` : html``);
     if (animate && motionOK()) restartAnim($('#wk-list'), 'list-in');
   };
   draw();
-  $('.wk-side', v).onclick = (e) => {
-    const toggle = e.target.closest('[data-group-toggle]');
-    if (toggle) {
+  bindActions($('.wk-side', v), {
+    'toggle-group': (toggle) => {
       const key = toggle.dataset.groupToggle;
       const collapsed = !wf.collapsed.has(key);
       if (collapsed) wf.collapsed.add(key); else wf.collapsed.delete(key);
       toggle.classList.toggle('is-collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
       toggle.closest('.wk-group').querySelector('.wk-group-list').hidden = collapsed;
-      return;
-    }
-    const b = e.target.closest('[data-folder]');
-    if (!b) return;
-    wf.folder = b.dataset.folder; wf.limit = 80;
-    $$('.wk-folder', v).forEach((x) => x.classList.toggle('on', x === b));
-    draw(true);
-  };
+    },
+    folder: (el) => {
+      wf.folder = el.dataset.folder; wf.limit = 80;
+      $$('.wk-folder', v).forEach((x) => x.classList.toggle('on', x === el));
+      draw(true);
+    },
+  });
   $('#wk-q').oninput = (e) => { wf.q = e.target.value; wf.limit = 80; draw(); };
   $('#wk-dur').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; wf.dur = b.dataset.v; selectSeg(e.currentTarget, b); wf.limit = 80; draw(true); };
   $('#wk-dur').onkeydown = rovingKey;
@@ -164,7 +180,9 @@ function renderWorkouts() {
 async function openPreview(file) {
   const info = workoutInfo(file);
   openModal(html`<div class="loading">${tHtml('loading')}</div>`, 'wide');
-  const { workout } = await api.workout(file);
+  const { workout: saved } = await api.workout(file);
+  const protocol = plannedProtocol(saved);
+  const workout = protocol?.build(ftp()) ?? saved;
   const planId = folderOf(file);
   const plan = planById(planId);
   const active = state.activePlan && planById(state.activePlan);
@@ -187,23 +205,14 @@ async function openPreview(file) {
 
   const lr = lastRiddenText(file);
   const weekDay = info?.week && showWeekDay(info) && html` · ${tHtml('weekDayLong', { w: info.week, d: info.day })}`;
-  openModal(html`
-    <div class="pv-head">
-      <div><div class="eyebrow">${plan ? plan.name : tHtml('workout')}${weekDay}</div><h2>${info?.title || workout.name}</h2>
-      <div class="meta">${fmtDur(workout.duration)} · TSS ~${estimateTss(workout.segments)} · ${tHtml('nSegments', { n: workout.segments.length })}${workout.author && html` · ${workout.author}`}${lr && html` · <b class="lr">${lr}</b>`}</div></div>
-      <div class="pv-tools">${starBtn(file)}<button class="more" data-act="more" data-file="${file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>${closeBtn()}</div>
-    </div>
-    <div class="pv-diagram"></div>
-    <div class="seg-info muted">${tHtml('tapSegment', { ftp: ftp() })}</div>
-    ${zoneBreakdown(workout)}
-    ${workout.description && html`<p class="pv-desc">${workout.description}</p>`}
-    <div class="modal-actions">${actions}</div>`, 'wide');
-
-  const d = new Diagram($('.pv-diagram', modal), workout, {
-    bounds: bounds(), ftp: ftp(),
-    onSelect: (i, s) => { d.highlight(i); mount($('.seg-info', modal), segmentText(s)); },
+  const modal = workoutPreview(workout, ftp(), {
+    eyebrow: html`${plan ? plan.name : tHtml('workout')}${weekDay}`,
+    title: protocol?.name || info?.title || workout.name,
+    meta: html`${fmtDur(workout.duration)} · TSS ~${estimateTss(workout.segments)} · ${tHtml('nSegments', { n: workout.segments.length })}${workout.author && html` · ${workout.author}`}${lr && html` · <b class="lr">${lr}</b>`}`,
+    tools: html`${starBtn(file)}<button class="more" data-act="more" data-file="${file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>`,
+    details: workout.description && html`<p class="pv-desc">${workout.description}</p>`,
+    actions,
   });
-  if (motionOK()) d.segEls.forEach((g, i) => { g.style.animationDelay = `${80 + Math.min(i, 30) * 12}ms`; g.classList.add('grow'); });
   // the dialog closes first, then the chosen action runs
   const leave = (fn) => async (el) => { closeModal(); await fn(el); };
   bindActions(modal, {
@@ -214,18 +223,4 @@ async function openPreview(file) {
     plan: leave(async () => { if (mode() !== 'plans') await setMode('plans'); location.hash = `#/plan/${encodeURIComponent(planId)}`; }),
     skip: leave(async () => { if (await confirmDialog(t('skipQ', { title: info.title }), t('skipText'), t('skip'))) markEntry(active.id, file, { status: 'skipped' }); }),
   });
-}
-
-/** Seconds per zone of a workout, for the zone bar and legend in the preview. */
-function zoneBreakdown(workout) {
-  const secs = [0, 0, 0, 0, 0];
-  let free = 0;
-  for (const s of workout.segments) {
-    if (s.p0 === null) { free += s.duration; continue; }
-    const n = Math.max(1, Math.round(s.duration / 5));
-    for (let i = 0; i < n; i++) secs[zoneOf(powerAt(s, ((i + 0.5) / n) * s.duration), bounds()).id - 1] += s.duration / n;
-  }
-  const total = workout.duration || 1;
-  return html`<div class="zones-bar">${ZONES.map((z, i) => secs[i] > 0 && html`<i style="flex:${secs[i]};background:${z.color}" title="${z.short} ${z.name}: ${fmtTime(secs[i])}"></i>`)}${free > 0 && html`<i style="flex:${free};background:${FREE_COLOR}" title="${tText('freeRide')} ${fmtTime(free)}"></i>`}</div>
-  <div class="zones-legend">${ZONES.map((z, i) => html`<span><i style="background:${z.color}"></i>${z.short} ${z.name} <b>${pct(Math.round((secs[i] / total) * 100))}</b></span>`)}</div>`;
 }

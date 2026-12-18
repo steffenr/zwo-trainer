@@ -11,7 +11,7 @@ Plain CSS, no build step. `styles.css` declares the cascade layers and imports t
 | `tokens` | `tokens.css` | colour, font, radius and type-scale tokens; dark overrides |
 | `base` | `base.css` | elements, native inputs and their focus/invalid states, text helpers (`.muted`, `.small`, `.eyebrow`, `.meta`, `.k`, `.ic`), shared keyframes |
 | `components` | `components/*.css`, one family per file | `buttons` (button, icon button, link, segmented control, tabs, star/⋯) · `card` (card, hero, card header row, section head, back link) · `indicators` (progress bar, badge, week/day tag, zone tag, spinner) · `dialog` · `popover` (+ ⋯ menus) · `notice` (toast, update card) · `list` (history-style table, sync list, service logo) · `forms` · `avatar` · `charts` (chart, mini profile, zone bar, gauge, ring) · `markdown` |
-| `views` | `views/*.css` | one file per screen or dialog: top bar, home, plan + workouts lists, history, FTP tests, dialogs, settings, ride, compact ride |
+| `views` | `views/*.css` | one file per screen or dialog: top bar, home, plan + workouts lists, builder, history, FTP tests, dialogs, settings, ride, compact ride |
 | `utilities` | `utilities.css` | `[hidden]`, `.sr-only`, forced text colours, the global "Reduce motion" switch |
 
 - **Component or view?** If it appears on more than one screen, it is a component. A component file never refers to a view (`check-css.mjs` fails on `body.riding`, `.ride`, `dialog.settings` … in `components/`); a view adapts a component in its own file (e.g. `.ride-title .badge` lives in `views/ride.css`). Screen-only pieces stay in their view even when they look generic (zone limits and folder row in `settings.css`, overlay toggles in `ride.css`).
@@ -239,7 +239,7 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 | **Toast** `.toast` | inverted (text-colour background), radius 12, bottom centre, 3.2 s. Short and plain. Screen readers hear it through `announce()` (see Accessibility). |
 | **Update card** `.update-card` | the only persistent notice: fixed bottom-right (24 px), 340 px, `--surface`, `--line` border, radius 14, `--shadow-lg`. 30 px accent-soft download tile · "zwoTrainer X is available" / muted "You have Y" · actions *What's new* (ghost, left), *Later* (ghost) and *Install &amp; restart* (primary). While installing: status line and a `.pbar` with the download progress. Hidden while riding (`body.riding`), pops in like a popover. |
 | **Description** `.plan-desc` + `.md` | card under the plan header (and inside the Workouts folder header): rendered Markdown in `--text-2`, 14.5 px / 1.6, max 78 ch, accent underlined links, selectable text. Longer than 300 characters → a plain-text preview, smart-trimmed at the last sentence end after ~180 characters (else at a word boundary with “…”), followed by an inline accent *Show more* link; expanded shows the full Markdown with *Show less* at the end (`smartTrim`, `markdownPlain`). Plan cards show the first sentence (2-line clamp, `.pc-desc`). |
-| **Plan / Collection badge** | muted `.badge` next to the folder title in Workouts; the sidebar groups folders under PLANS and COLLECTIONS. The group headings are disclosure buttons: a small chevron points down when expanded and right when collapsed, and clicking the heading hides or shows the folders below. The groups start expanded and keep their state for the app session. |
+| **Plan / Collection badge** | muted `.badge` next to the folder title in Workouts. The sidebar groups folders under CUSTOM WORKOUTS, PLANS and COLLECTIONS. Show Custom Workouts only after a saved builder file appears. Put its count beside My Workouts and select this filter on Save. Keep the localized My Workouts label regardless of the folder’s capitalization on disk. Show My Workouts once for a builder-only collection. Keep mixed folders and plans in their own groups as well. Group headings are disclosure buttons with a small chevron pointing down when expanded and right when collapsed. Groups start expanded and keep their state for the app session. |
 | **Platform card** `.svc.svc-ext` | compact service card under the "MORE PLATFORMS" group label: neutral letter tile (`.svc-logo.ext`, no brand colours) · name and status ("Connected as …", "Not connected", "Manual import") · one action. Body: API-key field, upload-mode control, or "After a ride: Off / Show import button", plus a one-line hint. Connected cards get an ok-tinted border. |
 | **Sync list** `.sync-list` | ride summary: a bordered list with one 44 px row per destination (`.sl-row`: 26 px logo · name · state/action on the right). Garmin first, then Intervals.icu / COROS when enabled, then "Ride file · Save .fit". States: *Upload*, *Import…*, spinner "Uploading…", "Uploaded ✓" (link), "Failed · Retry". |
 | **Service card** `.svc` | bordered block in Settings → Connections: 34 px logo tile · name and status · action button, then the options and a short muted explanation. |
@@ -295,3 +295,61 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
 - [ ] Ride screen text is HTML (never stretched SVG text) and readable from 2 m.
 - [ ] Interpolated text is escaped with `esc()`.
 - [ ] README / DESIGN.md updated if the change is user-visible or adds a pattern.
+
+## Plan builder
+
+Keep **+ Create plan** with the Plans search and creator filter, and beside Create workout in an empty library. Keep the top bar unchanged. Underline the current step and mark it with `aria-current`. Use buttons for visited steps and move focus to the destination heading.
+
+Use Create workout’s radio cards for experience, the nine goals with short descriptions, training style and intensity. Show the live summary to the right of the setup form, above it below 1160 px. Compare weekly availability with usual training time. Keep generated time in Preview. Show seven weekday tiles in one row above 1300 px and wrap to four columns at smaller widths. Label choices and time adjustments by weekday. Disable adjustments at 30 and 300 minutes. Pair a blocking message with a disabled preview button. Keep volume and rest advice in the warning colour.
+
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Outline the selected bar and mark its week with an accent border. Open and focus that summary while keeping other weeks open.
+
+Keep **Swap** and **Undo** on the workout row. Mark the latest swap with a badge under the weekday. Show any lack of alternatives in the row. Preserve focus and scroll position as totals change and announce the revised week and TSS. Let translated actions wrap while keeping names and profiles readable.
+
+Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Give the diagram one Tab stop in both previews. Click a segment or use the arrow keys to highlight it, show its targets and announce the selection. Follow the diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
+
+When answers differ from the preview, show an out-of-date notice with **Restore previous answers** beside the navigation controls. Change **Preview plan** to **Regenerate** on Training week. Keep Save and Swap available only in a matching preview. Confirm before discarding swaps.
+
+Keep save errors visible below **Save plan** in the preview and announce the recovery instructions. If only the library refresh fails, show a saved confirmation with the folder name and directions to **Rescan**.
+
+Use the localised test names from FTP Tests in the planner, workout details and saved overview. Keep filenames in English. Show **Start over…** with an ellipsis because it opens a confirmation.
+
+## Single-workout builder
+
+Put **Create workout** above the folder groups in the Workouts sidebar so it stays available when all groups are collapsed. Offer it in the empty state too. Keep the standard top bar. Center the 1060 px start screen within the wide 1320 px page frame. Group template and blank actions beside the heading. In the draft row below, wrap long names between the label and the resume button.
+
+Show only the active rider’s draft. Name it in the replacement confirmation and keep it available on cancellation. If the draft cannot be read, explain that starting a workout may replace it and ask for confirmation. Explain import limitations before copying an ordinary ZWO. Keep the editor open after a failed save or cancelled folder selection. If local draft storage fails, warn the rider to save before closing the app.
+
+Keep the generator primary. Show Pick for me beside two rows of workout types with zone-coloured dots. Pair the duration slider with exact minutes and label the five-minute step. Give the five intensity choices a row of their own. Use labelled native radios with an accent border and soft fill on the selected choice. Keep Advanced collapsed initially. Use four columns for its fields, two at 980 px and below. Align controls at equal heights on shared rows so translated labels and weekly hours help can wrap independently.
+
+Show one to three suggestion cards, each at least 280 px wide. Within each row, align the localised type, English series, main set, profile, metrics and selection action. Let both title lines wrap. Bring the first suggestion into view without moving focus. The whole card is one keyboard stop. Keep the controls localised. Copy the full title, for example **Golden Zone: Sweet Spot 3x10min**, into the editor once and leave subsequent changes to the rider.
+
+Place **+ Sawtooth** immediately after **+ Ramp** in the wrapping toolbar. In the block list, pair a small decorative sawtooth icon with the full label **3 × Sawtooth** for a repeated single ramp. Show the total block duration there and keep the selected step’s **Ramp** controls and per-ramp duration.
+
+See [rising ramps in light mode](docs/sawtooth-light.png) and [descending ramps in dark mode](docs/sawtooth-dark.png).
+
+Put the editable title, undo, redo and save controls above the overview card. **Save and ride** is the primary action. Keep one header row even at 900 px. Align duration, TSS, IF and average power on the left, keeping the original duration beside the current duration for generated workouts. Let the gap after average power expand. On the right, place **% FTP / Watts** followed by **Blocks / Time**.
+
+Leave native editing shortcuts to text and number fields. Make the message text below the chart selectable. When text is selected, Copy takes the text and preserves the copied block. Keep the Save shortcut available in fields unless the message editor or a dialog is open.
+
+Use the same power unit for the vertical tick labels and target fields. Keep the dashed FTP line at 100%. Pair each target input with a labelled, read-only live conversion. Show both endpoints on a ramp and omit power fields for free rides. Start the horizontal axis at zero elapsed time and adapt the interval to the chart width and duration. In Blocks mode, repeat the parent number where it fits. Bar width always represents duration.
+
+Place the selected step’s duration fields and Add message below the chart. List its messages with their times in a scrollable area that reveals the first timing error when the duration changes. Open the message fields in the same space with focus on the text and the chart in view. Show timing errors beside the affected message and keep the chart visible. Explain the scope of repeated steps beside the repetition count and in the message form.
+
+Show unsupported character warnings below the title row or beside the affected message. Show text and timing warnings together in the list and the message form. Mark each affected field invalid and link it to the warning. For messages already in the draft, identify the first error by block, step and message number in the overview.
+
+Place warnings below the messages. End the card with **Details** on the left and the rider’s FTP in watts on the right. Start collapsed. Expand below this row to show normalized power, peak power, energy and time and percentage in each zone without moving the step controls.
+
+When a resumed edit can only create a new file, keep a notice below the header in the draft row style. Associate it with both save buttons and keep it visible through title changes.
+
+For an external edit or a duplicate title on a new workout or copy, use one confirmation dialog with the proposed copy title, **Cancel** and **Save a copy**. On cancellation or a failed save, keep the editor and the rider’s original title. Explain how to retry a failed save in the toast. If the original is in a recovery file, show its full path in a dialog with **OK**. Say whether the rider’s edits were saved or still need to be saved as a copy. Wrap long titles and paths inside the dialog.
+
+The chart uses the existing ride diagram, with an outline on each occurrence of the selected step. After a short hover, show the block number, group and step types, step duration and any targets in both units. Include the applicable drag gestures and platform keys in the tooltip and the block button’s accessible description. Clear the tooltip on exit or drag start.
+
+During a value edit, show the original bar with a translucent fill and dashed outline. Keep both shapes on the starting axes. If the preview exceeds an axis, extend it for both shapes and keep the extra room until release. Compare original and current values in a two-row tooltip opposite the pointer, clear of the power axis. Show target power in both units and identify the selected ramp endpoint.
+
+Ctrl-drag on Windows and Linux or Command-drag on macOS moves an entire block from any occurrence. Keep the bars stationary while a translucent copy follows the pointer. Show a vertical insertion line only at a block boundary, including the two ends of the workout. At a block’s midpoint, favour the direction of travel as in the list. Accept drops only over the visible chart. Choose the gesture at pointer down and keep it through release.
+
+The list uses the same zone colors. Provide numeric fields and reorder buttons as keyboard alternatives to dragging. After a keyboard move, focus the moved block. While dragging, dim the original row to 70 % opacity and float a copy at 85 % opacity under the pointer. Use `--text` for all labels on both rows. Draw a 3 px accent line above the copy at a visible insertion boundary without shifting the rows. The copy and line follow the pointer without a transition on position. Below 981 px the properties panel sits under the scrollable block list. Keep the compact ride layout independent of this screen.
+
+Keep the grouping checkboxes independent of the block open in the properties panel. Preserve checks during property edits and enable **Group** only for two or more adjacent, valid blocks. Clear checks after structural changes, Undo and Redo.
