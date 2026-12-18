@@ -56,6 +56,14 @@ export default [
   },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
   {
+    name: 'builder', about: 'Create workout with type, duration, intensity and three suggestions', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.wait('[data-act=use]');
+    },
+  },
+  {
     name: 'workouts', about: 'Workout library with Custom Workouts, plans and collections', rider: mode('workouts'),
     async run(s) {
       await s.open('#/builder');

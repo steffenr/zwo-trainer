@@ -1,6 +1,7 @@
 // The preview and the shared Markdown overview use the same session totals.
 import { bounds } from '../core.js';
 import { bindActions } from '../actions.js';
+import { badge } from '../components/indicators.js';
 import { html, raw, tHtml } from '../html.js';
 import { t, fmtLocale } from '../i18n/index.js';
 import { protocolById } from '../tests.js';
@@ -58,8 +59,9 @@ export function inspect(s, ftp, trigger) {
 
 function sessionRow(s, week, index, undo) {
   const pos = html`data-week="${week}" data-index="${index}"`;
+  const swapped = undo?.week === week && undo.index === index;
   return html`<div class="pl-session">
-    <strong>${weekday(s.day)}</strong>
+    <div><strong>${weekday(s.day)}</strong>${swapped && html`<br>${badge(tHtml('plSwapped'))}`}</div>
     ${s.outdoor ? html`<span>${tHtml('plEstimate')}</span><span class="meta">${metrics(s)}</span>` : html`
       <button class="pl-detail" data-act="inspect" ${pos}>
         <span>${sessionName(s)}<small class="meta">${s.protocol ? tHtml('ftpTest') : tHtml(`builder.${s.category}`)} · ${metrics(s)} · ${s.intensity.toFixed(2)} IF</small></span>
@@ -67,8 +69,8 @@ function sessionRow(s, week, index, undo) {
       </button>
       ${!s.protocol && html`<div class="b-row">
         <button class="btn sm" data-act="swap" ${pos}>${tHtml('plSwap')}<span class="sr-only"> ${s.name}</span></button>
-        ${undo?.week === week && undo.index === index && html`<button class="btn ghost sm" data-act="undo" ${pos}>${tHtml('bUndo')}</button>`}
-      </div>`}`}
+        ${swapped && html`<button class="btn ghost sm" data-act="undo" ${pos}>${tHtml('bUndo')}</button>`}
+      </div><small class="pl-none"></small>`}`}
   </div>`;
 }
 

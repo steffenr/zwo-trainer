@@ -302,7 +302,9 @@ Keep **+ Create plan** with the Plans search and creator filter, and beside Crea
 
 Use Create workout’s radio cards for experience, the nine goals with short descriptions, training style and intensity. Show the live summary to the right of the setup form, above it below 1160 px. Compare weekly availability with usual training time. Keep generated time in Preview. Show seven weekday tiles in one row above 1300 px and wrap to four columns at smaller widths. Label choices and time adjustments by weekday. Disable adjustments at 30 and 300 minutes. Pair a blocking message with a disabled preview button. Keep volume and rest advice in the warning colour.
 
-In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Selection opens and focuses the week summary. Let translated actions wrap while keeping names and profiles readable.
+In Preview, separate the indoor, estimated outdoor and combined totals. Each weekly bar is a focusable button with visible TSS and week number. Identify recovery in the week heading as well as by colour. Outline the selected bar and mark its week with an accent border. Open and focus that summary while keeping other weeks open.
+
+Keep **Swap** and **Undo** on the workout row. Mark the latest swap with a badge under the weekday. Show any lack of alternatives in the row. Preserve focus and scroll position as totals change and announce the revised week and TSS. Let translated actions wrap while keeping names and profiles readable.
 
 Open indoor proposals in the same wide dialog as saved workouts. Place week and weekday above the title, then duration, TSS, IF and segment count. Follow the interactive diagram and zone breakdown with a collapsed **All segments** disclosure. **Close** is the only action. Closing returns focus to the session row.
 

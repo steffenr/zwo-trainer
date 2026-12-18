@@ -68,18 +68,22 @@
     font: inherit; font-size: var(--fs-sm); color: var(--text-2); border: 0; border-radius: var(--r-md);
     background: none; padding: 4px; cursor: pointer;
     &:hover { background: var(--surface-2); }
+    &[aria-current=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px currentColor; }
     & span { background: var(--accent); width: 75%; max-width: 54px; margin: 6px auto; border-radius: 4px 4px 0 0; }
     &.recovery span { background: var(--z2-ink); }
   }
 }
 .pl-week {
   scroll-margin-top: calc(var(--topbar-h) + 10px);
+  &[aria-current=true] { border-color: var(--accent); box-shadow: inset 4px 0 var(--accent); }
   & summary .meta { float: right; font-weight: 400; }
   & .pl-session {
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
     display: grid; grid-template-columns: 120px minmax(0, 1fr) 155px; align-items: center; gap: 12px;
     & .b-row { justify-content: end; }
     & .meta { display: block; }
+    & .pl-none { grid-column: 2 / -1; color: var(--warn); }
+    & .pl-none:empty { display: none; }
   }
 }
 .pl-detail {
