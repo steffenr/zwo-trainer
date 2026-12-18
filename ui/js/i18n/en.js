@@ -99,7 +99,7 @@ export const en = {
   bReplaceOk: 'Replace',
   bChanged: 'Workout changed outside the editor',
   bConflict: 'Save a copy as “{name}” to keep both versions.',
-  bHardLink: 'Choose a writable folder that supports hard links and try again.',
+  bSavedBoth: 'Your edits were saved. To see the other version in your library, copy it to an unused .zwo name. You can find it at {path}',
   bPublish: 'This folder doesn’t support safe saves. Choose another local folder in Settings → App and try again.',
   bRetry: '{e} — Check free space and folder permissions, then try again.',
   bRefresh: 'Saved {file}. Rescan the workouts folder to see it in the library.',

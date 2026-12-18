@@ -75,11 +75,14 @@ function proposal({ category, series, label: structure, w }, i) {
 
 async function writeWorkout(root, document, source) {
   try {
-    return await invoke('save_workout', { root, document, source });
+    const saved = await invoke('save_workout', { root, document, source });
+    if (saved.recovery) {
+      await choiceDialog(t('bChanged'), t('bSavedBoth', { path: saved.recovery }), [['ok', t('ok'), 'primary']]);
+    }
+    return saved;
   } catch (e) {
     const message = String(e);
     if (source && message.startsWith('Workout changed.')) return { changed: true };
-    if (message.startsWith('Cannot create hard link.')) throw t('bHardLink');
     if (message === 'Cannot publish workout safely.') throw t('bPublish');
     const recovery = 'Original workout kept at ';
     if (message.startsWith(recovery)) {
