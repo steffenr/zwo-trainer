@@ -1,10 +1,11 @@
 //! Only files that round-trip through this writer can be edited in place.
+use crate::publish::{publish_new, unsupported};
 use crate::{library, zwo};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -268,7 +269,18 @@ fn save_with_link(
     root: &Path,
     doc: Document,
     source: Option<Source>,
-    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<Saved, String> {
+    save_with(root, doc, source, Write::write_all, link, publish_new)
+}
+
+fn save_with(
+    root: &Path,
+    doc: Document,
+    source: Option<Source>,
+    write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<Saved, String> {
     static WRITER: Mutex<()> = Mutex::new(());
     let xml = encode(&doc)?;
@@ -286,8 +298,13 @@ fn save_with_link(
     }
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut f = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+    let publish_file = |from: &Path, to: &Path| match link(from, to) {
+        // Unix filesystems without hard links can return EPERM.
+        Err(e) if unsupported(&e) || cfg!(unix) && e.raw_os_error() == Some(1) => rename(from, to),
+        result => result,
+    };
     let publish = || -> Result<String, String> {
-        f.write_all(xml.as_bytes())
+        write(&mut f, xml.as_bytes())
             .and_then(|_| f.sync_all())
             .map_err(|e| e.to_string())?;
         drop(f);
@@ -327,10 +344,13 @@ fn save_with_link(
             } else {
                 format!("{stem} ({n}).zwo")
             };
-            match link(&tmp, &dir.join(&leaf)) {
+            match publish_file(&tmp, &dir.join(&leaf)) {
                 Ok(()) => return Ok(format!("{FOLDER}/{leaf}")),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(link_error(e)),
+                Err(e) if unsupported(&e) => {
+                    return Err("Cannot publish workout safely.".into());
+                }
+                Err(e) => return Err(e.to_string()),
             }
         }
         unreachable!()
@@ -398,6 +418,96 @@ mod tests {
     }
 
     #[test]
+    fn new_workouts_and_copies_publish_exclusively_without_hard_links() {
+        let root = temp_root();
+        let unsupported = |_: &Path, _: &Path| Err(std::io::ErrorKind::Unsupported.into());
+        let saved = save_with_link(&root, sample(), None, unsupported).unwrap();
+        let original = fs::read(root.join(&saved.file)).unwrap();
+        let competitor = root.join("My Workouts/A -- _B_ & C (2).zwo");
+        let copy = save_with_link(&root, sample(), None, |from, to| {
+            if to == competitor {
+                fs::File::create_new(to)?.write_all(b"Another app")?;
+            }
+            unsupported(from, to)
+        })
+        .unwrap();
+        assert_eq!(copy.file, "My Workouts/A -- _B_ & C (3).zwo");
+        assert_eq!(fs::read(competitor).unwrap(), b"Another app");
+        assert_eq!(fs::read(root.join(&saved.file)).unwrap(), original);
+        for result in [saved, copy] {
+            let loaded = library::load(&root, &result.file).unwrap();
+            assert_eq!(json!(loaded.editor.unwrap().document), json!(sample()));
+            assert_eq!(json!(loaded.workout), json!(result.workout));
+            let step = &loaded.workout.segments[2];
+            assert_eq!((step.p0, step.p1), (Some(0.5), Some(0.9)));
+            assert_eq!(step.texts[0].msg, "A--B \"<&>");
+        }
+        assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 3);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn publication_errors_distinguish_unsupported_from_storage_and_permissions() {
+        let root = temp_root();
+        let unavailable = "Cannot publish workout safely.";
+        let check = |failure: fn() -> io::Error, expected: &str| {
+            let result = save_with(
+                &root,
+                sample(),
+                None,
+                Write::write_all,
+                |_, _| Err(io::ErrorKind::Unsupported.into()),
+                |_, _| Err(failure()),
+            );
+            assert_eq!(result.unwrap_err(), expected);
+            assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
+        };
+        check(|| io::ErrorKind::Unsupported.into(), unavailable);
+        #[cfg(windows)]
+        {
+            check(|| io::Error::from_raw_os_error(1), unavailable);
+            check(|| io::Error::from_raw_os_error(50), unavailable);
+        }
+        #[cfg(target_os = "linux")]
+        check(|| io::ErrorKind::InvalidInput.into(), unavailable);
+        check(
+            || io::Error::new(io::ErrorKind::PermissionDenied, "Denied"),
+            "Denied",
+        );
+        check(
+            || io::Error::new(io::ErrorKind::StorageFull, "Full"),
+            "Full",
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_write_leaves_no_workout_and_can_be_retried() {
+        let root = temp_root();
+        let error = save_with(
+            &root,
+            sample(),
+            None,
+            |file, bytes| {
+                file.write_all(&bytes[..8])?;
+                Err(io::ErrorKind::StorageFull.into())
+            },
+            |from, to| fs::hard_link(from, to),
+            publish_new,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            io::Error::from(io::ErrorKind::StorageFull).to_string()
+        );
+        assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
+        let saved = save(&root, sample(), None).unwrap();
+        let loaded = library::load(&root, &saved.file).unwrap();
+        assert_eq!(json!(loaded.workout), json!(saved.workout));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn failed_links_preserve_the_original_and_clean_up_staging_files() {
         let root = temp_root();
         let file = save(&root, sample(), None).unwrap().file;
@@ -409,10 +519,17 @@ mod tests {
                 if update && to != path {
                     return fs::hard_link(from, to);
                 }
-                Err(std::io::ErrorKind::Unsupported.into())
+                if update {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, "Denied"))
             })
             .unwrap_err();
-            assert!(error.starts_with("Cannot create hard link."));
+            if update {
+                assert!(error.starts_with("Cannot create hard link."));
+            } else {
+                assert_eq!(error, "Denied");
+            }
             assert_eq!(fs::read(&path).unwrap(), original);
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
         }

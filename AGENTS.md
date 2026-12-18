@@ -63,7 +63,8 @@ src-tauri/
   src/sync.rs               profile sync through a cloud-synced folder
   src/library.rs            workouts-folder scan, natural sort, mtime cache, path-traversal guard, plan vs collection, .md descriptions
   src/plan.rs               save_plan validates and stages standard indoor ZWOs and one Markdown overview, then publishes a new folder exclusively
-  src/builder.rs            validated single-workout writer, XML comment round-trip and revision check. Updates recheck the original in a recovery file. Publish and restore with hard links to avoid overwriting concurrent files. save_workout returns { file, workout } so Save and ride uses the parsed XML just published.
+  src/publish.rs            exclusive rename for staged plans and workouts. Never replace a competing file or directory.
+  src/builder.rs            validated single-workout writer, XML comment round-trip and revision check. New files and copies fall back to exclusive rename when hard links are unavailable. Updates recheck the original in a recovery file and still use hard links to publish and restore. save_workout returns { file, workout } so Save and ride can use the parsed XML even if the library rescan fails.
   src/zwo.rs                ZWO parser (authoritative), TSS estimate, zone classification
   src/fit.rs                FIT encoder (Generic + Garmin flavour)
   src/garmin.rs             Garmin SSO window → OAuth1 → OAuth2, upload
