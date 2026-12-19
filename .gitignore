@@ -2,3 +2,8 @@ src-tauri/target/
 src-tauri/gen/
 .DS_Store
 .impeccable/
+
+# docs site (VitePress): dependencies, build output and cache
+/docs-site/node_modules
+/docs-site/.vitepress/dist
+/docs-site/.vitepress/cache
