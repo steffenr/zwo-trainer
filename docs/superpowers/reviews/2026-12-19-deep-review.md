@@ -128,3 +128,81 @@ Rules from AGENTS.md checked against the code and holding:
 - **A rejected compact transition is never recovered.** `CompactView.set()` / `leave()` chain onto `this.pending` (`ui/js/compact.js:15-34`, `:39-56`) with no `catch`: if `apply()` (which calls `Ride.render(true)`) ever throws, every later `set()` / `leave()` rejects without running. `Ride.stop()` then aborts with an unhandled rejection (`if (!await this.compact.set(false)) return;`, `ride.js:957`) and C / the expand button do nothing for the rest of the ride. Wrap the callback body so one failure cannot poison the queue.
 - **`finishRide()` has no failure guard, and `markEntry()` re-renders the view in the middle of it.** After `ride.ending = true` (`summary.js:166`) the flow awaits `markEntry()` (`:191`), which calls `route()` (`ui/js/actions.js:273`) although `routeView()` is documented as "Never called during a ride" (`ui/js/app.js:227-228`) and the ride is still on screen. Anything that throws from there on (a view render, a summary builder) rejects `finishRide` and leaves the rider on a ride screen that ignores every input with no dialog left to dismiss. Consider a `try/finally` that at least opens the summary or closes the ride, and deferring the `route()`.
 - **`fitTexts()` is keyed by text lengths, so a same-length value change can overflow.** `renderCompact()`'s `fitKey` (`ride.js:921`) stores lengths for the Current / Next cards, power, HR and cadence (only `targetText` is stored whole). With proportional digits, "188" → "111" or "80–260 W" → "70–270 W" keeps the key and skips the re-fit until the next length change; `compact-fit.mjs` only pins fixed values, so it would not catch it.
+
+## A3 Rust protocol, sync and integration modules
+
+Reviewed `src-tauri/src/{ble,shifter,obc,battery,sync,garmin,services,updater,lib,library,state}.rs` and `Cargo.toml` in the `rust-review` priority order (an application crate, not a library): soundness and reachable panics first, then error handling, API and ownership, idiom. The BeautifulRust rubric is not installed locally, so `skills/rust-review/SKILL.md` was fetched from GitHub.
+
+Checks:
+- `cargo clippy --all-targets -- -W clippy::pedantic` → 286 warnings for the lib (298 with the test target, 284 of them shared; 1 each for the bin and the build script). Grouped: 137 cast lints (`cast_lossless`, `cast_possible_truncation`, `cast_possible_wrap`, `cast_precision_loss`), nearly all deliberate (FIT / ZWO field encoding, sensor scaling); 48 `needless_pass_by_value`, 43 of them `#[tauri::command]` signatures in `lib.rs`, which Tauri passes by value (skipped; the rest are in `builder.rs` / `plan.rs` and `state::clean_avatar`); 43 `doc_markdown` (backticks in comments); 12 `redundant_closure_for_method_calls`; 16 `map_unwrap_or`; 8 `ignored_unit_patterns`; the rest are one-offs (`single_match_else`, `unnested_or_patterns`, `float_cmp`, `fn_params_excessive_bools`, `many_single_char_names`, `used_underscore_binding`, `match_wildcard_for_single_variants`, `needless_raw_string_hashes`, `ignore_without_reason`, `too_many_lines`, `maybe_infinite_iter`). None of them hides a defect beyond A3-1; the two infinite-iterator hits (`lib.rs:244`, `:252`) are false positives (the range is bounded by the files on disk).
+- `cargo audit` → exit 0, 8 allowed warnings and no vulnerabilities: unmaintained `chrono`, `proc-macro-error`, `zbus_names`, `zvariant`, `zvariant_derive`; yanked `serde`, `serde_core`, `serde_derive` 1.0.229. `.cargo/audit.toml` additionally justifies RUSTSEC-2024-0429 (glib via gtk3 in tao/wry); the current macOS graph doesn't report it.
+- `cargo tree --duplicates` → seven crates in more than one version: `base64` 0.21/0.23, `core-foundation` 0.9/0.10, `getrandom` 0.2/0.3/0.4, `hashbrown` 0.12/0.14/0.17, `indexmap` 1.9/2.14, `miniz_oxide` 0.8/0.9, `syn` 2/3 (plus same-version repeats from Tauri's feature split, e.g. `serde`, `time`, `tauri-utils`). All transitive through Tauri / btleplug; nothing to act on, and no new crates anyway.
+- `cargo test` → 152 passed, 1 ignored (3 suites).
+
+**Does malformed remote profile JSON reach a panic in `sync.rs`? Yes** (A3-1). Files that don't parse or aren't profile-shaped are only marked blocked (`read_remote`, `src-tauri/src/sync.rs:276-283`; test `unparseable_remote_is_not_overwritten`), deeply nested input stops at serde_json's recursion limit, and every *read* of remote fields goes through `Value` indexing, which yields `Null` instead of panicking. The panics come from *write* indexing (`IndexMut`) into remote values whose shape was never validated.
+
+**Async hygiene in `ble.rs` (step 2):** nothing blocking runs on the async runtime (no `std::fs`, no blocking sleep; the file-heavy commands are in `spawn_blocking`, `src-tauri/src/lib.rs:121`, `:156`, `:162`, `:172`, `:182`), and no `std` lock is held across `.await` (the `Claims` guard never owns its mutex; `tokio::Mutex` guards are released before the next await or held on purpose to serialize trainer writes). Every FTMS control-point write goes through `Conn::command` and is wrapped in the 2 s `WRITE_TIMEOUT` (`ble.rs:235`, `:254-257`); connect, the power-range read and scanning have their own timeouts. The untimed btleplug calls are `discover_services`, `notifications` and `subscribe` in `setup` (`ble.rs:530`, `:541`, `:546-554`) and the controller handshake / App Information writes (`shifter.rs:402`, `:467`): a hang there would block a connect while it holds its claim, but btleplug offers no cancellation, so this is an observation, not a defect.
+
+Rules from AGENTS.md checked against the code and holding:
+- **FTMS control point (`ble.rs`):** every control-point write is bounded by `WRITE_TIMEOUT` (`:235`, `:254`); a reply never turns ERG off and `denied_after` (`:65-71`, test `:929-937`) only raises the warning; targets are clamped to `PowerRange` before the dedupe (`:627-672`, tests `:910-921`).
+- **Reconnect (`ble.rs`):** the takeover decision (`:226-232`, tests `:939-951`) replaces only the dropped connection, re-checks after a slow `setup` (`:738-754`), and a manual connect keeps its link open (`connecting` claims, `:493-519`).
+- **Controller connects (`shifter.rs`):** one link per id via `pending` claims that wait instead of doubling (`:312-332`), and a reconnect stops when `wanted` is cleared (`:519-547`).
+- **OpenBikeControl (`obc.rs`):** the protocol comes from services / manufacturer data, never from a fallback (`shifter.rs:106-116`, test `:614-622`); one press yields two picks by priority (`obc.rs:45-48`, `:87-108`, test `:140-154`) and a held button times out after 2 s (`:83-104`, test `:168-177`).
+- **Sync:** only `p_<hex>` names are read and iCloud placeholders are never pushed over (`sync.rs:246-249`, `:261-288`, tests `:562-587`, `:660-691`, `:714-720`); FIT files cross only with the `.FIT` tag and ≤ 100 MB (`:190-204`, test `:729-749`); the store lock is held only for the merge (`:290-292`, `:304-416`); one sync at a time (`:256`, `:294`); history is unioned, plan entries merged by `at`, bests by value, and an unseen applied test brings its FTP (`:143-172`, tests `:462-528`).
+- **Secrets and paths:** `secrets.json` is owner-only from creation (`state.rs:473-510`; Windows ACL via `icacls` with an absolute path, tests `:670-689`); `inside_root` and `in_activities` keep paths inside the library / activities folder (`library.rs:217-223`, `lib.rs:277-293`, test `:858-874`); `open_url` / `open_link` use their allowlists (`lib.rs:381-399`); the Garmin window follows web pages only (`lib.rs:502-519`, test `:922-951`) and has no IPC capability.
+
+### A3-1 Malformed remote profile JSON panics the sync (`IndexMut` on unvalidated shapes)
+
+**Severity:** Medium (aborts the app: `panic = "abort"` in the release profile, `Cargo.toml:44`; in a dev build it poisons the store lock, so every later command panics)
+**Location:** `src-tauri/src/sync.rs:74-85` (`keep_local`), reached from `:375` and `:147`; `:166-168` (the accepted-test loop in `merge`); accepted by `:276-283` (`read_remote`); `src-tauri/src/state.rs:94-105` (`merge_defaults`), `:107-111` (`normalize_profile`)
+**Rule:** rust-review: panics on reachable paths, wherever input from outside can reach them. AGENTS.md: the sync folder is shared, so what other apps drop there must be handled safely.
+**Evidence:** `read_remote` accepts any file named `p_<hex>.json` whose top-level `profile` is an object, without looking inside. `normalize_profile` fills defaults with `merge_defaults`, which leaves an existing non-object value alone (`state.rs:95-98`: for `settings: 5` it recurses into a number and does nothing). `keep_local` then writes `p["settings"]["devices"] = …` (`sync.rs:77`); serde_json's `IndexMut` panics for a key on a non-object, non-null value ("cannot access key \"devices\" in JSON number", serde_json `value/index.rs:102`). Reproduced with the pinned serde_json 1.0.157: a remote `{ "format": 1, "profile": { "settings": 5 } }` panics; so does `{ "profile": { "tests": [5] } }` with a newer `updatedAt` on a Mac whose own profile has an applied test (the loop assigns `t["accepted"]` on every element, `sync.rs:167`, and `5` is not an object). `"settings": null` is safe (null is treated as an empty object). A hand-written or third-party file, or a writer bug, is enough - no zwoTrainer save produces this shape.
+**Fix:** Validate the shape where remote files are read (`read_remote`: require `profile.settings` to be an object and every `tests` / `history` element to be an object, else mark the id blocked), and keep the writes defensive: `if let Some(s) = p["settings"].as_object_mut() { … }` in `keep_local`, and skip non-object entries in the accepted-test loop.
+
+### A3-2 Remote profile files are read without a size cap
+
+**Severity:** Low
+**Location:** `src-tauri/src/sync.rs:276` (`std::fs::read_to_string`)
+**Rule:** AGENTS.md: the sync folder is shared, so files in it are untrusted - workouts are capped at 2 MB (`library::MAX_ZWO_BYTES`) and rides at 100 MB plus the `.FIT` tag (`sync.rs:190-204`).
+**Evidence:** Every `p_<hex>.json` is read whole into memory and then parsed into a `Value`; there is no `metadata().len()` check like `is_fit_file`'s. A multi-GB file with a valid profile name (another app, a broken writer, a deliberate file) is loaded completely and the parse doubles it; an allocation failure aborts the app.
+**Fix:** Treat files above a small cap (e.g. 8 MB) as blocked, like an unreadable one, before reading.
+
+### A3-3 `garmin_copy_path` reads every candidate file whole just to compare bytes
+
+**Severity:** Low
+**Location:** `src-tauri/src/lib.rs:249-257` (`same_or_free`), called by `garmin_import` (`:351`)
+**Rule:** rust-review: avoidable work; the Garmin folder defaults to Downloads, a shared place.
+**Evidence:** For each existing `<base>.fit`, `<base>-2.fit`, … `std::fs::read(p)` loads the whole file only to compare it with the ride bytes, in a sync command (main thread). A large unrelated file that happens to share the name is read into memory.
+**Fix:** Compare lengths first: `p.metadata().is_ok_and(|m| m.len() == bytes.len() as u64) && std::fs::read(p).is_ok_and(|b| b == bytes)`.
+
+### A3-4 The manual import overwrites an existing file in the export folder
+
+**Severity:** Low
+**Location:** `src-tauri/src/services.rs:147-160` (`prepare_manual`, writes at `:153` and `:157`), called by `service_manual` (`lib.rs:478-492`)
+**Rule:** AGENTS.md: the rider's data is theirs; activities are named uniquely and never overwrite an existing file (`free_stem`, `write_bytes`).
+**Evidence:** `std::fs::write(&dst, …)` replaces whatever is at `<export folder>/<ride name>.fit` (or `.zip` for COROS). The folder is the Garmin folder or Downloads; re-importing the same ride is harmless, but any other file with that name is overwritten without a word. `name.replace(".fit", ".zip")` also replaces every occurrence, not just the extension.
+**Fix:** Reuse the free-name logic (`garmin_copy_path`) for the manual files, or refuse when an existing file differs.
+
+### A3-5 The Garmin sign-in window stays open after a timeout
+
+**Severity:** Low
+**Location:** `src-tauri/src/lib.rs:557-559`
+**Rule:** rust-review: an error path cleans up what it created.
+**Evidence:** On the 600 s timeout the `?` returns before `win.close()`; the "garmin-login" window stays open, but its ticket sender is gone with the dropped receiver, so a ticket entered afterwards is silently lost. The next Sign in replaces the window.
+**Fix:** Close the window on every outcome (keep the result, close, then `?`).
+
+### A3-6 Boolean parameters in two internal signatures
+
+**Severity:** Low
+**Location:** `src-tauri/src/ble.rs:437` (`emit_status`, three bools), `src-tauri/src/state.rs:473` (`write_json(..., private: bool)`)
+**Rule:** clippy `fn_params_excessive_bools`; rust-review: boolean parameters in a signature.
+**Evidence:** `emit_status(kind, connected, name, erg, reconnecting, denied)` and every `write_json(&path, &v, false|true)` call site read as a row of flags; swapping two of them still compiles.
+**Fix:** A `Status { connected, erg, reconnecting, denied }` struct (or an enum for the common cases) and a `Visibility { Shared, OwnerOnly }` enum for `write_json`.
+
+### Leads
+
+- **`shifter::Conn` has no `Drop` that aborts its notification task** (`shifter.rs:214-221`), unlike `ble::Conn` (`ble.rs:205-210`) and `battery::Watch` (`battery.rs:27-31`). Every drop site aborts explicitly today (`disconnect_all` `:549-558`, `reconnect` `:531-543`, `gone` `:511-517`), but a future drop path would silently detach the task, which keeps emitting `button` events for a controller the app thinks is gone.
+- **`updatedAt` is compared as an unvalidated string.** `ts()` (`sync.rs:87-89`) feeds `>` in `merge` (`:144`) and `<=` for tombstones (`:349`); a malformed remote timestamp ("9999", "z", "") silently wins or loses the whole-profile merge. Same hardening as A3-1: validate it when a remote file is read.
+- **A profile edited after its deletion elsewhere is never pushed again.** When the remote file is a tombstone but the local copy is newer, `sync.rs:346-363` keeps the local profile and `continue`s, so no write ever updates the remote file; the profile stays on this Mac only (the keep is shown in `deleted_riders_stay_deleted`, `:630-652`). Intended "never resurrect", but the edits never reach the other Macs either.
+- **A disconnect during a connect can be undone.** `ble::connect` fills the trainer slot only after its setup (`ble.rs:508-512`) and `Controllers::connect` inserts into `wanted` only after `connect_once` succeeded (`shifter.rs:302-308`); a `disconnect` / `disconnect_all` in between is overwritten, so the device ends up connected after the rider disconnected it.
+- **Unreadable library folders disappear silently.** `Cache::walk` returns without a message when `read_dir` fails (`library.rs:281`), unlike a file it cannot parse (`:320`); the rider sees fewer workouts and no reason why.
