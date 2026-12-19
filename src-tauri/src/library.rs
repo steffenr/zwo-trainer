@@ -266,6 +266,14 @@ impl Cache {
     }
 
     pub fn scan(&self, root: &Path) -> Library {
+        // An update that crashed can leave the original workout only as a hidden recovery file.
+        if let Some(folder) = builder::local_folder(root) {
+            for path in builder::sweep_recovery(&root.join(folder)) {
+                if path.extension().and_then(|e| e.to_str()) == Some("recovery") {
+                    eprintln!("recovery kept: {}", path.display());
+                }
+            }
+        }
         let mut plans = vec![];
         let mut singles = vec![];
         self.walk(root, Path::new(""), false, &mut plans, &mut singles, &mut HashSet::new());

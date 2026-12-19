@@ -247,6 +247,52 @@ pub fn local_folder(root: &Path) -> Option<String> {
     }
 }
 
+/// Serializes publication with the recovery sweep, so a sweep never touches the recovery file
+/// of an update that is still running.
+static WRITER: Mutex<()> = Mutex::new(());
+
+/// A crash during an update can leave the original workout only in a hidden `.{uuid}.recovery`
+/// file: it is moved aside before the new file is published. Restore such a file under the name
+/// its title gives when that name is free, otherwise keep it (never overwrite or delete the
+/// rider's bytes). A file that cannot be read as a workout is kept as well.
+/// Returns the paths that now hold the bytes: the restored workout, or the kept recovery file.
+pub fn sweep_recovery(dir: &Path) -> Vec<PathBuf> {
+    let mut swept = vec![];
+    let Ok(_lock) = WRITER.lock() else { return swept };
+    let Ok(entries) = fs::read_dir(dir) else { return swept };
+    let mut recoveries: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.strip_prefix('.')
+                    .and_then(|n| n.strip_suffix(".recovery"))
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            })
+        })
+        .collect();
+    recoveries.sort();
+    for recovery in recoveries {
+        let target = library::read_workout(&recovery)
+            .ok()
+            .and_then(|xml| zwo::parse(&xml).ok())
+            .map(|workout| filename(&workout.name))
+            .filter(|name| !name.is_empty())
+            .map(|name| dir.join(format!("{name}.zwo")));
+        let Some(target) = target else {
+            swept.push(recovery);
+            continue;
+        };
+        // Another process may create the target between the check and the publication.
+        if fs::symlink_metadata(&target).is_ok() || publish_new(&recovery, &target).is_err() {
+            swept.push(recovery);
+        } else {
+            swept.push(target);
+        }
+    }
+    swept
+}
+
 fn source_path(root: &Path, file: &str) -> Option<PathBuf> {
     let (folder, leaf) = file.split_once('/')?;
     if leaf.contains(['/', '\\', ':']) || !leaf.ends_with(".zwo") || folder != local_folder(root)? {
@@ -340,7 +386,6 @@ fn save_with(
     link: impl Fn(&Path, &Path) -> io::Result<()>,
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<Saved, String> {
-    static WRITER: Mutex<()> = Mutex::new(());
     let xml = encode(&doc)?;
     roxmltree::Document::parse(&xml).map_err(|_| INVALID)?;
     let workout = zwo::parse(&xml)?;
@@ -502,6 +547,63 @@ mod tests {
         );
         assert_eq!(fs::read(root.join(&file)).unwrap(), bytes);
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The state a crash during an update leaves behind: the original was moved aside to
+    /// `.{uuid}.recovery`, and the new file was never published under the original name.
+    fn orphaned_update(root: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+        let path = root.join(save(root, sample(), None).unwrap().file);
+        let bytes = fs::read(&path).unwrap();
+        let recovery = root
+            .join(FOLDER)
+            .join(format!(".{}.recovery", uuid::Uuid::new_v4()));
+        fs::rename(&path, &recovery).unwrap();
+        (path, recovery, bytes)
+    }
+
+    #[test]
+    fn scan_restores_an_orphaned_recovery_file() {
+        let root = temp_root();
+        let (path, recovery, bytes) = orphaned_update(&root);
+        let scan = library::Cache::default().scan(&root);
+        assert_eq!(scan.plans.iter().map(|p| p.count).sum::<usize>(), 1);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!recovery.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sweep_restores_an_orphaned_recovery_under_the_workout_title() {
+        let root = temp_root();
+        let (path, recovery, bytes) = orphaned_update(&root);
+        assert_eq!(sweep_recovery(&root.join(FOLDER)), vec![path.clone()]);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!recovery.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sweep_never_overwrites_an_existing_workout() {
+        let root = temp_root();
+        let (path, recovery, _) = orphaned_update(&root);
+        fs::write(&path, b"Another app").unwrap();
+        assert_eq!(sweep_recovery(&root.join(FOLDER)), vec![recovery.clone()]);
+        assert_eq!(fs::read(&path).unwrap(), b"Another app");
+        assert!(recovery.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sweep_leaves_a_recovery_file_it_cannot_read_as_a_workout() {
+        let root = temp_root();
+        let dir = root.join(FOLDER);
+        fs::create_dir_all(&dir).unwrap();
+        let recovery = dir.join(format!(".{}.recovery", uuid::Uuid::new_v4()));
+        fs::write(&recovery, b"not a workout").unwrap();
+        assert_eq!(sweep_recovery(&dir), vec![recovery.clone()]);
+        assert_eq!(fs::read(&recovery).unwrap(), b"not a workout");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 
