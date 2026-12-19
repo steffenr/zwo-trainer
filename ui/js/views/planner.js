@@ -60,6 +60,7 @@ function eventWeeks(date, today = new Date()) {
 function eventNote(date) {
   const e = eventWeeks(date);
   if (!e) return t('plEventPick');
+  if (e.raw === 0) return t('plEventNow');
   const weeks = t('nWeeks', { n: e.raw });
   if (e.raw < 4) return t('plEventSoon', { weeks });
   if (e.raw > 16) return t('plEventFar', { weeks, date: longDate(e.start) });

@@ -69,6 +69,7 @@ export const en = {
   plEventPick: 'Choose the date of your event.',
   plEventFits: '{weeks}, starting on Monday {date}. The last week is your event week.',
   plEventSoon: 'Your event is {weeks} away, so the plan uses the minimum of 4 weeks.',
+  plEventNow: 'Your event is this week, so the plan uses the minimum of 4 weeks.',
   plEventFar: 'Your event is {weeks} away. Start this 16-week plan on Monday {date} to end in your event week.',
   plSwapAnother: 'Swap for another',
   plSwap: 'Swap',

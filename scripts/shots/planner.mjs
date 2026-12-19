@@ -653,6 +653,11 @@ async function eventAndDialogSwap() {
   assert.match(await summary.innerText(), /11 weeks/);
   await field('eventDate').fill('2026-11-08');
   assert.match(await page.locator('#pl-event-note').innerText(), /minimum of 4 weeks/);
+  assert.equal(await field('weeks').inputValue(), '4');
+  // An event before next Monday is this week, never "0 weeks".
+  await field('eventDate').fill('2026-10-25');
+  assert.doesNotMatch(await page.locator('#pl-event-note').innerText(), /0 weeks/);
+  assert.match(await page.locator('#pl-event-note').innerText(), /this week/);
   await field('eventDate').fill('2027-06-20');
   assert.match(await page.locator('#pl-event-note').innerText(), /34 weeks away\. Start this 16-week plan on Monday (March 1|1 March)/);
   assert.match(await summary.innerText(), /16 weeks/);

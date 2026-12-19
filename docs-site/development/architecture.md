@@ -24,12 +24,12 @@ flowchart TB
     ST ~~~ LB ~~~ BLE ~~~ NET
   end
   UI -- "invoke(cmd, args)" --> L
-  L -. "events: device-status, sensor,<br/>button, battery, update-progress" .-> UI
+  L -. "events: device-status, sensor,<br/>button, battery, ctrl-raw, update-progress" .-> UI
   L --> RS
 ```
 
 - **The UI** is served from `ui/` as static files (`frontendDist = ../ui`). No build step: what's in the folder is what runs.
-- **IPC** is `window.__TAURI__.core.invoke` and `event.listen`. Every capability is a `#[tauri::command]` in `lib.rs`, registered in `generate_handler!`. There are no plugin JS permissions beyond `core:default`.
+- **IPC** is `window.__TAURI__.core.invoke` and `event.listen`. Every capability is a `#[tauri::command]` in `lib.rs`, registered in `generate_handler!`. The only JS permissions are `core:default` and `core:window:allow-start-dragging`: the top bar and the compact view carry `data-tauri-drag-region`, which calls `start_dragging`.
 - **Rust** validates everything it gets: library paths stay inside the workouts folder (`library::inside_root`), ride files inside the rider's activities folder (`ride_file`), URLs pass allowlists.
 
 ## A ride, end to end
@@ -96,7 +96,7 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 ## Security surface
 
 - CSP `default-src 'self'` (no inline script, no eval), `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`.
-- `capabilities/default.json` grants `core:default` to the `main` window only. The Garmin sign-in window has no IPC at all.
+- `capabilities/default.json` grants `core:default` and `core:window:allow-start-dragging` (dragging the window by the top bar or the compact view) to the `main` window only. The Garmin sign-in window has no IPC at all.
 - Markup reaches the DOM only through `mount()` in `html.js`; `scripts/check-html.mjs` enforces it. Workout names come from files and are always escaped.
 - Descriptions are rendered by a tiny Markdown renderer that escapes everything and links `https://` only.
 - Deleting user content goes to the Trash (`trash` crate), never `remove_file`.

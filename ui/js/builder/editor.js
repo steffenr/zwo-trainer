@@ -573,6 +573,16 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     if (e.type === 'lostpointercapture' && e.target !== list) return;
     if (moving?.id === e.pointerId) finishMove(e.type === 'pointerup');
   };
+  // ↑ / ↓ on the selected block move it through the list (see docs-site/reference/keyboard.md).
+  list.onkeydown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const el = e.target.closest('button[data-act=select]');
+    if (!el || el.getAttribute('aria-pressed') !== 'true') return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const n = +el.closest('[data-i]').dataset.i;
+    move(n, n + (e.key === 'ArrowUp' ? -1 : 1));
+  };
 
   const plot = q('.b-chart');
   function tooltip(cls, side, content) {
