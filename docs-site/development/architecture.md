@@ -1,0 +1,106 @@
+# Architecture
+
+zwoTrainer is two halves that talk through one narrow channel: a Rust core that owns files, Bluetooth and the network, and a plain-JavaScript interface that owns the screens and the ride loop. This page is the map; [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md) has the full file list and the rules that keep it this way.
+
+## The big picture
+
+```mermaid
+flowchart TB
+  subgraph UI["ui/ — static files, vanilla ES modules"]
+    direction LR
+    V["views/<br/>the screens"]
+    R["ride/<br/>Ride loop, 250 ms"]
+    BLD["builder/, planner<br/>offline generators"]
+    C["core.js<br/>shared state"]
+    V ~~~ R ~~~ BLD ~~~ C
+  end
+  L["lib.rs — #[tauri::command]<br/>the only IPC surface"]
+  subgraph RS["src-tauri/src — Rust"]
+    direction LR
+    ST["state · sync<br/>JSON files"]
+    LB["library · zwo<br/>builder · plan<br/>scan, parse, write"]
+    BLE["ble · shifter<br/>obc · battery<br/>Bluetooth"]
+    NET["fit · garmin<br/>services · updater<br/>files, network"]
+    ST ~~~ LB ~~~ BLE ~~~ NET
+  end
+  UI -- "invoke(cmd, args)" --> L
+  L -. "events: device-status, sensor,<br/>button, battery, update-progress" .-> UI
+  L --> RS
+```
+
+- **The UI** is served from `ui/` as static files (`frontendDist = ../ui`). No build step: what's in the folder is what runs.
+- **IPC** is `window.__TAURI__.core.invoke` and `event.listen`. Every capability is a `#[tauri::command]` in `lib.rs`, registered in `generate_handler!`. There are no plugin JS permissions beyond `core:default`.
+- **Rust** validates everything it gets: library paths stay inside the workouts folder (`library::inside_root`), ride files inside the rider's activities folder (`ride_file`), URLs pass allowlists.
+
+## A ride, end to end
+
+```mermaid
+sequenceDiagram
+  participant U as Ride (ride.js)
+  participant J as ble.js
+  participant R as ble.rs
+  participant T as Trainer
+  T-->>R: Indoor Bike Data / Cycling Power / HR notifications
+  R-->>J: event "sensor" {power, cadence, speed, hr}
+  loop every 250 ms
+    U->>U: tick(): record 1 Hz samples, auto-pause, countdown, controllers
+    U->>J: drive(): trainer.setTargetPower(w) — deduped
+    J->>R: invoke trainer_set_power
+    R->>T: FTMS control point (clamped to power range, deduped)
+    U->>U: render(): paint only changed values
+  end
+  U->>R: finish → invoke save_activity (FIT ×2)
+  R-->>U: {path, garminPath, summary}
+  U->>R: garmin_upload / service_upload
+```
+
+- `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.
+- `render()` runs every tick, so it never queries the DOM directly; it uses cached elements and writes only changed values.
+- `finish()` runs once (`ride.ending`); while it's set, buttons, keys, controllers and new targets are ignored.
+
+## State
+
+```mermaid
+flowchart LR
+  UI["UI mutates state<br/>(the active rider)"] -- "save_profile" --> S["state.rs<br/>defaults · ids · updatedAt<br/>atomic write"]
+  S --> J[("state.json")]
+  S --> K[("secrets.json<br/>owner-only")]
+  RS["Rust-side changes<br/>(switch, create, delete, sync)"] -- "fresh app_state" --> UI
+  J <-. "sync.rs merge" .-> CF[("cloud folder<br/>zwoTrainer/profiles")]
+```
+
+- The **profile schema belongs to the UI**. `state.rs` guarantees defaults, ids, `updatedAt` and atomic writes, and never drops unknown keys.
+- Additive schema changes need no migration: add defaults in `default_settings()` / `default_profile()` and handle missing keys in the UI with `?.` and `??`.
+- **Machine-local** settings (devices, workouts folder, Garmin folder, updates, compact geometry) never sync.
+
+## UI modules
+
+| Module | Role |
+|---|---|
+| `app.js` | entry and wiring only: boot, app state from Rust, theme and language, routing |
+| `core.js` | shared state (`state`, `profiles`, `library`, `ride`, changed only via setters), DOM helpers, dialogs, toasts |
+| `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
+| `views/*.js` | one module per screen, mirroring `css/views/` |
+| `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
+| `compact.js` | compact-view layout logic (pure, node-tested) and transitions |
+| `render.js` | zones, colours, zone bands, charts, gauges |
+| `html.js` | the ``html`…` `` tagged template: escapes every value; `mount()` is the only `innerHTML` writer |
+| `i18n/` | `t()`, plurals, en / de / fr dictionaries |
+
+Several modules import each other (for example `app.js` ↔ `actions.js`). That is safe only because no module calls into another at evaluation time; each module's header names its cycles.
+
+## CSS
+
+Plain CSS in cascade layers, no build step: `tokens` → `base` → `components` → `views` → `utilities`. A component file never names a view; a view adapts a component in its own file. Details: [DESIGN.md](https://github.com/steffenr/zwo-trainer/blob/develop/DESIGN.md#css-structure).
+
+## Security surface
+
+- CSP `default-src 'self'` (no inline script, no eval), `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`.
+- `capabilities/default.json` grants `core:default` to the `main` window only. The Garmin sign-in window has no IPC at all.
+- Markup reaches the DOM only through `mount()` in `html.js`; `scripts/check-html.mjs` enforces it. Workout names come from files and are always escaped.
+- Descriptions are rendered by a tiny Markdown renderer that escapes everything and links `https://` only.
+- Deleting user content goes to the Trash (`trash` crate), never `remove_file`.
+
+## Commands and events
+
+The full, current list of commands and events, with payloads, is kept in [AGENTS.md → Architecture](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md#architecture), next to the code it describes.

@@ -1,6 +1,6 @@
 # Offline plan builder
 
-The [engine notes](workout-builder.md) cover the pinned source, attribution, data refresh, test reservations, load and alternatives. The [rider guide](../README.md#plans) covers the workflow.
+The [engine notes](/development/workout-builder) cover the pinned source, attribution, data refresh, test reservations, load and alternatives. The rider guide, [Create a plan](/guide/plan-builder), covers the workflow; [How plans are generated](/how-it-works/plan-generator) explains it for riders.
 
 ## Design references
 
