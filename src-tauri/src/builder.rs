@@ -318,6 +318,20 @@ fn publish_error(e: io::Error) -> String {
     }
 }
 
+/// Last-resort publication of a new workout: create the final name exclusively (never replacing
+/// anything), write and sync it, and remove it again if that fails. Unlike link or rename, a crash
+/// mid-write can leave a truncated file; it is new, so nothing of the rider's is lost, and the
+/// library scan skips a .zwo that doesn't parse.
+fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut f = fs::File::create_new(to)?;
+    let result = f.write_all(bytes).and_then(|_| f.sync_all());
+    drop(f);
+    if result.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    result
+}
+
 fn save_with(
     root: &Path,
     doc: Document,
@@ -412,7 +426,16 @@ fn save_with(
             } else {
                 format!("{stem} ({n}).zwo")
             };
-            match publish_file(&tmp, &dir.join(&leaf)) {
+            let to = dir.join(&leaf);
+            let published = match publish_file(&tmp, &to) {
+                // Neither hard links nor exclusive rename (some exFAT, SMB or cloud mounts): create
+                // the new file exclusively under its final name. Only for new files, never updates.
+                Err(e) if unsupported(&e) => write_new(&to, xml.as_bytes()).inspect(|_| {
+                    let _ = fs::remove_file(&tmp);
+                }),
+                other => other,
+            };
+            match published {
                 Ok(()) => return Ok(format!("{folder}/{leaf}")),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(publish_error(e)),
@@ -730,19 +753,52 @@ mod tests {
             assert_eq!(result.unwrap_err(), expected);
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
         };
-        check(|| io::ErrorKind::Unsupported.into(), unavailable);
+        // An unsupported filesystem publishes a new workout in place (write_new) ...
+        let mut unsupported = vec![io::Error::from(io::ErrorKind::Unsupported)];
         #[cfg(windows)]
-        {
-            check(|| io::Error::from_raw_os_error(1), unavailable);
-            check(|| io::Error::from_raw_os_error(50), unavailable);
+        unsupported.extend([1, 50].map(io::Error::from_raw_os_error));
+        #[cfg(target_os = "macos")]
+        unsupported.push(io::Error::from_raw_os_error(45));
+        for failure in unsupported {
+            let kind = failure.kind();
+            let raw = failure.raw_os_error();
+            let saved = save_with(&root, sample(), None, Write::write_all, no_links, |_, _| {
+                Err(raw.map_or(kind.into(), io::Error::from_raw_os_error))
+            })
+            .unwrap();
+            let names = fs::read_dir(root.join(FOLDER))
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect::<Vec<_>>();
+            assert_eq!(names.len(), 1, "no temporary file is left: {names:?}");
+            assert_eq!(
+                library::load(&root, &saved.file).unwrap().workout.name,
+                sample().name
+            );
+            fs::remove_file(root.join(&saved.file)).unwrap();
         }
-        // publish_new turns renameat2's EINVAL into Unsupported (checked above); any other invalid input (a NUL byte in a path) is a real error, not an unsupported filesystem.
+        // ... but never replaces a workout in place: updates still refuse.
+        let file = save(&root, sample(), None).unwrap().file;
+        let original = fs::read(root.join(&file)).unwrap();
+        let edit = library::load(&root, &file).unwrap().editor.unwrap();
+        let result = save_with(
+            &root,
+            edit.document,
+            Some(edit.source),
+            Write::write_all,
+            no_links,
+            no_links,
+        );
+        assert_eq!(result.unwrap_err(), unavailable);
+        assert_eq!(fs::read(root.join(&file)).unwrap(), original);
+        assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
+        fs::remove_file(root.join(&file)).unwrap();
+        // publish_new turns renameat2's EINVAL into Unsupported; any other invalid input
+        // (a NUL byte in a path) is a real error, not an unsupported filesystem.
         check(
             || io::Error::new(io::ErrorKind::InvalidInput, "Bad path"),
             "Bad path",
         );
-        #[cfg(target_os = "macos")]
-        check(|| io::Error::from_raw_os_error(45), unavailable);
         check(
             || io::Error::new(io::ErrorKind::PermissionDenied, "Denied"),
             "Denied",

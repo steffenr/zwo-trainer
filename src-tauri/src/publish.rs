@@ -109,8 +109,12 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn only_einval_from_renameat2_means_unsupported() {
-        assert!(unsupported(&renameat2_error(io::Error::from_raw_os_error(22))));
-        assert!(!unsupported(&renameat2_error(io::Error::from_raw_os_error(2)))); // ENOENT
+        assert!(unsupported(&renameat2_error(io::Error::from_raw_os_error(
+            22
+        ))));
+        assert!(!unsupported(&renameat2_error(
+            io::Error::from_raw_os_error(2)
+        ))); // ENOENT
         assert!(!unsupported(&io::ErrorKind::InvalidInput.into()));
     }
 
