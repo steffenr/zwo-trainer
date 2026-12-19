@@ -1,6 +1,6 @@
 # Install
 
-zwoTrainer is a desktop app for macOS, Windows and Linux. Every release on GitHub has installers for all of them; the [download page](https://steffenr.github.io/zwo-trainer/download.html) always points at the newest one. There is no account to create and nothing to pay.
+zwoTrainer is a desktop app for macOS, Windows and Linux. Every release on GitHub has installers for all of them; the [download page](/download) always points at the newest one. There is no account to create and nothing to pay.
 
 ## Pick your file
 
