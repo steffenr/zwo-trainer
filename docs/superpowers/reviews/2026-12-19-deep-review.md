@@ -35,6 +35,33 @@ Ranked by the orchestrator (A5) after A1-A4, 2026-12-19. **Must-fix** = wrong re
 
 Owner note: the owner pre-approved continuing through Phase B while away (2026-12-19), so the triage was not sent back for approval first; it is part of the final result.
 
+### Store cost (Task 4, Review Focus 2)
+
+Measured 2026-12-20 on macOS with the release build (Rust 1.100.0) by the `#[ignore]`d test `store_calls_stay_fast_with_a_long_history` in `src-tauri/src/state.rs`:
+
+```bash
+cd src-tauri && cargo test --release store_calls_stay_fast -- --ignored --nocapture
+```
+
+The saved profile held 5,000 history entries of realistic size (every key a finished ride writes: file, plan, title, startedAt, at, status, planDuration, doneDuration, completed, avgPower, np, avgHr, maxHr, avgCadence, kj, tss, fitPath, distanceKm, garmin, services); `state.json` was 5,102,508 bytes (~5.1 MB). Median of 100 calls each:
+
+| Call | Median |
+|---|---|
+| `active_id()` | 14.783 ms |
+| `read(\|d\| d["activeProfile"].clone())` | 14.767 ms |
+| `save_profile(profile.clone())` | 36.160 ms |
+
+**Gate: not met.** `save_profile` is under 50 ms, but both reads are over 10 ms. Every call re-reads and re-parses the whole document (`Store::load` → `read_json_object`); a save adds the pretty serialisation, fsync and rename on top (~21 ms by the difference). The UI calls `save_profile` for every settings change, so a rider with a long history pays this on each one.
+
+**Design note (not implemented: owner decision).** Cache the document in `Store`: `cache: Mutex<Option<Cached>>` beside the existing `lock`, with `Cached { stamp: (SystemTime, u64), doc: Value }`.
+
+- `load()` stats `state.json` first. Same mtime and length as the stamp → return the cached document without reading the file. A different stamp (another process, a sync tool, a hand edit, or the quarantine rename of a damaged file) → read and parse again, then replace the cache.
+- `read()` / `active_id()` / `app_state()` run their closure on the cached `&Value` instead of a clone, so a read costs a `stat` plus the closure.
+- `update()` takes the document out of the cache under the lock (no 5 MB clone), applies the closure, writes it, and puts the new document back with the file's fresh stamp (write-through).
+- The write half (~21 ms: pretty serialisation of 5 MB, fsync, rename) stays; only the read side drops. Caching the serialised bytes too would be the next step, at the price of harder file-versus-cache consistency rules.
+- Known hole: mtime granularity (1 s on some file systems) can hide an external rewrite of the same length. A cheap fingerprint (inode + first block) would close it if that matters.
+- Risks: the sync merge and the corrupt-file quarantine both treat the file as the single source of truth, and a test that writes `state.json` behind the Store's back within the same second would read stale data.
+
 ## A1 Builder and planner (#74)
 
 Reviewed the #74 diff for the builder and planner (`ui/js/views/{planner,builder,plan-preview,parts}.js`, `ui/js/builder/*.js`, `ui/js/components/forms.js`, `ui/js/actions.js`, `src-tauri/src/{builder,publish,state}.rs`), plus `src-tauri/src/plan.rs`, the matching CSS and docs.
