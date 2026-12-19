@@ -123,13 +123,15 @@ async function checkLayout(page, expanded) {
   aligned(draft.y + draft.height / 2, resume.y + resume.height / 2);
   aligned(draft.x + draft.width, blank.x + blank.width);
 
-  assert.equal(await page.getByRole('radio').count(), 14);
-  assert.equal(await page.getByRole('radio', { checked: true }).count(), 2);
-  assert.equal(await page.getByRole('slider').inputValue(), await page.inputValue('[name=durMin]'));
+  // type 9 + intensity 5 + goal 9, rider type 5, structured training 4 (pills): one choice each
+  assert.equal(await page.getByRole('radio').count(), expanded ? 32 : 14);
+  assert.equal(await page.getByRole('radio', { checked: true }).count(), expanded ? 5 : 2);
+  assert.equal(await page.locator('.b-duration input[type=range]:not([name])').inputValue(), await page.inputValue('[name=durMin]'));
   if (expanded) {
-    const help = await box('.b-generator small'), hours = await box('[name=hours]');
-    aligned(help.x, hours.x);
+    const help = await box('#b-hours-hint'), label = await box('label[for=b-hours]'), hours = await box('[name=hours]');
+    aligned(help.x, label.x);
     assert.ok(help.y > hours.y + hours.height);
+    assert.match(await page.locator('[name=hours]').getAttribute('aria-valuetext'), /\d+h \d\dm|\d+ min/);
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
@@ -217,9 +219,9 @@ try {
     }
     if (language === 'fr' && theme === 'light') {
       for (const edit of [
-        () => page.selectOption('[name=goal]', 'climbing'),
-        () => page.selectOption('[name=riderType]', 'climber'),
-        () => page.selectOption('[name=years]', 'two'),
+        () => page.check('[name=goal][value=climbing]'),
+        () => page.check('[name=riderType][value=climber]'),
+        () => page.check('[name=years][value=two]'),
         () => page.fill('[name=hours]', '6'),
         () => page.check('[name=weaknesses][value=sprint]'),
         () => page.check('[name=cadence]'),

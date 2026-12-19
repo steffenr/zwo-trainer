@@ -66,8 +66,8 @@ async function openDraft(page, s, protocol) {
   const next = () => page.locator('[data-act=next]').press('Enter');
   await next();
   await next();
-  await page.locator('[name=tests]').selectOption('beginning');
-  await page.locator('[name=protocol]').selectOption(protocol);
+  await page.locator('[name=tests][value=beginning]').check();
+  await page.locator(`[name=protocol][value="${protocol}"]`).check();
   await next();
 }
 

@@ -8,7 +8,8 @@ import { t, fmtLocale } from '../i18n/index.js';
 import { fmtDur, ZONES } from '../render.js';
 import { intensityChoices, focusChoices, CATEGORY_ZONE } from './parts.js';
 import { protocolById } from '../tests.js';
-import { weeklyHours } from '../builder/model.js';
+import { weeklyHours, halfHours } from '../builder/model.js';
+import { pills } from '../components/forms.js';
 import { planRecipe, readPlanDraft, writePlanDraft, saveRecipe } from '../builder/plans.js';
 import { engineData } from '../builder/engine/data.js';
 import { GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
@@ -19,8 +20,6 @@ const steps = ['plRider', 'bGoal', 'plWeek', 'plPreview'];
 const experience = ['new', 'one', 'two', 'many'];
 const styles = { auto: 'plAuto', pyramidal: 'plPyramid', polarized: 'plPolar', sweetspot: 'builder.sweetspot' };
 const tests = { off: 'off', beginning: 'plBeginning', end: 'plEnd', both: 'plBoth' };
-const option = (value, label, selected) => html`<option value="${value}" ${selected === value && 'selected'}>${label}</option>`;
-const choices = (values, selected) => values.map((v) => option(v, tHtml(`builder.${v}`), selected));
 
 // How the length was chosen (lengthBy, eventDate) is not compared: the weeks it produced are.
 function comparisonKey({ weaknesses, days, protocol, lengthBy, eventDate, ...rest }) {
@@ -39,9 +38,6 @@ function preferences(p) {
     eventDate: typeof p.eventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.eventDate) ? p.eventDate : '',
   };
 }
-
-/** Usual weekly hours on the slider's half-hour scale (0–20 h). */
-const halfHours = (h) => Math.min(20, Math.max(0, Math.round((Number.isFinite(h) ? h : 4) * 2) / 2));
 
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const longDate = (d) => d.toLocaleDateString(fmtLocale(), { day: 'numeric', month: 'long' });
@@ -125,17 +121,14 @@ function rider(p) {
       <label>FTP (W)<input type="number" name="ftp" min="50" max="600" required value="${p.ftp}"></label>
       <label>${tHtml('weight')} (kg, ${tHtml('plOptional')})<input type="number" name="weight" min="30" max="200" step="0.1" value="${p.weight}"></label>
     </div>
-    <div class="b-duration pl-slider">
+    <div class="b-duration b-slider">
       <label for="pl-hours">${tHtml('bHours')}</label>
       0 <input id="pl-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${p.hours}"
         aria-valuetext="${fmtDur(p.hours * 3600)}" aria-describedby="pl-hours-hint"> 20 h
       <output for="pl-hours">${fmtDur(p.hours * 3600)}</output>
       <small id="pl-hours-hint" class="muted">${tHtml(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}</small>
     </div>
-    <fieldset class="b-choices pl-four"><legend>${tHtml('bExperience')}</legend>
-      ${experience.map((v, i) => html`<label><input type="radio" name="years" value="${v}" ${i === p.years && 'checked'}>
-        ${tHtml(`builder.${v}`)}</label>`)}
-    </fieldset>`;
+    ${pills('years', tHtml('bExperience'), experience.map((v) => [v, tHtml(`builder.${v}`)]), experience[p.years])}`;
 }
 
 function goal(p) {
@@ -146,7 +139,7 @@ function goal(p) {
     <fieldset class="pl-length"><legend>${tHtml('plLengthBy')}</legend>
       <div class="pl-seg">${[['weeks', 'plByWeeks'], ['event', 'plByEvent']].map(([v, key]) => html`<label>
         <input type="radio" name="lengthBy" value="${v}" ${p.lengthBy === v && 'checked'}>${tHtml(key)}</label>`)}</div>
-      <div class="b-duration pl-slider" ${p.lengthBy === 'event' && 'hidden'}>
+      <div class="b-duration b-slider" ${p.lengthBy === 'event' && 'hidden'}>
         <label for="pl-weeks">${tHtml('plLength')}</label>
         4 <input id="pl-weeks" type="range" name="weeks" min="4" max="16" step="1" value="${p.weeks}" aria-valuetext="${tText('nWeeks', { n: p.weeks })}"> 16
         <output for="pl-weeks">${tHtml('nWeeks', { n: p.weeks })}</output>
@@ -163,9 +156,7 @@ function goal(p) {
           ${tHtml(key)}</label>`)}
       </fieldset>
       ${intensityChoices(p.intensity)}
-      <div class="b-fields">
-        <label>${tHtml('bRider')}<select name="riderType">${choices(Object.keys(RIDER_TYPES), p.riderType)}</select></label>
-      </div>
+      ${pills('riderType', tHtml('bRider'), Object.keys(RIDER_TYPES).map((v) => [v, tHtml(`builder.${v}`)]), p.riderType)}
       ${focusChoices(WEAKNESSES, p.weaknesses)}
       <label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>
     </details>`;
@@ -196,12 +187,10 @@ function dayTile({ day, minutes, outdoor }) {
 function week(p) {
   return html`<p class="meta">${tHtml('plRepeat')}</p>
     <div class="pl-days">${p.days.map(dayTile)}</div>
-    <div class="b-fields">
-      <label>${tHtml('ftpTest')}<select name="tests">${Object.entries(tests)
-        .map(([v, key]) => option(v, tHtml(key), p.tests))}</select></label>
-      <label>${tHtml('plTest')}<select name="protocol" ${p.tests === 'off' && 'disabled'}>
-        ${['ramp', 'ramp-lite', '20min'].map((v) => option(v, protocolById(v).name, p.protocol))}
-      </select></label>
+    <div class="pl-tests">
+      ${pills('tests', tHtml('ftpTest'), Object.entries(tests).map(([v, key]) => [v, tHtml(key)]), p.tests)}
+      ${pills('protocol', tHtml('plTest'), ['ramp', 'ramp-lite', '20min'].map((v) => [v, protocolById(v).name]), p.protocol,
+        { hidden: p.tests === 'off', cls: 'pl-protocol' })}
     </div><div role="status" id="pl-check"></div>`;
 }
 
@@ -257,7 +246,7 @@ export function renderBuilder(host, similar) {
     const form = $('form', host);
     mount($('.pl-summary', host), summary(input));
     if (step === 2) {
-      form.elements.protocol.disabled = input.tests === 'off';
+      $('.pl-protocol', form).hidden = input.tests === 'off';
       check(form, input);
     }
     if (!plan) return;
@@ -357,7 +346,7 @@ export function renderBuilder(host, similar) {
   function applyLength(form) {
     const { input } = draft;
     const byEvent = input.lengthBy === 'event';
-    const slider = $('.pl-length .pl-slider', form), event = $('.pl-event', form);
+    const slider = $('.pl-length .b-slider', form), event = $('.pl-event', form);
     slider.hidden = byEvent;
     event.hidden = !byEvent;
     form.elements.eventDate.required = byEvent;

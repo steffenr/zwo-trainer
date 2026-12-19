@@ -88,6 +88,7 @@ export const fr = {
   bType: 'Type de séance',
   bDuration: 'Durée',
   bMinuteStep: 'par pas de 5 min',
+  bNoCadence: 'Aucune cible',
   bGoal: 'Objectif',
   bRider: 'Profil cycliste',
   bExperience: 'Entraînement structuré',

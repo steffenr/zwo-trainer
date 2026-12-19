@@ -24,7 +24,7 @@ Choose **Rest** or **Ride** for each weekday. Switch each ride between **Indoor*
 
 The summary compares the time you offer with your usual week: its bar shows indoor and outdoor time, with a mark at your usual hours, and turns amber at more than twice that. The planner may shorten rides or leave days free for recovery and workload limits. You need at least one indoor day, and enough indoor time for any FTP test you add. Warnings about volume and rest are advice; you can ignore them.
 
-Optional **FTP tests** replace an indoor ride at the beginning, the end or both. At 250 W, allow 30 minutes for the Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test (ramp tests include a five-minute cool-down).
+Optional **FTP tests** replace an indoor ride at the beginning, the end or both; the **test protocol** choice appears once you add a test. At 250 W, allow 30 minutes for the Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test (ramp tests include a five-minute cool-down).
 
 ### 4. Preview
 

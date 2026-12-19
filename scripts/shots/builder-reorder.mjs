@@ -70,7 +70,7 @@ async function checkReorder(browser, base, theme) {
   await button('+ Start blank').click();
   await button('+ Warm-up').click();
   await button('+ Intervals').click();
-  await page.getByRole('spinbutton', { name: 'Cadence' }).fill('91');
+  await page.getByRole('combobox', { name: 'Cadence' }).selectOption('90');
   await button('Add message').click();
   await page.getByRole('textbox', { name: 'Message' }).fill('Push');
   await page.getByRole('spinbutton', { name: 'Seconds' }).fill('42');
@@ -147,7 +147,7 @@ async function checkReorder(browser, base, theme) {
   await button('Resume editing').click();
   assert.deepEqual(await order(), intervalsLast);
   await bars.nth(4).click();
-  assert.equal(await page.getByRole('spinbutton', { name: 'Cadence' }).inputValue(), '91');
+  assert.equal(await page.getByRole('combobox', { name: 'Cadence' }).inputValue(), '90');
   assert.ok(await cue.isVisible() && await page.getByText('00:42', { exact: true }).isVisible());
   await button('Move up').click();
   await list.scrollIntoViewIfNeeded();
