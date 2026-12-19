@@ -1,6 +1,7 @@
 name: Deploy site
 
-# Publishes the website in site/ to GitHub Pages, always as of the latest release, so the site
+# Publishes the website in site/ (with the docs from docs-site/ built into site/docs/) to GitHub
+# Pages, always as of the latest release, so the site
 # never describes features that aren't released yet (site changes on develop wait for it).
 #  - called by "Build zwoTrainer" (build-app.yml) as its last job, after the release is
 #    published -> deploy site/ of that tag, so the download page names the new version once its
@@ -73,6 +74,25 @@ jobs:
           VERSION=$(node scripts/sync-version.mjs)
           echo "Site version: ${VERSION}"
           sed -i "s/&lt;version&gt;/${VERSION}/g" site/download.html
+
+      # The docs (VitePress) are published under /docs/ next to the website. A tag from before the docs
+      # existed has no docs-site/ and deploys the website alone.
+      - name: Setup Node cache for the docs
+        if: hashFiles('docs-site/package-lock.json') != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Build the docs into site/docs
+        if: hashFiles('docs-site/package-lock.json') != ''
+        working-directory: docs-site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          rm -rf ../site/docs
+          cp -R .vitepress/dist ../site/docs
 
       - uses: actions/configure-pages@v6
 
