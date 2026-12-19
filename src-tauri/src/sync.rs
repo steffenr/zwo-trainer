@@ -191,6 +191,9 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
 /// A FIT file is at most this big; anything larger in a sync folder is not a ride of ours.
 const MAX_FIT_BYTES: u64 = 100 * 1024 * 1024;
 
+/// A profile file is a few hundred KB at most; a shared sync folder can hold anything.
+const MAX_PROFILE_BYTES: u64 = 8 * 1024 * 1024;
+
 /// Does this look like a FIT file? The FIT SDK puts the ".FIT" tag at bytes 8–11 of the header.
 /// A sync folder is shared with other apps (and with whoever else can write to it), so only real
 /// ride files are copied out of it — never whatever else was dropped there.
@@ -205,7 +208,33 @@ fn is_fit_file(path: &Path) -> bool {
 }
 
 /// Copy .fit files that exist on one side only.
-fn sync_files(a: &Path, b: &Path) -> (u32, u32) {
+#[derive(Debug, Default, PartialEq, Eq)]
+struct FileSync {
+    up: u32,
+    down: u32,
+    failed: u32,
+}
+
+/// Copy `src` to `dst` through a dot-prefixed tmp file, fsync, then rename: a copy that dies
+/// halfway never leaves a truncated FIT file behind (its 12-byte header would pass `is_fit_file`
+/// next time and the ride would never be copied again).
+fn copy_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let name = dst.file_name().and_then(|n| n.to_str()).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid file name"))?;
+    let tmp = dst.with_file_name(format!(".{name}.tmp"));
+    let res = (|| -> std::io::Result<()> {
+        let mut from = std::fs::File::open(src)?;
+        let mut to = std::fs::File::create(&tmp)?;
+        std::io::copy(&mut from, &mut to)?;
+        to.sync_all()?;
+        std::fs::rename(&tmp, dst)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+fn sync_files(a: &Path, b: &Path) -> FileSync {
     let list = |d: &Path| -> Vec<String> {
         std::fs::read_dir(d)
             .into_iter()
@@ -216,15 +245,17 @@ fn sync_files(a: &Path, b: &Path) -> (u32, u32) {
             .collect()
     };
     let (la, lb) = (list(a), list(b));
-    let mut n = (0, 0);
+    let mut n = FileSync::default();
     for f in la.iter().filter(|f| !lb.contains(f)) {
-        if std::fs::create_dir_all(b).is_ok() && std::fs::copy(a.join(f), b.join(f)).is_ok() {
-            n.0 += 1;
+        match std::fs::create_dir_all(b).and_then(|()| copy_atomic(&a.join(f), &b.join(f))) {
+            Ok(()) => n.up += 1,
+            Err(_) => n.failed += 1,
         }
     }
     for f in lb.iter().filter(|f| !la.contains(f)) {
-        if std::fs::create_dir_all(a).is_ok() && std::fs::copy(b.join(f), a.join(f)).is_ok() {
-            n.1 += 1;
+        match std::fs::create_dir_all(a).and_then(|()| copy_atomic(&b.join(f), &a.join(f))) {
+            Ok(()) => n.down += 1,
+            Err(_) => n.failed += 1,
         }
     }
     n
@@ -250,9 +281,9 @@ fn placeholder_id(name: &str) -> Option<&str> {
 }
 
 /// Run one sync against the configured folder.
-/// Returns { changed, pulled, pushed, filesUp, filesDown, pending, skipped, at, app }:
+/// Returns { changed, pulled, pushed, filesUp, filesDown, fileErrors, pending, skipped, at, app }:
 /// `pending` = iCloud placeholders still downloading, `skipped` = riders left alone this run
-/// because their remote file isn't readable yet.
+/// because their remote file isn't readable yet, `fileErrors` = FIT files that could not be copied.
 /// One sync at a time (auto sync and "Sync now" can overlap).
 static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -285,6 +316,11 @@ fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>
         }
         // only our own file names: skips "p_x (conflicted copy).json", "p_x 2.json", "...json"
         let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| state::is_profile_id(s)).map(str::to_string) else { continue };
+        // never read a huge file whole: a shared folder can hold anything (A3-2)
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_PROFILE_BYTES) {
+            blocked.insert(id);
+            continue;
+        }
         match std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             Some(v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v) => {
                 remote.insert(id, v);
@@ -431,15 +467,17 @@ pub fn run(store: &Store) -> Result<Value, String> {
         state::write_json(&pdir.join(format!("{id}.json")), v, false)?;
     }
     // ride files (FIT) for every remaining profile
-    let mut files = (0, 0);
+    let mut files = FileSync::default();
     for id in &ids {
-        let (a, b) = sync_files(&store.activities_dir(id), &root(&dir).join("activities").join(id));
-        files.0 += a;
-        files.1 += b;
+        let f = sync_files(&store.activities_dir(id), &root(&dir).join("activities").join(id));
+        files.up += f.up;
+        files.down += f.down;
+        files.failed += f.failed;
     }
     out["pushed"] = json!(writes.len());
-    out["filesUp"] = json!(files.0);
-    out["filesDown"] = json!(files.1);
+    out["filesUp"] = json!(files.up);
+    out["filesDown"] = json!(files.down);
+    out["fileErrors"] = json!(files.failed);
     Ok(out)
 }
 
@@ -703,6 +741,28 @@ mod tests {
     }
 
     #[test]
+    fn remote_profile_over_the_size_cap_is_blocked() {
+        let (base, pdir, a, _) = setup("big");
+        let id = a.active_id();
+        let file = pdir.join(format!("{id}.json"));
+        let name = a.active_profile()["name"].clone();
+        // the real remote file, with a newer timestamp, padded past the cap: parsed, it would win
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        v["updatedAt"] = json!("2999-01-01T00:00:00Z");
+        v["profile"]["name"] = json!("From a broken writer");
+        let mut big = serde_json::to_string(&v).unwrap();
+        big.push_str(&" ".repeat(MAX_PROFILE_BYTES as usize));
+        assert!(big.len() as u64 > MAX_PROFILE_BYTES);
+        std::fs::write(&file, &big).unwrap();
+        let r = run(&a).unwrap();
+        assert_eq!(r["skipped"], 1, "blocked like an unreadable file");
+        assert_eq!(r["pushed"], 0);
+        assert_eq!(a.active_profile()["name"], name, "never parsed, so never merged");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), big, "not overwritten");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn malformed_remote_profile_files_do_not_panic() {
         let (base, pdir, a, _) = setup("malformed");
         let ids = |s: &Store| -> Vec<String> {
@@ -765,6 +825,55 @@ mod tests {
     }
 
     #[test]
+    fn synced_fit_copy_is_all_or_nothing() {
+        let base = std::env::temp_dir().join(format!("zt-sync-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("ride.fit"), fit_bytes()).unwrap();
+
+        let f = sync_files(&dst, &src);
+        assert_eq!((f.up, f.down, f.failed), (0, 1, 0));
+        assert_eq!(std::fs::read(dst.join("ride.fit")).unwrap(), fit_bytes(), "a complete copy");
+        assert_eq!(leftover_tmp(&dst), Vec::<String>::new());
+
+        // a folder that refuses the copy: a reported failure, no half-written ride and no tmp file
+        let blocked = base.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let f = sync_files(&blocked, &src);
+            std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(leftover_tmp(&blocked), Vec::<String>::new());
+            if f.failed == 1 {
+                assert_eq!(f.down, 0);
+                assert!(!blocked.join("ride.fit").exists());
+            } else {
+                // root ignores a folder's mode
+                eprintln!("failure case skipped: mode 0555 does not stop writes here (running as root?)");
+                assert_eq!(std::fs::read(blocked.join("ride.fit")).unwrap(), fit_bytes());
+            }
+        }
+        #[cfg(not(unix))]
+        eprintln!("failure case skipped: no folder permission stops writes on this platform");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn leftover_tmp(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with('.') && n.ends_with(".tmp"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
     fn only_real_fit_files_cross_the_folder() {
         let base = std::env::temp_dir().join(format!("zt-sync-fit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -779,8 +888,8 @@ mod tests {
         assert!(!is_fit_file(&cloud.join("payload.fit")));
         assert!(!is_fit_file(&cloud.join("short.fit")));
         assert!(!is_fit_file(&cloud.join("missing.fit")));
-        let (up, down) = sync_files(&local, &cloud);
-        assert_eq!((up, down), (0, 1), "only the real ride is copied");
+        let f = sync_files(&local, &cloud);
+        assert_eq!((f.up, f.down, f.failed), (0, 1, 0), "only the real ride is copied");
         assert_eq!(std::fs::read(local.join("ride.fit")).unwrap(), fit_bytes());
         assert!(!local.join("payload.fit").exists() && !local.join("short.fit").exists());
         let _ = std::fs::remove_dir_all(&base);
