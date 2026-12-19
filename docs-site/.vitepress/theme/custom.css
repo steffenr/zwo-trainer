@@ -123,14 +123,13 @@ body { -webkit-font-smoothing: antialiased; font-stretch: 100%; }
   display: inline-flex; align-items: center; gap: 10px; font: 500 13px/1 var(--zt-mono); color: var(--vp-c-brand-1);
 }
 
-/* callouts: a coloured edge instead of a filled box, like the app's notices */
-.vp-doc .custom-block { border-radius: 12px; border: 1px solid var(--vp-c-divider); border-left-width: 4px; background: var(--vp-c-bg-alt); }
-.vp-doc .custom-block.tip { border-left-color: var(--vp-c-brand-1); }
-.vp-doc .custom-block.info { border-left-color: var(--z2); }
-.vp-doc .custom-block.warning { border-left-color: var(--z4); }
-.vp-doc .custom-block.danger { border-left-color: #ff6639; }
+/* callouts: a quiet bordered box; only the title carries the colour */
+.vp-doc .custom-block { border-radius: 12px; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-alt); }
 .vp-doc .custom-block .custom-block-title { font: 600 12px/1.6 var(--zt-mono); text-transform: uppercase; letter-spacing: .04em; }
 .vp-doc .custom-block.tip .custom-block-title { color: var(--vp-c-brand-1); }
+.vp-doc .custom-block.info .custom-block-title { color: var(--vp-c-text-1); }
+.vp-doc .custom-block.warning .custom-block-title { color: var(--vp-c-warning-1); }
+.vp-doc .custom-block.danger .custom-block-title { color: var(--vp-c-danger-1); }
 
 /* ---------- zone colours (fixed; identical in both themes) ---------- */
 .zt {
