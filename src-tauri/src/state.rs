@@ -230,6 +230,12 @@ impl Store {
         doc["profiles"][a].clone()
     }
 
+    /// Automatic updates are on unless the rider turned them off: the root `updates` key is
+    /// machine-local, so it is not part of the profile summary `app_state()` returns.
+    pub fn auto_update(&self) -> bool {
+        self.read(|doc| doc["updates"]["auto"].as_bool().unwrap_or(true)).unwrap_or(true)
+    }
+
     /// Id of the active rider, read without cloning the whole profile (history, plans, tests).
     pub fn active_id(&self) -> String {
         let _g = self.lock.lock().unwrap();
@@ -654,6 +660,22 @@ mod tests {
         let s = Store::new(&dir);
         assert!(s.load().is_err());
         assert!(s.save_profile(s.active_profile()).is_err(), "no write may replace unreadable data");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The root `updates.auto` key is machine-local and read back by `update_status`; a document
+    /// without it (older state.json) means automatic updates are on.
+    #[test]
+    fn auto_update_preference_is_read_back() {
+        let dir = tmp("update-pref");
+        let s = Store::new(&dir);
+        assert!(s.auto_update(), "missing key defaults to on");
+        s.update(|doc| {
+            doc["updates"]["auto"] = json!(false);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!s.auto_update());
         let _ = std::fs::remove_dir_all(dir);
     }
 

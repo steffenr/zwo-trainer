@@ -90,8 +90,7 @@ fn update_prefs(handle: tauri::AppHandle, app: State<'_, App>, auto: bool) -> Re
 /// Update preferences plus whether this build can update itself at all.
 #[tauri::command]
 fn update_status(handle: tauri::AppHandle, app: State<'_, App>) -> Value {
-    let doc = app.store.app_state();
-    json!({ "auto": doc["updates"]["auto"].as_bool().unwrap_or(true), "available": updater::configured(&handle) })
+    json!({ "auto": app.store.auto_update(), "available": updater::configured(&handle) })
 }
 
 // ---------------------------------------------------------------- profile sync
