@@ -132,6 +132,41 @@ test('20 min: a full effort without power keeps earlier bests and yields no FTP'
   const result = m20.evaluate(samples([1200, 180], [1200, null, '20']));
   assert.equal(result.ftp, null);
   assert.equal(result.bests.m5, 180);
+  // explained like an incomplete effort, so the summary says why and the saved row is marked
+  assert.deepEqual({ ...result.incomplete, text: undefined }, { label: '20-minute effort', ridden: 1200, needed: 1200, noPower: true, text: undefined });
+  assert.equal(result.incomplete.text, 'You rode the 20-minute effort, but no power was recorded.');
+  assert.deepEqual(result.details, [['20-minute effort', 'no power recorded'], ['Best 5 min', '180 W']]);
+});
+
+test('20 min: no power anywhere still explains the missing result and keeps no bests', () => {
+  const result = m20.evaluate(samples([1200, null], [1200, null, '20']));
+  assert.equal(result.ftp, null);
+  assert.equal(result.incomplete.noPower, true);
+  assert.deepEqual(result.bests, {});
+  assert.deepEqual(result.details, [['20-minute effort', 'no power recorded']]);
+});
+
+test('8 min: efforts ridden without power give no FTP and say so', () => {
+  const r = m8.evaluate(samples([600, null], [480, null, 'a'], [600, null], [480, null, 'b']));
+  assert.equal(r.ftp, null);
+  assert.equal(r.incomplete.noPower, true);
+  assert.deepEqual(r.details, [['Effort 1', 'no power recorded'], ['Effort 2', 'no power recorded']]);
+});
+
+test('power profile: a 20-minute effort without power gives no FTP and no CP', () => {
+  const r = profile.evaluate(samples([720, null], [8, null, 's5'], [570, null], [60, null, 'm1'], [570, null], [300, null, 'm5'], [570, null], [1200, null, 'm20']));
+  assert.equal(r.ftp, null);
+  assert.equal(r.incomplete.noPower, true);
+  assert.equal(r.cp, undefined);
+  assert.deepEqual(r.bests, {});
+});
+
+test('library test: a full 20-minute effort without power is explained, not silent', () => {
+  const workout = { segments: [{ duration: 600 }, { duration: 1200, measure: 'e1' }] };
+  const r = evaluateGeneric(samples([600, 150], [1200, null, 'e1']), workout);
+  assert.equal(r.ftp, null);
+  assert.equal(r.incomplete.noPower, true);
+  assert.equal(r.incomplete.label, '20-minute effort');
 });
 
 test('20 min: at 95 % ridden the average is over what was ridden', () => {
