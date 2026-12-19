@@ -31,6 +31,20 @@ details.adv {
 }
 .ok-text { color: var(--ok); font-weight: 600; }
 
+/* info toggletip (info() in js/components/forms.js): a 24 px round ⓘ after a label; its text opens in the
+   flow below (never floating), so it can't cover other content. */
+.info-btn {
+  all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 24px; height: 24px;
+  margin: -4px 0 -4px 4px; vertical-align: middle; border-radius: var(--r-pill); color: var(--muted); cursor: pointer;
+  transition: background-color .15s, color .15s;
+  &:hover, &[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+}
+.info-text {
+  margin: 0 0 10px; padding: 8px 12px; max-width: 72ch; border-left: 2px solid var(--accent);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--surface-2);
+  color: var(--text-2); font-size: var(--fs-sm); font-weight: 400; line-height: 1.5;
+}
+
 /* pill choices (pills() in js/components/forms.js): native radios as a wrapping row of pills; the input
    covers its pill, so a click anywhere on it selects. Selected: accent border, tint and text, like the radio cards. */
 .pills {

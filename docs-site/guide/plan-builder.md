@@ -10,7 +10,7 @@ Open it with **Plans → + Create plan** (also offered in an empty library).
 
 ### 1. You
 
-Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours** (a 0–20 h slider in half-hour steps). The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings.
+Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours** (a 0–20 h slider in half-hour steps). The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings. Select **ⓘ** next to a setting to read what it changes.
 
 ### 2. Goal
 

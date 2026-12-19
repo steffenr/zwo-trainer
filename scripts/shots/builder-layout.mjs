@@ -68,7 +68,8 @@ function focused(page) {
 async function checkKeyboard(s) {
   const { page } = s;
   await s.click('.b-generator summary');
-  const advanced = ['goal', 'riderType', 'years', 'hours', ...Array(5).fill('weaknesses'), 'cadence', 'generate'];
+  // each ⓘ (data-act=info) is its own Tab stop, before the group or field it explains
+  const advanced = ['info', 'goal', 'info', 'riderType', 'info', 'years', 'info', 'hours', 'info', ...Array(5).fill('weaknesses'), 'cadence', 'info', 'generate'];
   const tab = async (control, key = 'Tab') => {
     await s.key(key);
     assert.deepEqual(await focused(page), { control, visible: true, ring: true });
@@ -83,7 +84,7 @@ async function checkKeyboard(s) {
   assert.deepEqual(await focused(page), { control: 'generate', visible: true, ring: true });
   assert.ok(await page.locator('[data-act=use]').first().evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
   for (let i = 0; i < 3; i++) await tab('use');
-  for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'durMin', 'range', 'category', 'resume', 'blank', 'template', 'back']) {
+  for (const control of ['use', 'use', ...advanced.reverse(), 'SUMMARY', 'intensity', 'info', 'durMin', 'range', 'category', 'info', 'resume', 'blank', 'template', 'back']) {
     await tab(control, 'Shift+Tab');
   }
   await s.click('.b-generator summary');
@@ -128,9 +129,16 @@ async function checkLayout(page, expanded) {
   assert.equal(await page.getByRole('radio', { checked: true }).count(), expanded ? 5 : 2);
   assert.equal(await page.locator('.b-duration input[type=range]:not([name])').inputValue(), await page.inputValue('[name=durMin]'));
   if (expanded) {
-    const help = await box('#b-hours-hint'), label = await box('label[for=b-hours]'), hours = await box('[name=hours]');
-    aligned(help.x, label.x);
-    assert.ok(help.y > hours.y + hours.height);
+    // no hint line under the hours slider: its explanation lives in the ⓘ text, which opens below the row
+    assert.equal(await page.locator('.b-slider small').count(), 0);
+    const tip = page.locator('.b-slider .info-btn');
+    await tip.click();
+    // one read for all three, so a scroll still settling between reads cannot skew them
+    const [text, label, hours] = await page.evaluate(() => ['.b-slider .info-text', 'label[for=b-hours]', '[name=hours]']
+      .map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x, y: r.y, height: r.height }; }));
+    aligned(text.x, label.x);
+    assert.ok(text.y > hours.y + hours.height);
+    await tip.click();
     assert.match(await page.locator('[name=hours]').getAttribute('aria-valuetext'), /\d+h \d\dm|\d+ min/);
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -205,7 +213,6 @@ try {
     // Stress each line independently of the generator's naming vocabulary.
     await page.locator('.b-series').first().evaluate((el) => { el.textContent = 'The Long Climb Over the Mountain Pass'; });
     await page.locator('.b-structure').nth(1).evaluate((el) => { el.textContent = '3 sets: 6 × 30s at 120% with 30s recovery and 5 min between sets'; });
-    await page.locator('.b-generator small').evaluate((el) => { el.textContent = Array(3).fill(el.textContent).join(' · '); });
     for (const expanded of [false, true]) {
       if (expanded) await s.click('.b-generator summary');
       for (const [width, height, cardColumns] of [

@@ -36,6 +36,12 @@ const openExternal = (cmd, args) => invoke(cmd, args).catch((err) => toast(Strin
 /** Actions available in every view, row, ⋯ menu and dialog. */
 const VIEW_ACTIONS = {
   close: () => closeModal(),   // ✕ in every dialog header
+  // ⓘ next to a field (info() in components/forms.js): show or hide its explanation below the label
+  info: (el) => {
+    const open = el.getAttribute('aria-expanded') !== 'true';
+    el.setAttribute('aria-expanded', String(open));
+    document.getElementById(el.getAttribute('aria-controls')).hidden = !open;
+  },
   preview: (el) => openPreview(el.dataset.file),
   'start-next': () => { const plan = activePlanObj(), n = plan && planProgress(plan).next; if (n) startRide(n.file, plan.id); },
   'skip-next': async () => {
