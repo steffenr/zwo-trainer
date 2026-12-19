@@ -12,6 +12,10 @@ flowchart TB
   D --> E(["preview → Save plan"])
 ```
 
+### Plan length
+
+You choose **4 to 16 weeks**, or an **event date**. For an event, the plan starts next Monday and runs until the week that holds the event: weeks = whole weeks from that Monday to the event, plus one. Fewer than 4 become 4. More than 16 become a 16-week plan, and the planner names the later Monday to start it on so it still ends in the event week. Only the resulting number of weeks is used; the saved plan has no calendar dates.
+
 ### Phases
 
 Progressive goals move through **base, build and peak**. *Maintenance* keeps the starting weekly target and the same difficulty across its load weeks instead.
@@ -22,7 +26,7 @@ Every **fourth week** is a recovery week: its target is 55 % of the average of t
 
 ### Weekly load
 
-Targets start from your **recent hours**: the last six weeks of ride history plus the time you said you train elsewhere. If the days you offer are far beyond what you've been doing, the planner limits the number of hard sessions. It trims aerobic rides first, then key rides, and can leave easy days free. A week with a full test, or with the minimum ride lengths, can end up slightly above its target.
+Targets start from your **weekly hours**. The slider starts at your average of the last six weeks of ride history; you move it to include riding you don't record here. If the days you offer are far beyond what you've been doing, the planner limits the number of hard sessions. It trims aerobic rides first, then key rides, and can leave easy days free. A week with a full test, or with the minimum ride lengths, can end up slightly above its target.
 
 ## Days and sessions
 

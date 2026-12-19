@@ -34,7 +34,7 @@ More: [Plans](/guide/plans), [The workouts folder](/getting-started/library).
 
 ## Create a plan: plan around your week {#planner}
 
-Choose a goal and set time limits for your indoor and outdoor rides. See how many hours you have and whether an FTP test fits. Preview 4 to 16 weeks offline, compare weekly load and inspect each workout at your planning FTP. Swap individual workouts and try another schedule, then save the indoor workouts and a weekly overview with outdoor estimates.
+Choose a goal and set time limits for your indoor and outdoor rides. See how many hours you have and whether an FTP test fits. Preview 4 to 16 weeks offline, or plan back from an event date, compare weekly load and inspect each workout at your planning FTP. Swap individual workouts and try another schedule, then save the indoor workouts and a weekly overview with outdoor estimates.
 
 <Shot name="planner" alt="Weekly load chart and an expanded week of workouts" />
 
