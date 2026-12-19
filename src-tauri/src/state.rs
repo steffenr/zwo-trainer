@@ -765,4 +765,86 @@ mod tests {
         assert_eq!(acl_account(Some("D"), Some("u")), Some(r"D\u".into()));
         assert_eq!(acl_account(Some(""), Some("u")), Some("u".into()));
     }
+
+    /// One history entry of realistic size: the keys a finished ride writes (`AGENTS.md`,
+    /// "Data model": file, plan, title, at, status, doneDuration, avgPower, np, …, fitPath,
+    /// garmin, services).
+    fn history_entry(i: usize) -> Value {
+        let at = iso_from_unix(1_700_000_000 + i as i64 * 86_400);
+        let week = i % 12 + 1;
+        let session = i % 7 + 1;
+        json!({
+            "file": format!("Build Me Up/Week {week}/Sweet Spot {session}.zwo"),
+            "plan": format!("Build Me Up/Week {week}"),
+            "title": format!("Sweet Spot {session}"),
+            "startedAt": at.clone(),
+            "at": at,
+            "status": "done",
+            "planDuration": 3600,
+            "doneDuration": 3540 + i % 60,
+            "completed": true,
+            "avgPower": 180 + i % 40,
+            "np": 190 + i % 40,
+            "avgHr": 130 + i % 20,
+            "maxHr": 160 + i % 20,
+            "avgCadence": 85 + i % 10,
+            "kj": 500 + i % 100,
+            "tss": 60 + i % 30,
+            "fitPath": format!("/Users/lena/Library/Application Support/dev.steffenr.zwotrainer/activities/p_1a2b3c/2026-12-19-ride-{i}.fit"),
+            "distanceKm": 24.5,
+            "garmin": { "activityId": 1_000_000_000 + i, "at": iso_from_unix(1_700_000_000 + i as i64 * 86_400) },
+            "services": { "intervals": {
+                "id": format!("i{}", 900_000 + i),
+                "url": format!("https://intervals.icu/activities/i{}", 900_000 + i),
+                "at": iso_from_unix(1_700_000_000 + i as i64 * 86_400)
+            } }
+        })
+    }
+
+    fn median_ms(mut times: Vec<f64>) -> f64 {
+        times.sort_by(f64::total_cmp);
+        let mid = times.len() / 2;
+        if times.len().is_multiple_of(2) { (times[mid - 1] + times[mid]) / 2.0 } else { times[mid] }
+    }
+
+    /// Per-call times in milliseconds of 100 calls.
+    fn time_ms(mut f: impl FnMut()) -> Vec<f64> {
+        (0..100)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                f();
+                t.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect()
+    }
+
+    /// Not a correctness test: measures what a long ride history costs per `Store` call, so a
+    /// cache (see the review's "Store cost") is only designed with numbers. Kept out of normal
+    /// runs; run it in release for usable numbers:
+    /// `cargo test --release store_calls_stay_fast -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing only: run it explicitly in release with --ignored --nocapture"]
+    fn store_calls_stay_fast_with_a_long_history() {
+        let dir = tmp("store-cost");
+        let s = Store::new(&dir);
+        let mut profile = s.active_profile();
+        profile["history"] = Value::Array((0..5000).map(history_entry).collect());
+        s.save_profile(profile.clone()).unwrap();
+        let size = std::fs::metadata(dir.join("state.json")).map_or(0, |m| m.len());
+
+        let id_ms = median_ms(time_ms(|| {
+            let _ = s.active_id();
+        }));
+        let read_ms = median_ms(time_ms(|| {
+            let _ = s.read(|d| d["activeProfile"].clone());
+        }));
+        let save_ms = median_ms(time_ms(|| s.save_profile(profile.clone()).unwrap()));
+
+        println!("state.json with 5,000 history entries: {size} bytes");
+        println!("active_id()                         median {id_ms:8.3} ms");
+        println!("read(|d| d[\"activeProfile\"].clone()) median {read_ms:8.3} ms");
+        println!("save_profile(profile.clone())       median {save_ms:8.3} ms");
+        println!("(100 calls each, release build)");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
