@@ -1,5 +1,5 @@
 // The preview and the shared Markdown overview use the same session totals.
-import { bounds } from '../core.js';
+import { bounds, onDialogEnd } from '../core.js';
 import { bindActions } from '../actions.js';
 import { badge } from '../components/indicators.js';
 import { html, raw, tHtml } from '../html.js';
@@ -43,7 +43,9 @@ function profile(session) {
   return raw(miniProfile(segments.map((s) => [s.duration, s.p0, s.p1]), bounds(), { width: 228, height: 38 }));
 }
 
-export function inspect(s, ftp, trigger) {
+/** `swap` (optional): { undo, run(undo) } adds Swap for another (and Undo after a swap) before Close. `run`
+ *  reopens the dialog with the new session; when nothing fits it returns false and the dialog says so. */
+export function inspect(s, ftp, trigger, swap) {
   const workout = expand(s.blocks);
   // Safari doesn't focus clicked buttons. Give the native dialog a return target.
   trigger.focus({ preventScroll: true });
@@ -55,9 +57,32 @@ export function inspect(s, ftp, trigger) {
       <summary>${tHtml('allSegments')}</summary>
       <ol role="list">${workout.segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>
     </details>`,
-    actions: html`<button class="btn" data-act="close">${tHtml('close')}</button>`,
+    actions: html`${swap && html`<span class="meta pl-none" role="status"></span>
+      ${swap.undo && html`<button class="btn ghost" data-act="dlg-undo">${tHtml('bUndo')}</button>`}
+      <button class="btn" data-act="dlg-swap">${tHtml('plSwapAnother')}</button>`}
+      <button class="btn" data-act="close">${tHtml('close')}</button>`,
   });
-  bindActions(modal);
+  const run = async (button, undo) => {
+    if (button.disabled) return;
+    for (const b of modal.querySelectorAll('.modal-actions .btn')) b.disabled = true;
+    const done = await swap.run(undo);
+    // A swap reopens this dialog with the new session: keep the keyboard on Swap for another.
+    if (done) return modal.querySelector('[data-act=dlg-swap]')?.focus();
+    if (button.isConnected) {
+      for (const b of modal.querySelectorAll('.modal-actions .btn')) b.disabled = false;
+      modal.querySelector('.pl-none').textContent = t('plNone');
+      button.focus();
+    }
+  };
+  // A swap re-renders the preview, so the row the native dialog would return focus to may be gone: return
+  // to this session's current row when the dialog closes (not when a swap replaces it with the next one).
+  // Only when focus was lost: the close event lands a moment later, and by then the rider may already be
+  // on another control, which must keep it.
+  onDialogEnd(() => {
+    const a = document.activeElement, lost = !a || a === document.body || modal.contains(a);
+    if (!modal.open && lost && trigger.isConnected) trigger.focus();
+  });
+  bindActions(modal, swap ? { 'dlg-swap': (el) => run(el, false), 'dlg-undo': (el) => run(el, true) } : {});
 }
 
 function sessionRow(s, week, index, undo) {

@@ -628,7 +628,63 @@ async function refreshError() {
   await finish();
 }
 
+// Hours slider, plan length until an event (clock: Monday 19 Oct 2026, so plans start Monday 26 Oct) and
+// Swap for another / Undo from the session dialog.
+async function eventAndDialogSwap() {
+  const { page, s, field, act, next, finish } = await open('light', 'en');
+  const summary = page.getByRole('status', { name: 'Plan summary' });
+  await act('create-plan').press('Enter');
+  const hours = page.getByRole('slider', { name: 'Hours per week' });
+  await hours.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.match(await hours.getAttribute('aria-valuetext'), /\dh \d\dm|\d+ min/);
+  await hours.fill('5.5');
+  assert.match(await summary.innerText(), /usually 5h 30m/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('plan-draft-v1:p_lena')).input.hours), 5.5);
+  await next();
+  await page.getByRole('radio', { name: 'Until an event' }).press('Space');
+  assert.ok(await field('weeks').isHidden());
+  assert.ok(await field('eventDate').evaluate((el) => el.required));
+  assert.match(await page.locator('#pl-event-note').innerText(), /Choose the date/);
+  await field('eventDate').fill('2027-01-10');
+  assert.match(await page.locator('#pl-event-note').innerText(), /^11 weeks, starting on Monday (October 26|26 October)/);
+  assert.match(await summary.innerText(), /11 weeks/);
+  await field('eventDate').fill('2026-11-08');
+  assert.match(await page.locator('#pl-event-note').innerText(), /minimum of 4 weeks/);
+  await field('eventDate').fill('2027-06-20');
+  assert.match(await page.locator('#pl-event-note').innerText(), /34 weeks away\. Start this 16-week plan on Monday (March 1|1 March)/);
+  assert.match(await summary.innerText(), /16 weeks/);
+  await page.getByRole('radio', { name: 'Number of weeks' }).press('Space');
+  assert.ok(await field('weeks').isVisible());
+  assert.equal(await field('eventDate').evaluate((el) => el.required), false);
+  await page.getByRole('radio', { name: 'Until an event' }).press('Space');
+  await next();
+  await next();
+  await act('save-plan').waitFor();
+  assert.equal(await page.locator('[data-act=week]').count(), 16);
+  const row = page.locator('[data-act=inspect][data-week="0"]').first();
+  await row.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const title = await dialog.locator('h2').innerText();
+  await dialog.getByRole('button', { name: 'Swap for another' }).press('Enter');
+  await s.tick(300);
+  assert.notEqual(await dialog.locator('h2').innerText(), title);
+  assert.ok(await dialog.getByRole('button', { name: 'Swap for another' }).evaluate((el) => el === document.activeElement));
+  assert.match(await page.locator('#modal-live').textContent(), /Week 1 · \d+ TSS/);
+  await dialog.getByRole('button', { name: 'Undo' }).press('Enter');
+  await s.tick(300);
+  assert.equal(await dialog.locator('h2').innerText(), title);
+  assert.equal(await dialog.getByRole('button', { name: 'Undo' }).count(), 0);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().press('Enter');
+  await s.tick(300);
+  // the dialog's close event (which returns focus) arrives a task after close(): wait for it
+  for (let i = 0; i < 40 && !(await row.evaluate((el) => el === document.activeElement)); i++) await s.tick(25);
+  assert.ok(await row.evaluate((el) => el === document.activeElement));
+  await finish();
+}
+
 try {
+  await eventAndDialogSwap();
   await invalidPreferences();
   await setup();
   await reviewWeeks();

@@ -10,15 +10,17 @@ Open it with **Plans → + Create plan** (also offered in an empty library).
 
 ### 1. You
 
-Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours**. The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings.
+Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours** (a 0–20 h slider in half-hour steps). The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings.
 
 ### 2. Goal
 
-Compare nine goals: the coloured bar under each shows which zones its key sessions focus on. Drag the **Weeks** slider (or use the arrow keys) for **4–16 weeks** (12 by default). *Maintenance* keeps a steady workload between recovery weeks instead of building. Under **Advanced** choose a style, intensity, rider type, focus areas (each with the zone it trains) and cadence drills.
+Compare nine goals: the coloured bar under each shows which zones its key sessions focus on. Set the plan length by **Number of weeks** (drag the slider or use the arrow keys, **4–16 weeks**, 12 by default) or **Until an event**: pick the event date and the planner counts the weeks from next Monday so the last week is your event week. An event less than 4 weeks away gets the 4-week minimum; one more than 16 weeks away gets a 16-week plan and the Monday to start it. Plans still have no calendar dates: you choose when to start. *Maintenance* keeps a steady workload between recovery weeks instead of building. Under **Advanced** choose a style, intensity, rider type, focus areas (each with the zone it trains) and cadence drills.
 
 ### 3. Training week
 
-Choose **Rest** or **Ride** for each weekday. Mark each ride **Indoor** or **Outdoor** and set **30–300 minutes** with **−** and **+** (15-minute steps). Switching a day to Rest and back keeps its duration.
+Choose **Rest** or **Ride** for each weekday. Switch each ride between **Indoor** and **Outdoor** and set **30–300 minutes** with **−** and **+** (15-minute steps). Switching a day to Rest and back keeps its duration.
+
+<Shot name="planner-week" alt="Training week step: seven day tiles, each with Rest or Ride, Indoor or Outdoor and the ride time with minus and plus buttons" />
 
 The summary compares the time you offer with your usual week: its bar shows indoor and outdoor time, with a mark at your usual hours, and turns amber at more than twice that. The planner may shorten rides or leave days free for recovery and workload limits. You need at least one indoor day, and enough indoor time for any FTP test you add. Warnings about volume and rest are advice; you can ignore them.
 
@@ -26,13 +28,13 @@ Optional **FTP tests** replace an indoor ride at the beginning, the end or both.
 
 ### 4. Preview
 
-Indoor, estimated outdoor and combined totals per week. Select a week's TSS bar to highlight it and open it beside the others. Open an indoor session to see its power zones: click a bar, or Tab to the chart and use the arrow keys, to read targets at your planning FTP. **All segments** lists durations, power, cadence and zones. **Close**, ✕ or <kbd>Esc</kbd> returns to the same session.
+Indoor, estimated outdoor and combined totals per week. Select a week's TSS bar to highlight it and open it beside the others. Open an indoor session to see its power zones: click a bar, or Tab to the chart and use the arrow keys, to read targets at your planning FTP. **All segments** lists durations, power, cadence and zones. **Swap for another** replaces it right there (see below). **Close**, ✕ or <kbd>Esc</kbd> returns to the same session.
 
 **Regenerate** draws a new sequence and keeps your plan name.
 
 ## Swap and Undo
 
-On an indoor workout, **Swap** looks for a different workout of the same kind and duration with similar difficulty. The chart and totals update in place; **Undo** restores the most recently swapped workout. If nothing fits, the row says so and the workout stays. Outdoor estimates and FTP tests are fixed.
+On an indoor workout, **Swap** (in the row) or **Swap for another** (in its details) looks for a different workout of the same kind and duration with similar difficulty. The chart and totals update in place; **Undo**, in the row or the details, restores the most recently swapped workout. If nothing fits, the row says so and the workout stays. Outdoor estimates and FTP tests are fixed.
 
 ## Changing your answers
 

@@ -32,7 +32,7 @@ small, .muted { color: var(--muted); }
 .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- native form controls ---------- */
-input[type=search], input[type=number], input[type=text], input[type=password], select {
+input[type=search], input[type=number], input[type=text], input[type=password], input[type=date], select {
   background: var(--surface); border: 1px solid var(--line-strong); color: var(--text);
   border-radius: var(--r-md); padding: 8px 12px; font: var(--fs-md) var(--font); outline: none;
 }

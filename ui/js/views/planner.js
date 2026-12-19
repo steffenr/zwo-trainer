@@ -4,7 +4,7 @@ import { api, loadLibrary, saveRoot } from '../app.js';
 import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { html, mount, tHtml, tText } from '../html.js';
-import { t } from '../i18n/index.js';
+import { t, fmtLocale } from '../i18n/index.js';
 import { fmtDur, ZONES } from '../render.js';
 import { intensityChoices, focusChoices, CATEGORY_ZONE } from './parts.js';
 import { protocolById } from '../tests.js';
@@ -22,7 +22,8 @@ const tests = { off: 'off', beginning: 'plBeginning', end: 'plEnd', both: 'plBot
 const option = (value, label, selected) => html`<option value="${value}" ${selected === value && 'selected'}>${label}</option>`;
 const choices = (values, selected) => values.map((v) => option(v, tHtml(`builder.${v}`), selected));
 
-function comparisonKey({ weaknesses, days, protocol, ...rest }) {
+// How the length was chosen (lengthBy, eventDate) is not compared: the weeks it produced are.
+function comparisonKey({ weaknesses, days, protocol, lengthBy, eventDate, ...rest }) {
   return JSON.stringify({ ...rest, protocol: rest.tests === 'off' ? undefined : protocol, weaknesses: weaknesses.toSorted(),
     days: days.map(({ day, minutes, outdoor }) => [day, minutes, !!minutes && outdoor]) });
 }
@@ -34,13 +35,45 @@ function preferences(p) {
     riderType: Object.keys(RIDER_TYPES).includes(p.riderType) ? p.riderType : 'allrounder',
     weaknesses: Object.keys(WEAKNESSES).filter((w) => Array.isArray(p.weaknesses) && p.weaknesses.includes(w)),
     cadence: p.cadence === true,
+    lengthBy: p.lengthBy === 'event' ? 'event' : 'weeks',
+    eventDate: typeof p.eventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.eventDate) ? p.eventDate : '',
   };
+}
+
+/** Usual weekly hours on the slider's half-hour scale (0–20 h). */
+const halfHours = (h) => Math.min(20, Math.max(0, Math.round((Number.isFinite(h) ? h : 4) * 2) / 2));
+
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const longDate = (d) => d.toLocaleDateString(fmtLocale(), { day: 'numeric', month: 'long' });
+
+/** Plan weeks for an event date: the plan starts next Monday and its last week holds the event. `raw` is
+ *  the unclamped count, `start` the Monday to start on (later than next Monday for events over 16 weeks away). */
+function eventWeeks(date, today = new Date()) {
+  if (!date) return null;
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
+  const [y, m, d] = date.split('-').map(Number);
+  const days = Math.round((new Date(y, m - 1, d) - monday) / 86400000);
+  const raw = days < 0 ? 0 : Math.floor(days / 7) + 1;
+  const weeks = Math.min(16, Math.max(4, raw));
+  const start = new Date(monday);
+  start.setDate(start.getDate() + 7 * Math.max(0, raw - 16));
+  return { raw, weeks, start };
+}
+
+function eventNote(date) {
+  const e = eventWeeks(date);
+  if (!e) return t('plEventPick');
+  const weeks = t('nWeeks', { n: e.raw });
+  if (e.raw < 4) return t('plEventSoon', { weeks });
+  if (e.raw > 16) return t('plEventFar', { weeks, date: longDate(e.start) });
+  return t('plEventFits', { weeks, date: longDate(e.start) });
 }
 
 function defaults() {
   const p = state.settings.builder || {};
   return {
-    ftp: ftp(), weight: weight(), hours: weeklyHours(state.history || []) ?? (Number.isFinite(p.hours) ? p.hours : 4),
+    ftp: ftp(), weight: weight(), hours: halfHours(weeklyHours(state.history || []) ?? p.hours),
     years: experience.includes(p.years) ? experience.indexOf(p.years) : 1, weeks: 12,
     ...preferences(p), style: 'auto', tests: 'off', protocol: 'ramp',
     days: [0, 60, 0, 45, 0, 90, 0].map((minutes, i) => ({ day: i + 1, minutes, outdoor: false })),
@@ -75,6 +108,7 @@ function summary(p) {
       ${t(`builder.${experience[p.years]}`)} · ${t(`builder.${p.riderType}`)}</div>
     <div><div class="eyebrow">${tHtml('bGoal')}</div>
       <strong>${t(`builder.${p.goal}`)} · ${tHtml('nWeeks', { n: p.weeks })}</strong>
+      ${p.lengthBy === 'event' && p.eventDate && html`<div>${tHtml('plByEvent')} · ${longDate(new Date(p.eventDate + 'T00:00'))}</div>`}
       ${t(styles[p.style])} · ${t(`builder.level${p.intensity}`)}
       ${p.weaknesses.length > 0 && html`<div>${p.weaknesses.map((w) => t(`builder.${w}`)).join(' · ')}</div>`}
       ${p.cadence && html`<div>${tHtml('bCadence')}</div>`}</div>
@@ -90,8 +124,13 @@ function rider(p) {
     <div class="b-fields">
       <label>FTP (W)<input type="number" name="ftp" min="50" max="600" required value="${p.ftp}"></label>
       <label>${tHtml('weight')} (kg, ${tHtml('plOptional')})<input type="number" name="weight" min="30" max="200" step="0.1" value="${p.weight}"></label>
-      <label>${tHtml('bHours')}<input type="number" name="hours" min="0" max="168" step="0.1" required value="${p.hours}">
-        <small class="muted">${tHtml(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}</small></label>
+    </div>
+    <div class="b-duration pl-slider">
+      <label for="pl-hours">${tHtml('bHours')}</label>
+      0 <input id="pl-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${p.hours}"
+        aria-valuetext="${fmtDur(p.hours * 3600)}" aria-describedby="pl-hours-hint"> 20 h
+      <output for="pl-hours">${fmtDur(p.hours * 3600)}</output>
+      <small id="pl-hours-hint" class="muted">${tHtml(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}</small>
     </div>
     <fieldset class="b-choices pl-four"><legend>${tHtml('bExperience')}</legend>
       ${experience.map((v, i) => html`<label><input type="radio" name="years" value="${v}" ${i === p.years && 'checked'}>
@@ -104,11 +143,20 @@ function goal(p) {
       ${Object.keys(GOALS).map((v) => html`<label><input type="radio" name="goal" value="${v}" ${v === p.goal && 'checked'}>
         <span>${tHtml(`builder.${v}`)}<small>${tHtml(`plGoal.${v}`)}</small>${goalMix(v)}</span></label>`)}
     </fieldset>
-    <div class="b-duration pl-length">
-      <label for="pl-weeks">${tHtml('plLength')}</label>
-      4 <input id="pl-weeks" type="range" name="weeks" min="4" max="16" step="1" value="${p.weeks}" aria-valuetext="${tText('nWeeks', { n: p.weeks })}"> 16
-      <output for="pl-weeks">${tHtml('nWeeks', { n: p.weeks })}</output>
-    </div>
+    <fieldset class="pl-length"><legend>${tHtml('plLengthBy')}</legend>
+      <div class="pl-seg">${[['weeks', 'plByWeeks'], ['event', 'plByEvent']].map(([v, key]) => html`<label>
+        <input type="radio" name="lengthBy" value="${v}" ${p.lengthBy === v && 'checked'}>${tHtml(key)}</label>`)}</div>
+      <div class="b-duration pl-slider" ${p.lengthBy === 'event' && 'hidden'}>
+        <label for="pl-weeks">${tHtml('plLength')}</label>
+        4 <input id="pl-weeks" type="range" name="weeks" min="4" max="16" step="1" value="${p.weeks}" aria-valuetext="${tText('nWeeks', { n: p.weeks })}"> 16
+        <output for="pl-weeks">${tHtml('nWeeks', { n: p.weeks })}</output>
+      </div>
+      <div class="pl-event" ${p.lengthBy !== 'event' && 'hidden'}>
+        <label>${tHtml('plEventDate')}<input type="date" name="eventDate" value="${p.eventDate}"
+          min="${isoDate(new Date(Date.now() + 86400000))}" aria-describedby="pl-event-note" ${p.lengthBy === 'event' && 'required'}></label>
+        <p class="meta" id="pl-event-note" role="status">${eventNote(p.eventDate)}</p>
+      </div>
+    </fieldset>
     <details><summary>${tHtml('advanced')}</summary>
       <fieldset class="b-choices pl-four"><legend>${tHtml('plStyle')}</legend>
         ${Object.entries(styles).map(([v, key]) => html`<label><input type="radio" name="style" value="${v}" ${v === p.style && 'checked'}>
@@ -137,10 +185,9 @@ function dayTile({ day, minutes, outdoor }) {
       aria-label="${title}" title="${title}" ${atLimit(minutes, delta) && 'disabled'}>${sign}</button>`;
   };
   return html`<fieldset data-day="${day}"><legend>${label}</legend>
-    <div class="pl-mode">${radio('day', 'rest', 'plRest', !minutes)}${radio('day', 'ride', 'ride', !!minutes)}</div>
+    <div class="pl-seg pl-mode">${radio('day', 'rest', 'plRest', !minutes)}${radio('day', 'ride', 'ride', !!minutes)}</div>
     <div class="pl-ride" ${!minutes && 'hidden'}>
-      ${radio('place', 'indoor', 'plIndoor', !outdoor)}
-      ${radio('place', 'outdoor', 'plOutdoor', outdoor)}
+      <div class="pl-seg">${radio('place', 'indoor', 'plIndoor', !outdoor)}${radio('place', 'outdoor', 'plOutdoor', outdoor)}</div>
       <div class="pl-time">${adjust(-15)}<output aria-label="${label} · ${tText('plMax')}">${tHtml('bMinutesShort', { n: minutes })}</output>${adjust(15)}</div>
     </div>
   </fieldset>`;
@@ -176,11 +223,14 @@ export function renderBuilder(host, similar) {
   const id = state.id;
   const active = () => host.isConnected && state.id === id;
   let draft = readPlanDraft(id);
-  if (draft) Object.assign(draft.input, preferences(draft.input));
+  if (draft) {
+    Object.assign(draft.input, preferences(draft.input));
+    draft.input.hours = halfHours(draft.input.hours);
+    if (draft.generated) draft.generated.hours = halfHours(draft.generated.hours);
+  }
   const persist = () => writePlanDraft(id, draft);
   const stale = () => draft.plan && comparisonKey(draft.input) !== comparisonKey(draft.generated);
   const fresh = (input = defaults()) => ({ input, step: 0 });
-  const session = (el) => draft.plan.weeks[+el.dataset.week].sessions[+el.dataset.index];
   const pending = async (fn) => {
     if (host.inert) return;
     const trigger = document.activeElement;
@@ -283,8 +333,14 @@ export function renderBuilder(host, similar) {
         if (name === 'weaknesses') input.weaknesses = new FormData(form).getAll(name);
         else if (name === 'cadence') input.cadence = el.checked;
         else if (name === 'years') input.years = experience.indexOf(value);
-        else if (el.type === 'number' || ['weeks', 'intensity'].includes(name)) input[name] = value === '' ? null : +value;
+        else if (name === 'lengthBy' || name === 'eventDate') input[name] = value;
+        else if (['number', 'range'].includes(el.type) || name === 'intensity') input[name] = value === '' ? null : +value;
         else input[name] = value;
+        if (name === 'hours') {
+          el.setAttribute('aria-valuetext', fmtDur(+value * 3600));
+          $('output', el.parentElement).textContent = fmtDur(+value * 3600);
+        }
+        if (name === 'lengthBy' || name === 'eventDate') applyLength(form);
         if (name === 'weeks') {
           el.setAttribute('aria-valuetext', t('nWeeks', { n: +value }));
           $('output', el.parentElement).textContent = t('nWeeks', { n: +value });
@@ -295,6 +351,25 @@ export function renderBuilder(host, similar) {
     };
     if (!focus) window.scrollTo(0, 0);
     $(focus || 'h1', host)?.focus({ preventScroll: true });
+  }
+
+  /** Show the weeks slider or the event date, and take the weeks from the date. */
+  function applyLength(form) {
+    const { input } = draft;
+    const byEvent = input.lengthBy === 'event';
+    const slider = $('.pl-length .pl-slider', form), event = $('.pl-event', form);
+    slider.hidden = byEvent;
+    event.hidden = !byEvent;
+    form.elements.eventDate.required = byEvent;
+    $('#pl-event-note', form).textContent = eventNote(input.eventDate);
+    const e = byEvent && eventWeeks(input.eventDate);
+    if (e && e.weeks !== input.weeks) {
+      input.weeks = e.weeks;
+      form.elements.weeks.value = e.weeks;
+      form.elements.weeks.setAttribute('aria-valuetext', t('nWeeks', { n: e.weeks }));
+      $('output', slider).textContent = t('nWeeks', { n: e.weeks });
+    }
+    updateReview();
   }
 
   function go(step) {
@@ -389,17 +464,15 @@ export function renderBuilder(host, similar) {
     return target;
   }
 
-  async function change(el) {
-    if (draft.step !== 3 || stale()) return;
-    const week = +el.dataset.week, index = +el.dataset.index;
-    const current = session(el);
-    const undo = el.dataset.act === 'undo';
+  /** Swap (or undo the last swap of) one session. Returns false when nothing fits, true otherwise. */
+  async function change(week, index, undo) {
+    if (draft.step !== 3 || stale()) return true;
+    const current = draft.plan.weeks[week].sessions[index];
     const replacement = undo ? draft.undo.session : swapSession({ ...draft.input, seed: draft.seed }, await engineData(), week, current);
-    if (!active()) return;
+    if (!active()) return true;
     if (!replacement) {
-      const message = t('plNone');
-      $('.pl-none', el.closest('.pl-session')).textContent = message;
-      return announce(message);
+      announce(t('plNone'));
+      return false;
     }
     if (draft.swaps != null) draft.swaps += undo ? -1 : 1;
     draft.undo = undo ? null : { week, index, session: current };
@@ -415,6 +488,27 @@ export function renderBuilder(host, similar) {
     announce(t(undo ? 'plRestored' : 'plChanged', {
       week: t('weekN', { n: week + 1 }), n: load(draft.plan.weeks[week].sessions).tss,
     }));
+    return true;
+  }
+
+  async function swapRow(el) {
+    if (await change(+el.dataset.week, +el.dataset.index, el.dataset.act === 'undo')) return;
+    $('.pl-none', el.closest('.pl-session')).textContent = t('plNone');
+  }
+
+  /** The session dialog. Indoor workouts offer Swap for another (and Undo after it) next to Close. */
+  function openSession(week, index) {
+    const trigger = $(`[data-act=inspect][data-week="${week}"][data-index="${index}"]`, host);
+    const s = draft.plan.weeks[week].sessions[index];
+    const swap = !s.protocol && !stale() && {
+      undo: draft.undo?.week === week && draft.undo.index === index,
+      run: async (undo) => {
+        const ok = await change(week, index, undo);
+        if (ok && active()) openSession(week, index);
+        return ok;
+      },
+    };
+    inspect(s, draft.input.ftp, trigger, swap);
   }
 
   bindActions(host, {
@@ -429,8 +523,8 @@ export function renderBuilder(host, similar) {
       go(3);
     },
     reset: () => replace(), back: () => go(draft.step - 1), next, 'save-plan': next,
-    again: () => pending(generate), inspect: (el) => inspect(session(el), draft.input.ftp, el),
-    swap: (el) => pending(() => change(el)), undo: (el) => pending(() => change(el)),
+    again: () => pending(generate), inspect: (el) => openSession(+el.dataset.week, +el.dataset.index),
+    swap: (el) => pending(() => swapRow(el)), undo: (el) => pending(() => swapRow(el)),
     week: (el) => {
       const target = highlightWeek(el);
       target.open = true;
