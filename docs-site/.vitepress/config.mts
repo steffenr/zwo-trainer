@@ -49,6 +49,7 @@ export default withMermaid(
         { text: 'How it works', link: '/how-it-works/erg', activeMatch: '/how-it-works/' },
         { text: 'Devices & services', link: '/connections/devices', activeMatch: '/connections/' },
         { text: 'Help', link: '/help/troubleshooting', activeMatch: '/help/' },
+        { text: 'Download', link: '/download' },
         {
           text: 'More',
           items: [
@@ -61,7 +62,6 @@ export default withMermaid(
               { text: 'Development', link: '/development/' },
               { text: 'Thanks', link: '/about/thanks' },
               { text: 'Website', link: 'https://steffenr.github.io/zwo-trainer/' },
-              { text: 'Download', link: 'https://steffenr.github.io/zwo-trainer/download.html' },
             ] },
           ],
         },

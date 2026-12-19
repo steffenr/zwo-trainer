@@ -10,9 +10,9 @@ title: zwoTrainer documentation
   <h1>Ride your <span class="hl">.zwo</span> workouts. Here’s how.</h1>
   <p class="lead">zwoTrainer rides Zwift workouts on a Bluetooth smart trainer in ERG mode, turns folders into training plans, builds plans and workouts offline and records every ride as a FIT file. These pages explain how to use it and how it works underneath.</p>
   <div class="cta">
-    <a class="zt-btn primary" href="./getting-started/install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg> Install and first ride</a>
+    <a class="zt-btn primary" href="./download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg> Download</a>
+    <a class="zt-btn" href="./getting-started/install">Install and first ride</a>
     <a class="zt-btn" href="./guide/app-tour">Tour the app <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-    <a class="zt-btn" href="./help/troubleshooting">Something's wrong</a>
   </div>
   <Shot name="ride" alt="The ride screen in the middle of a sweet-spot interval: live power gauge, current and next segment, workout chart" />
 </section>

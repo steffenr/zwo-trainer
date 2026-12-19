@@ -77,8 +77,7 @@
 body { -webkit-font-smoothing: antialiased; font-stretch: 100%; }
 
 /* ---------- top bar: the website's brand ---------- */
-.VPNavBar:not(.home.top) .content-body,
-.VPNavBar.has-sidebar .content-body { backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
+.VPNavBar:not(.home.top), .VPNavBar.has-sidebar { backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
 .VPNavBarTitle .title { font-family: var(--zt-display); font-size: 21px; font-weight: 400; letter-spacing: -.01em; gap: 10px; }
 .VPNavBarTitle .title b { color: var(--vp-c-brand-1); font-weight: 600; }
 .VPNavBarTitle .logo { height: 30px; width: 30px; border-radius: 7px; }
@@ -241,3 +240,39 @@ html:not(.dark) .shot .l { display: block; }
 .zt-legend span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
 
 @media (prefers-reduced-motion: reduce) { .zt-hero .shot .frame { transform: none; } }
+
+/* Download page */
+.zt-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: clamp(40px, 6vw, 64px); }
+.zt-plat { display: flex; flex-direction: column; gap: 14px; padding: 24px; border: 1px solid var(--vp-c-divider); border-radius: 16px; background: var(--vp-c-bg); }
+.zt-plat.featured { border-color: var(--vp-c-brand-1); box-shadow: 0 0 0 1px var(--vp-c-brand-1) inset; }
+.zt-plat .ic { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-1); }
+.zt-plat .ic svg { width: 24px; height: 24px; }
+.zt-plat .tag { font: 500 12px/1 var(--zt-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--vp-c-brand-1); }
+.zt-home .zt-plat h2 { margin: 0; padding: 0; font: 700 26px/1.1 var(--zt-display); letter-spacing: -.02em; color: var(--vp-c-text-1); }
+.zt-plat .files { list-style: none; margin: 0; padding: 0; font: 12px/1.6 var(--zt-mono); font-variant-ligatures: none; letter-spacing: -.01em; color: var(--vp-c-text-2); }
+.zt-plat .files li { margin: 0 0 6px; }
+.zt-plat .files .for { display: block; font: 13px/1.4 var(--vp-font-family-base); color: var(--vp-c-text-3); }
+.zt-plat p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--vp-c-text-2); }
+.zt-plat .zt-btn { margin-top: auto; align-self: flex-start; }
+.zt-note { margin: 22px 0 0; font-size: 14px; line-height: 1.6; color: var(--vp-c-text-2); max-width: 80ch; }
+.zt-note a, .zt-faq a { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: 2px; }
+.zt-dl-shots { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 5fr); gap: 24px; align-items: start; margin-top: 40px; }
+.zt-dl-shots .shot { margin: 0; }
+.zt-faq { max-width: 860px; }
+.zt-faq details { border-top: 1px solid var(--vp-c-divider); padding: 18px 0; }
+.zt-faq details:last-of-type { border-bottom: 1px solid var(--vp-c-divider); }
+.zt-faq summary { cursor: pointer; font: 600 18px/1.35 var(--zt-display); color: var(--vp-c-text-1); list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+.zt-faq summary::-webkit-details-marker { display: none; }
+.zt-faq summary::after { content: '+'; font: 400 22px/1 var(--zt-mono); color: var(--vp-c-text-3); transition: transform .2s; }
+.zt-faq details[open] summary::after { transform: rotate(45deg); }
+.zt-faq details p { margin: 12px 0 0; color: var(--vp-c-text-2); line-height: 1.6; max-width: 70ch; }
+.zt-support { display: flex; justify-content: space-between; align-items: center; gap: 32px; flex-wrap: wrap; padding: clamp(28px, 4vw, 44px); border: 1px solid var(--vp-c-divider); border-radius: 20px; background: var(--vp-c-bg-soft); }
+.zt-home .zt-support h2 { margin: 0 0 10px; padding: 0; font: 600 clamp(26px, 3vw, 36px)/1.1 var(--zt-display); letter-spacing: -.02em; }
+.zt-support p { margin: 0; max-width: 56ch; color: var(--vp-c-text-2); line-height: 1.6; }
+.zt-support .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 960px) { .zt-platforms { grid-template-columns: 1fr; } .zt-dl-shots { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .zt-faq summary::after { transition: none; } }
+
+/* Download in the top bar: a small brand-coloured pill */
+.VPNavBarMenuLink[href$="/download"] { margin: auto 0 auto 8px; padding: 0 14px; height: 32px; line-height: 32px; font-weight: 600; border-radius: 999px; background: var(--vp-button-brand-bg); color: var(--vp-button-brand-text, #fff) !important; }
+.VPNavBarMenuLink[href$="/download"]:hover { background: var(--vp-button-brand-hover-bg); }
