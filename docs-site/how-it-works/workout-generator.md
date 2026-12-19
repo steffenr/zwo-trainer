@@ -13,7 +13,7 @@ flowchart TB
   E --> F(["three different<br/>suggestions"])
 ```
 
-1. **Type and intensity.** The workout type picks the category of the main set (endurance, tempo, sweet spot, threshold, VO2max, anaerobic, sprint…). *Pick for me* chooses it from your focus areas. The five intensity levels and your experience set the work dose.
+1. **Type and intensity.** The workout type picks the category of the main set (endurance, tempo, sweet spot, threshold, VO2max, anaerobic, sprint…). *Pick for me* chooses up to three types: your focus areas first, then the key sessions of your goal and training style. The five intensity levels and your level (from W/kg, weekly hours and structured-training experience) set the work dose. The goal and rider type add matching efforts: longer, lower-cadence climbs for climbers or the Climbing goal, surges for sprinters or Road racing, steady efforts for time triallists or Time trial.
 2. **The main set** comes from a library of interval structures with known power and work time per category. It is scaled to the requested duration: short sessions get short-format sets and sub-minute fillers; long ones repeat or extend.
 3. **Warm-up and cool-down** wrap the main set. Cadence drills are added only when you ask for them.
 4. **Variety:** the three suggestions use different structures. Duplicates are dropped, and two suggestions never share a title.

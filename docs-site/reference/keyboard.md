@@ -40,7 +40,6 @@ On the chart and in the block list:
 | <kbd>Shift</kbd> while dragging | fine steps: 1 percentage point or 5 seconds |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> while starting a drag | move the whole block |
 | <kbd>Esc</kbd> | cancel a drag or a message edit |
-| <kbd>↑</kbd> / <kbd>↓</kbd> in the cadence field | ±5 rpm (<kbd>Shift</kbd> ±1) |
 
 ## Everywhere
 
