@@ -7,8 +7,18 @@ pub(crate) fn unsupported(e: &io::Error) -> bool {
         || cfg!(windows) && matches!(e.raw_os_error(), Some(1 | 50 | 120))
         // macOS ENOTSUP is distinct from EOPNOTSUPP.
         || cfg!(target_os = "macos") && e.raw_os_error() == Some(45)
-        // Filesystems without RENAME_NOREPLACE can reject the flag with EINVAL.
-        || cfg!(target_os = "linux") && e.kind() == io::ErrorKind::InvalidInput
+}
+
+/// Filesystems without RENAME_NOREPLACE reject the flag with EINVAL. Only that error from
+/// renameat2 means "unsupported"; any other InvalidInput (a NUL byte in a path) stays as it is.
+#[cfg(target_os = "linux")]
+fn renameat2_error(e: io::Error) -> io::Error {
+    const EINVAL: i32 = 22;
+    if e.raw_os_error() == Some(EINVAL) {
+        io::Error::new(io::ErrorKind::Unsupported, e)
+    } else {
+        e
+    }
 }
 
 // fs::rename can replace a file or empty directory created between a check and publication.
@@ -75,9 +85,40 @@ pub(crate) fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
         renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL)
     };
     if rc != 0 {
-        return Err(io::Error::last_os_error());
+        let e = io::Error::last_os_error();
+        #[cfg(target_os = "linux")]
+        let e = renameat2_error(e);
+        return Err(e);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_nul_byte_in_a_path_is_not_an_unsupported_filesystem() {
+        let dir = std::env::temp_dir();
+        let e = publish_new(&dir.join("a\0b"), &dir.join("c")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        assert!(!unsupported(&e));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_einval_from_renameat2_means_unsupported() {
+        assert!(unsupported(&renameat2_error(io::Error::from_raw_os_error(22))));
+        assert!(!unsupported(&renameat2_error(io::Error::from_raw_os_error(2)))); // ENOENT
+        assert!(!unsupported(&io::ErrorKind::InvalidInput.into()));
+    }
+
+    #[test]
+    fn unsupported_kind_is_always_unsupported() {
+        assert!(unsupported(&io::ErrorKind::Unsupported.into()));
+        assert!(!unsupported(&io::ErrorKind::PermissionDenied.into()));
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
