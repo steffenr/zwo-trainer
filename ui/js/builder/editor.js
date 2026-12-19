@@ -4,7 +4,7 @@ import { $, $$, OS, bounds, ftp, toast, modal, rovingKey } from '../core.js';
 import { bindActions } from '../actions.js';
 import { t, pct } from '../i18n/index.js';
 import { html, mount, tHtml, tText } from '../html.js';
-import { Diagram, fmtTime, zoneColor } from '../render.js';
+import { Diagram, fmtTime, zoneBands } from '../render.js';
 import { IC } from '../components/icons.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import { zoneBreakdown } from '../views/parts.js';
@@ -76,14 +76,23 @@ function row(b, i, selected, checked) {
     <input type="checkbox" data-mark="${i}" aria-label="${tText('bSelectBlock', { n: i + 1 })}" ${checked && 'checked'} ${disabled(markDisabled(group, checked))}>
     <button class="b-row" data-act="select" aria-pressed="${String(selected)}"
       aria-description="${dragHints(b.steps.some((s) => s.p0 != null)).join(' ')}">
-      <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${zoneColor(s.p0, bounds())}"></i>`)}</span>
+      <span class="b-index">${i + 1}</span><span class="b-swatches">${b.steps.map((s) => html`<i style="background:${swatch(s)}"></i>`)}</span>
       ${group === 'bSawtooth' && IC.sawtooth}<b>${label}</b>
       <span class="muted grow">${b.steps.length === 1 && first.p0 == null ? '' : b.steps.map(power).join(' / ')}</span><strong>${Number.isFinite(duration) ? fmtTime(duration) : '—'}</strong>
     </button></div>`;
 }
 
+/** A step's list swatch shows every zone it passes through (a ramp from Z1 into Z2 is grey, then blue), like the chart. */
+function swatch(s) {
+  const bands = zoneBands(s, bounds());
+  if (bands.length === 1) return bands[0].color;
+  const stop = (n) => (100 * n).toFixed(1) + '%';
+  return `linear-gradient(90deg, ${bands.map((x) => `${x.color} ${stop(x.from)} ${stop(x.to)}`).join(', ')})`;
+}
+
 const number = (label, key, value, min, max, step = 1) => html`<label>${label}
-  <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" ${key !== 'cadence' && 'required'}></label>`;
+  <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}"
+    ${key === 'cadence' ? html`placeholder="${tText('plOptional')}"` : 'required'}></label>`;
 
 function powerFields(s, watts) {
   const power = (k, name) => html`<div class="b-fields">
@@ -116,7 +125,7 @@ function fields(b, j, watts) {
     ${repeatHint(b.repeat)}
     ${b.steps.length > 1 && html`<div class="b-row b-tabs">${b.steps.map((x, k) => html`<button data-act="step" data-j="${k}" class="btn sm ${k === j && 'primary'}">${k+1} · ${kind(x)}</button>`)}</div>`}
     <div class="b-fields">
-      ${number(s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence'), 'cadence', s.cadence, 1, 300)}
+      ${number(s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence') + ' · rpm', 'cadence', s.cadence, 1, 300)}
     </div>
     ${!['freeride','maxeffort'].includes(s.type) && html`<div class="b-targets">${powerFields(s, watts)}</div>`}
     <div class="b-row">${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;

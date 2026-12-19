@@ -70,7 +70,7 @@ async function setup() {
   assert.match(await summary.innerText(), /5h 00m/);
   await next();
   await radio(/Raise FTP/).press('Space');
-  await field('weeks').selectOption('4');
+  await field('weeks').fill('4');
   await page.getByText('Advanced', { exact: true }).press('Enter');
   await radio('Polarized').press('Space');
   await page.getByRole('radio', { name: 'Hard', exact: true }).press('Space');
@@ -140,8 +140,8 @@ async function reviewWeeks() {
   await next();
   await next();
   await next();
-  const fourth = page.getByRole('button', { name: /^Week 4 .*Recovery/ });
-  const sixth = page.getByRole('button', { name: /^Week 6 / });
+  const fourth = page.getByRole('button', { name: /^\d+ TSS · Week 4 .*Recovery/ });
+  const sixth = page.getByRole('button', { name: /^\d+ TSS · Week 6 / });
   await sixth.press('Enter');
   await fourth.press('Space');
   const focus = page.locator(':focus');
@@ -195,7 +195,7 @@ async function unavailableSwap() {
   await next();
   await act('swap').click();
   await act('undo').waitFor();
-  await page.getByRole('button', { name: /^Week 4 / }).press('Enter');
+  await page.getByRole('button', { name: /^\d+ TSS · Week 4 / }).press('Enter');
   await page.keyboard.press('Tab');
   const workout = await page.locator(':focus').innerText();
   await page.keyboard.press('Tab');
@@ -234,18 +234,18 @@ async function recovery() {
   assert.equal(await review(), swapped);
   await act('back').click();
   await act('back').click();
-  await field('weeks').selectOption('8');
+  await field('weeks').fill('8');
   assert.ok(await restore.isVisible());
   await s.tick(100);
   assert.match(await page.locator('#live').textContent(), /out of date/);
-  await field('weeks').selectOption('12');
+  await field('weeks').fill('12');
   assert.ok(await restore.isHidden());
   await next();
   await next();
   assert.equal(await review(), swapped);
   await act('back').click();
   await act('back').click();
-  await field('weeks').selectOption('8');
+  await field('weeks').fill('8');
   await page.reload();
   assert.equal(await field('weeks').inputValue(), '8');
   await restore.press('Enter');
@@ -264,7 +264,7 @@ async function recovery() {
   assert.equal(await review(), reviewed);
   await act('back').click();
   await act('back').click();
-  await field('weeks').selectOption('8');
+  await field('weeks').fill('8');
   await next();
   await page.reload();
   await restore.waitFor();
@@ -285,7 +285,7 @@ async function recovery() {
   assert.equal(await review(), reviewed);
   await act('back').click();
   await act('back').click();
-  await field('weeks').selectOption('8');
+  await field('weeks').fill('8');
   await next();
   await next();
   await dialog.getByText('Regenerate').click();
@@ -508,7 +508,7 @@ async function matrix(language, theme) {
   await field('ftp').waitFor();
   await fit();
   await next();
-  await field('weeks').selectOption('16');
+  await field('weeks').fill('16');
   await page.locator('summary').press('Enter');
   for (const box of await page.getByRole('checkbox').all()) await box.check();
   await fit();

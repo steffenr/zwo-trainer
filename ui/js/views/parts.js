@@ -15,6 +15,19 @@ export {
   workoutRow, segmentText, zoneBreakdown, workoutPreview,
 };
 
+/** Workout category → zone number (1–5; 0 = no single zone). Shared by both builders. */
+export const CATEGORY_ZONE = { auto: 0, recovery: 1, endurance: 2, tempo: 3, sweetspot: 4, threshold: 4, vo2max: 5, anaerobic: 5, sprint: 5 };
+
+/** Focus areas (engine WEAKNESSES, passed in so the engine stays off the startup path) as checkbox cards
+ *  with the zone dot of the workouts they add, like the workout type cards. */
+export function focusChoices(weaknesses, selected = []) {
+  return html`<fieldset class="b-choices b-focus"><legend>${tHtml('bWeak')}</legend>
+    ${Object.entries(weaknesses).map(([w, { category }]) => html`<label>
+      <input type="checkbox" name="weaknesses" value="${w}" ${selected.includes(w) && 'checked'}>
+      ${tHtml(`builder.${w}`)}${CATEGORY_ZONE[category] > 0 && html`<i style="background:${ZONES[CATEGORY_ZONE[category] - 1].color}"></i>`}</label>`)}
+  </fieldset>`;
+}
+
 export function intensityChoices(selected) {
   const levels = [1, 2, 3, 4, 5];
   if (!levels.includes(selected)) selected = 3;

@@ -8,7 +8,12 @@
   & details .pl-four { margin-top: 14px; }
   & .pl-goals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   & .pl-goals small { display: block; margin-top: 3px; font-size: var(--fs-xs); font-weight: 400; color: var(--text-2); }
-  & .pl-length { display: grid; grid-template-columns: max-content 90px; gap: 12px; align-items: center; }
+  & .pl-length { grid-template-columns: auto auto 1fr auto minmax(90px, auto); }
+  & .pl-length output { color: var(--text); font-weight: 600; font-size: var(--fs-md); }
+  & .pl-mix {
+    display: flex; gap: 2px; height: 5px; margin-top: 10px; border-radius: var(--r-pill); overflow: hidden;
+    & i { min-width: 4px; }
+  }
   & h1 { font-size: 22px; }
   & .pl-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   & .pl-days fieldset {
@@ -37,6 +42,16 @@
 .pl-summary {
   display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 16px; color: var(--text-2); overflow-wrap: anywhere;
   & strong { display: block; color: var(--text); font-size: var(--fs-md); margin: 4px 0; }
+}
+/* available time (accent indoor, lighter outdoor) with a tick at the usual weekly hours */
+.pl-meter {
+  position: relative; display: flex; height: 6px; margin: 8px 0; border-radius: var(--r-pill); background: var(--surface-3);
+  & i { background: var(--accent); }
+  & i:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
+  & i.out { background: color-mix(in srgb, var(--accent) 45%, var(--surface-3)); }
+  & u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+  &.over i { background: var(--warn); }
+  &.over i.out { background: color-mix(in srgb, var(--warn) 45%, var(--surface-3)); }
 }
 @media (min-width: 1160px) {
   .pl-setup { grid-template-columns: minmax(0, 1fr) 274px; }
@@ -69,13 +84,13 @@
     background: none; padding: 4px; cursor: pointer;
     &:hover { background: var(--surface-2); }
     &[aria-current=true] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px currentColor; }
-    & span { background: var(--accent); width: 75%; max-width: 54px; margin: 6px auto; border-radius: 4px 4px 0 0; }
-    &.recovery span { background: var(--z2-ink); }
+    & .pl-bar { background: var(--accent); width: 75%; max-width: 54px; margin: 6px auto; border-radius: 4px 4px 0 0; }
+    &.recovery .pl-bar { background: var(--z2-ink); }
   }
 }
 .pl-week {
   scroll-margin-top: calc(var(--topbar-h) + 10px);
-  &[aria-current=true] { border-color: var(--accent); box-shadow: inset 4px 0 var(--accent); }
+  &[aria-current=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   & summary .meta { float: right; font-weight: 400; }
   & .pl-session {
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
