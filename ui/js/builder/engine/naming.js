@@ -1,4 +1,4 @@
-// Single-workout names adapted from steffenr/zwo-workout-builder. See docs/workout-builder.md.
+// Single-workout names adapted from steffenr/zwo-workout-builder. See docs-site/development/workout-builder.md.
 import { hash } from './rng.js';
 
 const SERIES = {

@@ -1,13 +1,13 @@
 # AGENTS.md — working on zwoTrainer
 
-Guidance for coding agents (and humans) changing this repository. User documentation lives in [README.md](README.md) and the visual design system in [DESIGN.md](DESIGN.md). Keep all three in sync with the code. When behaviour changes, update the README in the same change.
+Guidance for coding agents (and humans) changing this repository. User documentation lives in the VitePress docs in [docs-site/](docs-site/) (published at `/zwo-trainer/docs/`), with [README.md](README.md) as a short overview that links into them; the visual design system is in [DESIGN.md](DESIGN.md). Keep them in sync with the code. When behaviour changes, update the matching docs page (and the README if its overview or quick start changes) in the same change.
 
 ## What this is
 
 A desktop app (Tauri 2) for riding Zwift `.zwo` workouts on a Bluetooth smart trainer. It is developed on macOS and also released for Windows and Linux from the same code. It covers folder-based plans, free workouts, FTP tests, rider profiles, FIT recording, Garmin upload and profile sync through a cloud folder.
 
 **Product principles** (don't break them):
-- **Lightweight and fast:** no bundler, no Node in the app (Node is only used by CI and the scripts in `scripts/`), no frontend framework, no runtime downloads (the exceptions: the optional, signed app update, and the Garmin OAuth consumer pair once per Garmin sign-in, see "Garmin"). App start and library scans of ~2,600 files must stay well under a second.
+- **Lightweight and fast:** no bundler, no Node in the app (Node is only used by CI, the scripts in `scripts/` and the docs build in `docs-site/`), no frontend framework, no runtime downloads (the exceptions: the optional, signed app update, and the Garmin OAuth consumer pair once per Garmin sign-in, see "Garmin"). App start and library scans of ~2,600 files must stay well under a second.
 - **Not in scope:** video courses, calendar scheduling, music, social features or a complex frontend.
 - **Clean, calm UX:** few controls, destructive actions behind "⋯" menus and confirmations, consistent top bar (see DESIGN.md).
 - **The rider's data is theirs:** local JSON files, optional sync through a folder the user chooses, no telemetry. Garmin passwords and MFA never pass through our code.
@@ -34,7 +34,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/views/planner.js       lazy #/planner route, four steps and publication. Validate stored choices before rendering and compare only active answers. Preserve the selected week, expanded weeks and focus across swaps. plan-preview.js renders the review, targets and shared Markdown.
   js/builder/plans.js       device-local rider drafts and recipes keyed by rider, library root and folder
   js/views/builder.js       lazy #/builder route, preferences, local drafts, generation, save and ride
-  js/builder/               drafts.js (local storage and per-rider session snapshots), editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline workouts and plans, see docs/workout-builder.md)
+  js/builder/               drafts.js (local storage and per-rider session snapshots), editor.js (controls and diagram), model.js (steps, groups and stats), engine/ (offline workouts and plans, see docs-site/development/workout-builder.md)
   js/views/parts.js         pieces several views share: isPlan, planMeta, showWeekDay, descriptionBlock, favs / isFav / starBtn, progressBar, weekDay, workoutRow, segmentText, zoneBreakdown, workoutPreview
   js/views/settings.js      Settings dialog: openSettings, one markup function per tab, bindSettingsFields (FIELDS), settingsActions
   js/ride/ride.js           startRide / startTest, the Ride class (loop, drive / render, recording, keys, controllers, compact view)
@@ -92,9 +92,13 @@ scripts/shots/              every website screenshot (site/img) from the real ui
   mock.js                   window.__TAURI__ stub: state, events, virtual trainer/strap/controller, seeded random
   rider.mjs                 sample rider "Lena" (history, plan progress, tests) and the fixed clock time NOW
   fixture/                  sample library: make.mjs (definitions → .zwo → Rust scan) → library.json, workouts.json
-docs/releasing.md           release workflow, in-app update signing, releasing by hand (linked from the README)
-docs/workout-builder.md     builder and generator implementation notes: pinned source, attribution, data refresh (linked from the README)
-docs/plan-builder.md        plan builder design references (linked from the README)
+docs-site/                  user and developer docs (VitePress; its own package.json, see "Docs" below)
+  index.md                  home; sections getting-started/ guide/ how-it-works/ connections/ reference/ help/ about/
+  development/              build from source, architecture, testing, screenshots, writing the docs, releasing,
+                            workout-builder.md (pinned source, attribution, data refresh), plan-builder.md (design references)
+  .vitepress/config.mts     base /zwo-trainer/docs/, nav, sidebars, local search, mermaid; serves ../site/img in dev
+  .vitepress/theme/         custom.css (the site's tokens and fonts), components Shot (dark/light site screenshot), Z (zone tag), Zones
+  scripts/preview-site.mjs  serves site/ and the built docs together, as GitHub Pages does
 site/                       static website (home, features, download) with dark/light screenshots in site/img; no build step
 .github/workflows/
   ci.yml                    push/PR: tests + clippy + cargo audit + UI syntax + i18n + CSS + markup checks (Linux), tests (macOS, Windows)
@@ -140,6 +144,9 @@ node --test scripts/i18n.test.mjs                      # t(): plurals (French 0 
 node --test scripts/sound.test.mjs                     # noteStarts(): countdown note starts after decoder delay and noise floor
 node --test scripts/updater-manifest.test.mjs            # latest.json: every platform signed, else the run fails
 node scripts/sync-version.mjs [x.y.z]                # print / set the app version
+cd docs-site && npm ci && npm run dev                # docs with live reload (http://localhost:5173/zwo-trainer/docs/)
+cd docs-site && npm run build                        # build the docs; fails on dead links (ci.yml runs it too)
+cd docs-site && npm run preview                      # website + built docs together on :4173, as on Pages
 npx -y -p playwright node scripts/shots/run.mjs [names…] [--list|--theme t|--out dir|--force]   # retake website screenshots
 node scripts/shots/fixture/make.mjs                  # rebuild the screenshot sample library (after parser/scan changes)
 ```
@@ -260,7 +267,7 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 
 ## Website (`site/`)
 
-- **Keep it in step with releases:** when a release changes what the site describes (features, requirements, settings, dialogs), update the copy in `index.html` / `features.html` / `download.html` and retake the affected screenshots in the same change. Wording follows the README. `pages.yml` deploys `site/` of the latest release tag, so such changes go live with the release they describe.
+- **Keep it in step with releases:** when a release changes what the site describes (features, requirements, settings, dialogs), update the copy in `index.html` / `features.html` / `download.html` and the docs pages, and retake the affected screenshots in the same change. Wording follows the docs. `pages.yml` deploys `site/` of the latest release tag, so such changes go live with the release they describe.
 - **Screenshots:** every image exists as `<name>-dark.webp` and `<name>-light.webp`, shown with `class="sd"` / `class="sl"`. **All of them are scripted** in `scripts/shots/`; don't take site screenshots by hand.
   - **Retake:** `npx -y -p playwright node scripts/shots/run.mjs` (all, ~15 s) or with shot names (`… ride compact`); `--list` shows them. Playwright comes via npx, not a repo dependency; run `npx -y playwright install chromium` once.
   - **Reading the result (cheap):** one line per image. `unchanged` needs no look. `updated n % px in W×H at x,y` says how much and where. Only changed images are written, and all of them land on one contact sheet (path printed; `--sheet <file>` to choose): look at that single image, not at each file. `--out <dir>` writes elsewhere to compare before touching `site/img`.
@@ -269,15 +276,16 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
   - **Data:** the rider (`rider.mjs`) and the library (`fixture/`, 2 plans, 2 collections, 45 workouts) are shared by all shots. The library JSON comes from the real Rust scan/parse (`library::tests::dump_fixture`, an ignored test), so after parser or scan changes rerun `node scripts/shots/fixture/make.mjs` and then the shots.
   - **Devices and rides:** saved devices auto-connect to the mock's virtual trainer, strap and controller (no `?sim=1`); the virtual rider holds every ERG target, rides `free` watts (per shot) when ERG is off and keeps ~90 rpm. Ride shots fast-forward with `?speed=N`.
   - **New shot:** add an entry to `shots.mjs` (`name`, `about`, `viewport`, `scale` 1 for 1600 × 1000 screens and 2 for dialogs/cards, optional `rider(p)`, `run(s)` returning the selector to capture), add the `<img class="sd">` / `<img class="sl">` pair to the page, run it, check the contact sheet. A command the mock doesn't know is reported as `unmocked: …`; add it to `R` in `mock.js`.
+- **Docs (`docs-site/`):** VitePress, built by `pages.yml` into `site/docs/` and published with the website (only for tags that contain `docs-site/`). It is the only place with a `package.json` (dependencies pinned in its lockfile, `npm ci`); the app and the repo root stay free of it. The theme reuses the site's tokens and `site/fonts.css`; screenshots are not copied but referenced from `site/img` (`<Shot name="…">`), so retaking a shot updates the docs too. Diagrams are Mermaid. How to write a page: `docs-site/development/docs.md`.
 - **No third-party requests:** the site loads nothing from another host. Archivo and JetBrains Mono are vendored in `site/fonts/` (the exact woff2 files Google Fonts serves, latin + latin-ext subsets) and declared in `site/fonts.css`; every page links `fonts.css`, not `fonts.googleapis.com`. Add a font the same way instead of linking a CDN.
 - **Checking:** open the pages in both themes at desktop and phone width. Sections reveal on scroll (`.rv` → `.in`), so for full-page captures add `in` to every `.rv` first.
 
 ## Things that are easy to get wrong
 
-- **Plan builder** supports offline 4–16 week generation only. Keep the engine lazy and personal inputs, review snapshots and seeds out of shared folders and profile sync. Only indoor sessions reach the ZWO writer. Use `sharedSession` for relative ramp exports and overview estimates. Pass expanded draft sessions and planning FTP directly to `workoutPreview` in views/parts.js. Keep file resolution, progress checks and ride actions in views/library.js. Use `plannedProtocol` in the library preview and ride to recover the current rider’s test. Preserve real weekdays, the protocol tag and the file/plan identity through evaluation. On publication, retain the recipe for the submitting rider and library and clear only the submitted draft. A rescan failure after publication must never trigger another write. See [verification and design references](docs/plan-builder.md).
+- **Plan builder** supports offline 4–16 week generation only. Keep the engine lazy and personal inputs, review snapshots and seeds out of shared folders and profile sync. Only indoor sessions reach the ZWO writer. Use `sharedSession` for relative ramp exports and overview estimates. Pass expanded draft sessions and planning FTP directly to `workoutPreview` in views/parts.js. Keep file resolution, progress checks and ride actions in views/library.js. Use `plannedProtocol` in the library preview and ride to recover the current rider’s test. Preserve real weekdays, the protocol tag and the file/plan identity through evaluation. On publication, retain the recipe for the submitting rider and library and clear only the submitted draft. A rescan failure after publication must never trigger another write. See [verification and design references](docs-site/development/plan-builder.md).
 - **Plan setup:** Keep the current step and furthest visited step in the draft. Validate forward jumps and disable Preview for changed answers. Rest days have zero minutes. Keep `lastMinutes` for toggling back to Ride and exclude it from answer comparisons. Use `reservation` for indoor test time and `intensityChoices` for the shared intensity control.
 - **Planner drafts:** Keep editable `input` separate from `generated`, the answers for the last successful preview. Only replace the preview, seed, swap count and Undo together on success. Use the matching generated answers for the private recipe. Older previews lack a swap count, so confirm before replacing them.
-- **Builder:** edit single workouts offline. Keep the engine and its data off the startup path. Use the generator’s main-set label for English suggestion titles and preserve the rider’s editable name. The Rust writer only targets direct children of My Workouts. Use `builder::local_folder` for the on-disk spelling and the source file’s folder ID for plan checks. Preserve the source revision check, copy-only imports, and profile-local draft isolation. See [docs/workout-builder.md](docs/workout-builder.md) for the upstream snapshot and data refresh.
+- **Builder:** edit single workouts offline. Keep the engine and its data off the startup path. Use the generator’s main-set label for English suggestion titles and preserve the rider’s editable name. The Rust writer only targets direct children of My Workouts. Use `builder::local_folder` for the on-disk spelling and the source file’s folder ID for plan checks. Preserve the source revision check, copy-only imports, and profile-local draft isolation. See [docs-site/development/workout-builder.md](docs-site/development/workout-builder.md) for the upstream snapshot and data refresh.
 - **Builder text:** check titles and messages against XML 1.0 before trimming, since a vertical tab counts as whitespace. Keep `invalidXml` in `model.js` and `valid_xml_text` in `builder.rs` in sync.
 - **Drafts:** keep the latest snapshot per rider in memory even when storage succeeds. Persist only the document and an `editing` flag for the copy notice. Show the notice for older drafts without this flag. Ignore any stored source on restart and confirm replacement even when storage is unreadable. Detach the source when changing folders, even if the builder is closed. Resume as a copy if the library is missing or the source belongs to a plan. Consume the file route once so redrawing Settings cannot reopen a workout.
 - **Workout generator:** `intensityChoices` in `views/parts.js` renders the five native radios. The minutes field supplies `durMin` on submit. Only valid entries update the slider. Any input invalidates suggestions, including a pending engine load. Keep focus areas available only for automatic type selection.
@@ -338,5 +346,5 @@ UI (vanilla ES modules) ──invoke(cmd, args)──▶ Rust commands (lib.rs) 
 ## Commit & PR hygiene
 
 - One logical change per commit with an imperative subject ("Add auto-pause", "Fix Zwift Ride handshake").
-- Update README.md (user-visible behaviour), DESIGN.md (visual rules, new components) and this file (architecture, commands, gotchas) in the same change.
+- Update the docs in docs-site/ (user-visible behaviour; README.md only for its overview, install and quick start), DESIGN.md (visual rules, new components) and this file (architecture, commands, gotchas) in the same change.
 - Don't commit `src-tauri/target/`, `src-tauri/gen/`, user data or secrets.
