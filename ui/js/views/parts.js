@@ -7,6 +7,7 @@ import { renderMarkdown, markdownPlain, smartTrim } from '../markdown.js';
 import { t, pct } from '../i18n/index.js';
 import { html, raw, tHtml, tText, mount } from '../html.js';
 import { closeBtn } from '../components/dialog.js';
+import { infoFor } from '../components/forms.js';
 import { wdTag, zoneTag } from '../components/indicators.js';
 import { $, openModal, announce, state, bounds, ftp, planById, folderOf, lastRidden, lastRiddenText, justDone } from '../core.js';
 
@@ -21,7 +22,8 @@ export const CATEGORY_ZONE = { auto: 0, recovery: 1, endurance: 2, tempo: 3, swe
 /** Focus areas (engine WEAKNESSES, passed in so the engine stays off the startup path) as checkbox cards
  *  with the zone dot of the workouts they add, like the workout type cards. */
 export function focusChoices(weaknesses, selected = []) {
-  return html`<fieldset class="b-choices b-focus"><legend>${tHtml('bWeak')}</legend>
+  const tip = infoFor('bWeak', 'iFocus');
+  return html`<fieldset class="b-choices b-focus"><legend>${tHtml('bWeak')}${tip.button}</legend>${tip.panel}
     ${Object.entries(weaknesses).map(([w, { category }]) => html`<label>
       <input type="checkbox" name="weaknesses" value="${w}" ${selected.includes(w) && 'checked'}>
       ${tHtml(`builder.${w}`)}${CATEGORY_ZONE[category] > 0 && html`<i style="background:${ZONES[CATEGORY_ZONE[category] - 1].color}"></i>`}</label>`)}
@@ -31,7 +33,8 @@ export function focusChoices(weaknesses, selected = []) {
 export function intensityChoices(selected) {
   const levels = [1, 2, 3, 4, 5];
   if (!levels.includes(selected)) selected = 3;
-  return html`<fieldset class="b-choices"><legend>${tHtml('intensity')}</legend>
+  const tip = infoFor('intensity', 'iIntensity');
+  return html`<fieldset class="b-choices"><legend>${tHtml('intensity')}${tip.button}</legend>${tip.panel}
     ${levels.map((n) => html`<label><input type="radio" name="intensity" value="${n}" ${n === selected && 'checked'}>
       ${tHtml(`builder.level${n}`)}</label>`)}
   </fieldset>`;

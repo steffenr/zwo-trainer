@@ -9,7 +9,7 @@ import { intensityChoices, focusChoices, fileInPlan, CATEGORY_ZONE as categories
 import { html, mount, raw, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
 import { miniProfile, fmtTime, fmtDur, ZONES } from '../render.js';
-import { pills } from '../components/forms.js';
+import { pills, info, infoFor } from '../components/forms.js';
 import { fromWorkout, stats, weeklyHours, halfHours, variants } from '../builder/model.js';
 import { editWorkout } from '../builder/editor.js';
 import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
@@ -19,8 +19,9 @@ import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/s
 const label = (v) => t(`builder.${v}`);
 
 /** Pills for one of the generator's choices; an unknown stored value selects the first. */
-function choice(name, key, values, current) {
-  return pills(name, tHtml(key), values.map((v) => [v, label(v)]), values.includes(current) ? current : values[0]);
+function choice(name, key, values, current, textKey) {
+  return pills(name, tHtml(key), values.map((v) => [v, label(v)]), values.includes(current) ? current : values[0],
+    { tip: infoFor(key, textKey) });
 }
 
 function generator() {
@@ -31,10 +32,11 @@ function generator() {
   const hours = halfHours(usual ?? p.hours);
   const bests = [['s5', '5 s'], ['m1', '1 min'], ['m5', '5 min'], ['m20', '20 min']]
     .filter(([k]) => state.settings.bests?.[k]).map(([k, time]) => time + ' · ' + state.settings.bests[k] + ' W');
+  const typeTip = infoFor('bType', 'iType'), hoursTip = info(tText('bHours'), `${t('iHours')} ${t(usual == null ? 'bNoHistory' : 'bHistory')}`), cadenceTip = infoFor('bCadence', 'iCadence');
   return html`<form class="card b-generator">
     <div class="b-row"><h2>${tHtml('bGenerate')}</h2><span class="grow"></span>
       <span class="meta">${state.name} · ${ftp()} W FTP${weight() && html` · ${weight()} kg`}</span></div>
-    <fieldset class="b-choices b-types"><legend>${tHtml('bType')}</legend>
+    <fieldset class="b-choices b-types"><legend>${tHtml('bType')}${typeTip.button}</legend>${typeTip.panel}
       ${Object.entries(categories).map(([v, zone]) => html`<label>
         <input type="radio" name="category" value="${v}" ${v === category && 'checked'}>
         ${label(v)}${zone > 0 && html`<i style="background:${ZONES[zone - 1].color}"></i>`}</label>`)}
@@ -46,19 +48,20 @@ function generator() {
     </div>
     ${intensityChoices(p.intensity)}
     <details><summary>${tHtml('advanced')}</summary>
-      ${choice('goal', 'bGoal', Object.keys(GOALS), p.goal)}
-      ${choice('riderType', 'bRider', Object.keys(RIDER_TYPES), p.riderType)}
-      ${choice('years', 'bExperience', ['new', 'one', 'two', 'many'], p.years || 'one')}
+      ${choice('goal', 'bGoal', Object.keys(GOALS), p.goal, 'iGoal')}
+      ${choice('riderType', 'bRider', Object.keys(RIDER_TYPES), p.riderType, 'iRider')}
+      ${choice('years', 'bExperience', ['new', 'one', 'two', 'many'], p.years || 'one', 'iYears')}
       <div class="b-duration b-slider">
-        <label for="b-hours">${tHtml('bHours')}</label>
+        <span class="b-label"><label for="b-hours">${tHtml('bHours')}</label>${hoursTip.button}</span>
         0 <input id="b-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${hours}"
-          aria-valuetext="${fmtDur(hours * 3600)}" aria-describedby="b-hours-hint"> 20 h
+          aria-valuetext="${fmtDur(hours * 3600)}"> 20 h
         <output for="b-hours">${fmtDur(hours * 3600)}</output>
-        <small id="b-hours-hint" class="muted">${tHtml(usual == null ? 'bNoHistory' : 'bHistory')}</small>
+        ${hoursTip.panel}
       </div>
       ${bests.length > 0 && html`<p class="meta">${tHtml('personalBests')} · ${bests.join(' / ')}</p>`}
       ${focusChoices(WEAKNESSES, Array.isArray(p.weaknesses) ? p.weaknesses : [])}
-      <label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>
+      <div class="b-check"><label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>${cadenceTip.button}</div>
+      ${cadenceTip.panel}
     </details>
     <button class="btn primary" type="submit" data-act="generate">${tHtml('bSuggest')}</button>
   </form><div class="b-results" aria-live="polite"></div>`;

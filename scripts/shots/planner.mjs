@@ -685,7 +685,37 @@ async function eventAndDialogSwap() {
   await finish();
 }
 
+// ⓘ next to a field: a toggle button whose explanation opens in the flow below its label
+async function infoTips() {
+  const { page, act, next, finish } = await open('dark', 'en');
+  await act('create-plan').press('Enter');
+  await next();
+  await page.getByText('Advanced', { exact: true }).click();
+  const tip = page.getByRole('button', { name: 'More about Training style' });
+  const text = page.locator(`#${await tip.getAttribute('aria-controls')}`);
+  assert.equal(await tip.getAttribute('aria-expanded'), 'false');
+  assert.ok(await text.isHidden());
+  await tip.press('Enter');
+  assert.equal(await tip.getAttribute('aria-expanded'), 'true');
+  assert.match(await text.innerText(), /^How the hard work is spread/);
+  // opening it pushes the cards down instead of covering them
+  const box = await text.boundingBox(), card = await page.getByRole('radio', { name: 'Automatic' }).locator('..').boundingBox();
+  assert.ok(card.y >= box.y + box.height);
+  await tip.press('Space');
+  assert.ok(await text.isHidden());
+  await next();
+  await page.locator('[name=tests][value=both]').check();
+  const protocol = page.getByRole('button', { name: 'More about Test protocol' });
+  await protocol.click();
+  const about = page.locator(`#${await protocol.getAttribute('aria-controls')}`);
+  assert.match(await about.innerText(), /20 W every minute/);
+  await page.locator('[name=protocol][value="20min"]').check();
+  assert.match(await about.innerText(), /Allen & Coggan/);
+  await finish();
+}
+
 try {
+  await infoTips();
   await eventAndDialogSwap();
   await invalidPreferences();
   await setup();

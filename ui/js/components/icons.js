@@ -30,4 +30,5 @@ export const IC = {
   plug: ic('<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>'),
   expand: ic('<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5M3 3l6 6M21 3l-6 6M21 21l-6-6M3 21l6-6"/>'),
   chevron: fixed(14, 2.2, '<path d="m6 9 6 6 6-6"/>'),
+  info: fixed(16, 2, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/>'),
 };

@@ -9,7 +9,7 @@ import { fmtDur, ZONES } from '../render.js';
 import { intensityChoices, focusChoices, CATEGORY_ZONE } from './parts.js';
 import { protocolById } from '../tests.js';
 import { weeklyHours, halfHours } from '../builder/model.js';
-import { pills } from '../components/forms.js';
+import { pills, info, infoFor } from '../components/forms.js';
 import { planRecipe, readPlanDraft, writePlanDraft, saveRecipe } from '../builder/plans.js';
 import { engineData } from '../builder/engine/data.js';
 import { GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
@@ -116,22 +116,25 @@ function summary(p) {
 }
 
 function rider(p) {
+  const hoursTip = info(tText('bHours'), `${t('iHours')} ${t(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}`);
   return html`<p class="meta">${tHtml('plLocal')}</p>
     <div class="b-fields">
       <label>FTP (W)<input type="number" name="ftp" min="50" max="600" required value="${p.ftp}"></label>
       <label>${tHtml('weight')} (kg, ${tHtml('plOptional')})<input type="number" name="weight" min="30" max="200" step="0.1" value="${p.weight}"></label>
     </div>
     <div class="b-duration b-slider">
-      <label for="pl-hours">${tHtml('bHours')}</label>
+      <span class="b-label"><label for="pl-hours">${tHtml('bHours')}</label>${hoursTip.button}</span>
       0 <input id="pl-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${p.hours}"
-        aria-valuetext="${fmtDur(p.hours * 3600)}" aria-describedby="pl-hours-hint"> 20 h
+        aria-valuetext="${fmtDur(p.hours * 3600)}"> 20 h
       <output for="pl-hours">${fmtDur(p.hours * 3600)}</output>
-      <small id="pl-hours-hint" class="muted">${tHtml(weeklyHours(state.history || []) == null ? 'bNoHistory' : 'bHistory')}</small>
+      ${hoursTip.panel}
     </div>
-    ${pills('years', tHtml('bExperience'), experience.map((v) => [v, tHtml(`builder.${v}`)]), experience[p.years])}`;
+    ${pills('years', tHtml('bExperience'), experience.map((v) => [v, tHtml(`builder.${v}`)]), experience[p.years],
+      { tip: infoFor('bExperience', 'iYears') })}`;
 }
 
 function goal(p) {
+  const styleTip = infoFor('plStyle', 'iStyle'), cadenceTip = infoFor('bCadence', 'iCadence');
   return html`<fieldset class="b-choices pl-goals"><legend class="sr-only">${tHtml('bGoal')}</legend>
       ${Object.keys(GOALS).map((v) => html`<label><input type="radio" name="goal" value="${v}" ${v === p.goal && 'checked'}>
         <span>${tHtml(`builder.${v}`)}<small>${tHtml(`plGoal.${v}`)}</small>${goalMix(v)}</span></label>`)}
@@ -151,14 +154,16 @@ function goal(p) {
       </div>
     </fieldset>
     <details><summary>${tHtml('advanced')}</summary>
-      <fieldset class="b-choices pl-four"><legend>${tHtml('plStyle')}</legend>
+      <fieldset class="b-choices pl-four"><legend>${tHtml('plStyle')}${styleTip.button}</legend>${styleTip.panel}
         ${Object.entries(styles).map(([v, key]) => html`<label><input type="radio" name="style" value="${v}" ${v === p.style && 'checked'}>
           ${tHtml(key)}</label>`)}
       </fieldset>
       ${intensityChoices(p.intensity)}
-      ${pills('riderType', tHtml('bRider'), Object.keys(RIDER_TYPES).map((v) => [v, tHtml(`builder.${v}`)]), p.riderType)}
+      ${pills('riderType', tHtml('bRider'), Object.keys(RIDER_TYPES).map((v) => [v, tHtml(`builder.${v}`)]), p.riderType,
+        { tip: infoFor('bRider', 'iRider') })}
       ${focusChoices(WEAKNESSES, p.weaknesses)}
-      <label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>
+      <div class="b-check"><label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>${cadenceTip.button}</div>
+      ${cadenceTip.panel}
     </details>`;
 }
 
@@ -188,9 +193,10 @@ function week(p) {
   return html`<p class="meta">${tHtml('plRepeat')}</p>
     <div class="pl-days">${p.days.map(dayTile)}</div>
     <div class="pl-tests">
-      ${pills('tests', tHtml('ftpTest'), Object.entries(tests).map(([v, key]) => [v, tHtml(key)]), p.tests)}
+      ${pills('tests', tHtml('ftpTest'), Object.entries(tests).map(([v, key]) => [v, tHtml(key)]), p.tests,
+        { tip: infoFor('ftpTest', 'iTests') })}
       ${pills('protocol', tHtml('plTest'), ['ramp', 'ramp-lite', '20min'].map((v) => [v, protocolById(v).name]), p.protocol,
-        { hidden: p.tests === 'off', cls: 'pl-protocol' })}
+        { hidden: p.tests === 'off', cls: 'pl-protocol', tip: info(tText('plTest'), protocolById(p.protocol).about) })}
     </div><div role="status" id="pl-check"></div>`;
 }
 
@@ -330,6 +336,7 @@ export function renderBuilder(host, similar) {
           $('output', el.parentElement).textContent = fmtDur(+value * 3600);
         }
         if (name === 'lengthBy' || name === 'eventDate') applyLength(form);
+        if (name === 'protocol') $('.pl-protocol .info-text', form).textContent = protocolById(value).about;
         if (name === 'weeks') {
           el.setAttribute('aria-valuetext', t('nWeeks', { n: +value }));
           $('output', el.parentElement).textContent = t('nWeeks', { n: +value });
