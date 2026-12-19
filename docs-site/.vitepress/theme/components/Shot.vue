@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Screenshots are the website's own (site/img/<name>-dark.webp and -light.webp, scripted in scripts/shots/),
-// published at /zwo-trainer/img/. The docs never keep copies.
+import { withBase } from 'vitepress'
+// Screenshots: public/img/<name>-dark.webp and -light.webp, written by scripts/shots/run.mjs.
+// Use <Shot name="ride" alt="…" />; the page shows the one matching its theme.
 const props = withDefaults(defineProps<{
   name: string
   alt: string
@@ -9,7 +10,7 @@ const props = withDefaults(defineProps<{
   wide?: boolean
   bar?: boolean
 }>(), { bar: true })
-const src = (theme: 'dark' | 'light') => `/zwo-trainer/img/${props.name}-${theme}.webp`
+const src = (theme: 'dark' | 'light') => withBase(`/img/${props.name}-${theme}.webp`)
 </script>
 
 <template>

@@ -1,13 +1,14 @@
 name: Deploy site
 
-# Publishes the website in site/ (with the docs from docs-site/ built into site/docs/) to GitHub
-# Pages, always as of the latest release, so the site
-# never describes features that aren't released yet (site changes on develop wait for it).
+# Publishes the site (VitePress, docs-site/: home, features, download and the docs) to GitHub Pages,
+# always as of the latest release, so the site never describes features that aren't released yet
+# (changes on develop wait for it).
 #  - called by "Build zwoTrainer" (build-app.yml) as its last job, after the release is
-#    published -> deploy site/ of that tag, so the download page names the new version once its
+#    published -> deploy the site of that tag, so the download page names the new version once its
 #    installers are online
 #  - workflow_dispatch -> redeploy the latest release; `ref` (e.g. develop) deploys another
 #    branch or tag instead, for an urgent site fix
+# A tag from before docs-site/ existed still deploys its static site/ folder.
 #
 # No workflow_run: a privileged workflow_run that checks out and runs code from another run is
 # what CodeQL's "untrusted checkout" flags. Called from the tag build, the checkout is the
@@ -63,42 +64,32 @@ jobs:
           ref: ${{ steps.pick.outputs.ref }}
           persist-credentials: false
 
-      - name: Setup Node (for the version script)
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: 22
 
-      - name: Fill in the current version
+      - name: Build the site and fill in the current version
+        id: build
         shell: bash
         run: |
           VERSION=$(node scripts/sync-version.mjs)
           echo "Site version: ${VERSION}"
-          sed -i "s/&lt;version&gt;/${VERSION}/g" site/download.html
-
-      # The docs (VitePress) are published under /docs/ next to the website. A tag from before the docs
-      # existed has no docs-site/ and deploys the website alone.
-      - name: Setup Node cache for the docs
-        if: hashFiles('docs-site/package-lock.json') != ''
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: docs-site/package-lock.json
-
-      - name: Build the docs into site/docs
-        if: hashFiles('docs-site/package-lock.json') != ''
-        working-directory: docs-site
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf ../site/docs
-          cp -R .vitepress/dist ../site/docs
+          if [ -f docs-site/package-lock.json ]; then
+            (cd docs-site && npm ci --no-audit --no-fund && npm run build)
+            OUT=docs-site/.vitepress/dist
+            sed -i "s/&lt;version&gt;/${VERSION}/g" "${OUT}/download.html"
+          else
+            OUT=site
+            sed -i "s/&lt;version&gt;/${VERSION}/g" site/download.html
+          fi
+          echo "path=${OUT}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: ${{ steps.build.outputs.path }}
 
       - name: Deploy to GitHub Pages
         id: deployment

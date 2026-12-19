@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// Screenshot runner for the website (site/img). Drives the real ui/ in headless Chromium against a
+// Screenshot runner for the website and docs (docs-site/public/img). Drives the real ui/ in headless Chromium against a
 // mocked Tauri backend (mock.js), a sample rider (rider.mjs), the fixture library (fixture/) and a
 // fixed, fake clock — so the same code gives the same pixels and unchanged shots are skipped.
 //
-//   npx -y -p playwright node scripts/shots/run.mjs                # every shot, both themes → site/img
+//   npx -y -p playwright node scripts/shots/run.mjs                # every shot, both themes → docs-site/public/img
 //   npx -y -p playwright node scripts/shots/run.mjs ride compact   # only these shots
 //   … --list                     list the shots and exit
 //   … --theme dark               one theme only
-//   … --out <dir>                write somewhere else (compare first); site/*.html is left alone
+//   … --out <dir>                write somewhere else (compare first)
 //   … --sheet <file.png>         contact sheet of the changed shots (default: <tmp>/zwo-shots-sheet.png)
 //   … --force                    write even when the pixels did not change
 //
 // Output: one line per image (unchanged / updated n % / new / FAILED). Only changed images are
-// written, the width/height attributes in site/*.html are kept in sync, and all changed images land
+// written, and all changed images land
 // on one contact sheet, so a review needs a single look instead of one per file.
 // Shots are defined in shots.mjs. Playwright comes from npx (no package.json on purpose);
 // run `npx -y playwright install chromium` once.
@@ -22,7 +22,7 @@ import path from 'node:path';
 import SHOTS from './shots.mjs';
 import { repo, loadPlaywright, startServer, loadFixture, newShotPage, helpers as shotHelpers } from './lib.mjs';
 
-const siteDir = path.join(repo, 'site');
+const pubDir = path.join(repo, 'docs-site', 'public');
 const QUALITY = 0.82;            // WebP quality (images stay ~20–70 KB)
 const NOISE = { delta: 16, share: 0.002 }; // ≤ 0.2 % of pixels off by > 16 = encoder noise, not a change
 
@@ -35,7 +35,7 @@ const themeOpt = opt('--theme');
 const sheetPath = opt('--sheet') || path.join(os.tmpdir(), 'zwo-shots-sheet.png');
 const force = flag('--force');
 const list = flag('--list');
-const out = outOpt ? path.resolve(outOpt) : path.join(siteDir, 'img');
+const out = outOpt ? path.resolve(outOpt) : path.join(pubDir, 'img');
 const themes = themeOpt ? [themeOpt] : ['dark', 'light'];
 
 if (list) {
@@ -123,19 +123,6 @@ async function contactSheet(items, file) {
   fs.writeFileSync(file, Buffer.from(png.split(',')[1], 'base64'));
 }
 
-/** Keep width/height of every <img> showing img/<name>-(dark|light).webp in site/*.html equal to the file. */
-function syncHtml(name, [w, h]) {
-  const changed = [];
-  for (const f of fs.readdirSync(siteDir).filter((x) => x.endsWith('.html'))) {
-    const file = path.join(siteDir, f);
-    const src = fs.readFileSync(file, 'utf8');
-    const re = new RegExp(`<img\\b[^>]*\\bsrc="img/${name}-(?:dark|light)\\.webp"[^>]*>`, 'g');
-    const next = src.replace(re, (tag) => tag.replace(/\bwidth="\d+"/, `width="${w}"`).replace(/\bheight="\d+"/, `height="${h}"`));
-    if (next !== src) { fs.writeFileSync(file, next); changed.push(f); }
-  }
-  return changed;
-}
-
 // ------------------------------------------------------------------ shot context (the API shots.mjs uses: see helpers() in lib.mjs)
 async function capture(shot, theme) {
   // fake clock, paused: time moves only through s.tick() (runFor), never with the real time the
@@ -171,7 +158,7 @@ for (const shot of selected) {
       const { png, errors, unknown } = await capture(shot, theme);
       const webp = await toWebp(png);
       size = await webpSize(webp);
-      const old = fs.existsSync(file) ? fs.readFileSync(file) : (fs.existsSync(path.join(siteDir, 'img', path.basename(file))) ? fs.readFileSync(path.join(siteDir, 'img', path.basename(file))) : null);
+      const old = fs.existsSync(file) ? fs.readFileSync(file) : (fs.existsSync(path.join(pubDir, 'img', path.basename(file))) ? fs.readFileSync(path.join(pubDir, 'img', path.basename(file))) : null);
       const d = old ? (old.equals(webp) ? { share: 0, box: null } : await pixelDiff(old, webp)) : { share: 1, box: null };
       const diff = d.share;
       const where = d.box && d.share < 1 ? ` in ${d.box[2]}×${d.box[3]} at ${d.box[0]},${d.box[1]}` : '';
@@ -191,10 +178,6 @@ for (const shot of selected) {
       if (e.acts) console.log(`  data-act on screen: ${e.acts}`);
       if (e.debug) console.log(`  screen at failure: ${e.debug}`);
     }
-  }
-  if (row.images.length && size && !outOpt) {
-    const html = syncHtml(shot.name, size);
-    if (html.length) console.log(`  ${shot.name}: width/height updated in ${html.join(', ')}`);
   }
 }
 if (sheet.length) {

@@ -7,4 +7,3 @@ src-tauri/gen/
 /docs-site/node_modules
 /docs-site/.vitepress/dist
 /docs-site/.vitepress/cache
-site/docs/

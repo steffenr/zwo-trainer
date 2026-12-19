@@ -1,6 +1,6 @@
-// The website screenshots: one entry per image pair site/img/<name>-{dark,light}.webp.
+// The website screenshots: one entry per image pair docs-site/public/img/<name>-{dark,light}.webp.
 //
-//   name      file name in site/img (without -dark/-light.webp)
+//   name      file name in docs-site/public/img (without -dark/-light.webp)
 //   about     one line for --list
 //   viewport  [width, height] in CSS px (default 1600 × 1000)
 //   scale     device pixel ratio (default 1; dialogs and cards use 2)

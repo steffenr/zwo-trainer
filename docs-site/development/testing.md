@@ -62,4 +62,4 @@ UI changes are checked in the app (`cargo tauri dev`, or the browser mock) in **
 
 ## The docs
 
-`cd docs-site && npm run build` fails on dead links. CI runs it when `docs-site/` changes. See [Writing these docs](/development/docs).
+`cd docs-site && npm run build` fails on dead links. CI runs it on every push and pull request. See [Writing these docs](/development/docs).
