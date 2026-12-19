@@ -40,6 +40,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/ride/ride.js           startRide / startTest, the Ride class (loop, drive / render, recording, keys, controllers, compact view)
   js/ride/coach.js          coach(ride, s, f): the coach line under the Current segment stats (called by Ride.render)
   js/ride/summary.js        end of a ride: finishRide (called by Ride.finish) → saveFit, recordTest, showSummary and the summary* pieces
+  js/ride/end.js            endChoices(): the end-of-ride dialog's choices (pure, node-tested; "Count as skipped" for every plan entry, planned tests included)
   js/sync.js                profile sync scheduling: syncCfg, scheduleSync, runSync, focus / 5-minute checks
   js/updates.js             in-app updates: initUpdates, periodic check, update card, install progress
   js/compact.js             serialized compact/full ride presentation transitions (same Ride, native resize first), plus the pure logic of the compact view (no DOM, node-tested): `compactMode()` layout choice, `levelView`, `fitFontSize`, graph geometry (`segmentPoints`); and `fitTexts()` (shrink long values to fit)
@@ -141,6 +142,7 @@ node --test scripts/markdown.test.mjs                  # description Markdown: e
 node --test scripts/ftp-tests.test.mjs                 # FTP test protocols: results only from tagged, ≥ 95 % ridden efforts; CP, W′, VO2max
 node --test scripts/vshift.test.mjs                    # virtual shifting: gear table, virtual speed, flat-road power, target watts
 node --test scripts/i18n.test.mjs                      # t(): plurals (French 0 is singular), placeholders, English fallback; pct(), locales
+node --test scripts/ride-end.test.mjs                  # end-of-ride dialog choices per ride kind
 node --test scripts/sound.test.mjs                     # noteStarts(): countdown note starts after decoder delay and noise floor
 node --test scripts/updater-manifest.test.mjs            # latest.json: every platform signed, else the run fails
 node scripts/sync-version.mjs [x.y.z]                # print / set the app version

@@ -25,7 +25,8 @@ node --test scripts/*.test.mjs
 
 | Test | Covers |
 |---|---|
-| `ftp-tests.test.mjs` | protocols; results only from tagged, ≥ 95 % ridden efforts; CP, W′, VO2max |
+| `ftp-tests.test.mjs` | protocols; results only from tagged, ≥ 95 % ridden efforts; efforts without power; CP, W′, VO2max |
+| `ride-end.test.mjs` | choices of the end-of-ride dialog (skip for plan entries, planned tests included) |
 | `zone-bands.test.mjs` | one fill per zone a segment passes through |
 | `vshift.test.mjs` | gear table, virtual speed, flat-road power |
 | `compact-ride.test.mjs` | compact/full transitions, layout choice, graph geometry, fit sizing |

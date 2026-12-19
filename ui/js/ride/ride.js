@@ -14,6 +14,7 @@ import { invoke } from '../ble.js';
 import { gearTable, virtualSpeed, targetWatts } from '../vshift.js';
 import { protocolById, plannedProtocol, isTestWorkout, classifyTest, prepareTestWorkout } from '../tests.js';
 import { t, pct } from '../i18n/index.js';
+import { endChoices } from './end.js';
 import { loadSounds, countdown } from '../sound.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { IC } from '../components/icons.js';
@@ -962,12 +963,7 @@ class Ride {
     const message = this.test
       ? this.w.segments[this.segIdx]?.ramp ? t('endTestRamp') : t('endTestText', { time })
       : t('endWorkoutText', { pct: Math.round((this.t / this.w.duration) * 100), time });
-    const choice = await choiceDialog(t(this.test ? 'endTestQ' : 'endWorkoutQ'), message, [
-      ['resume', t('resume'), 'ghost'],
-      ...(this.planId ? [['skip', t('countSkipped'), 'ghost']] : []),
-      ['discard', t('discard'), 'ghost'],
-      ['save', t(this.test ? 'finishEvaluate' : this.planId ? 'saveAsDone' : 'save'), 'primary'],
-    ]);
+    const choice = await choiceDialog(t(this.test ? 'endTestQ' : 'endWorkoutQ'), message, endChoices({ test: !!this.test, planId: this.planId }));
     if (choice === 'resume' || !choice) { if (wasRunning) this.toggle(); return; }
     if (choice === 'discard') return this.close();
     if (choice === 'skip') { await markEntry(this.planId, this.file, { status: 'skipped', doneDuration: Math.round(this.ridden), planDuration: this.w.duration }); return this.close(); }
