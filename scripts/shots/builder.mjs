@@ -730,6 +730,44 @@ async function checkPowerUnits(browser, base) {
   await context.close();
 }
 
+async function checkCadenceRange(browser, base) {
+  const fixture = loadFixture();
+  const file = 'My Workouts/Imported cadence.zwo';
+  const document = {
+    name: 'Imported cadence',
+    blocks: [{ repeat: 1, steps: [{ type: 'steady', duration: 300, p0: .7, p1: .7, cadence: null, cadenceLow: 80, cadenceHigh: 100, texts: [] }] }],
+  };
+  fixture.workouts[file] = {
+    file, editor: { document, source: { file, revision: 'imported' } },
+    workout: { name: document.name, duration: 300,
+      segments: [{ type: 'steady', start: 0, duration: 300, p0: .7, p1: .7, cadenceLow: 80, cadenceHigh: 100, texts: [] }] },
+  };
+  fixture.library.plans.push({ id: 'My Workouts', name: 'My Workouts', count: 1, kind: 'collection',
+    workouts: [{ file, name: document.name, title: document.name, duration: 300, tss: 5, zone: 2, profile: [[300, .7, .7]] }] });
+  const { page, context, errors } = await newShotPage(browser, { base, theme: 'light', fixture,
+    tweakRider: (p) => { p.settings.mode = 'workouts'; },
+  });
+  page.setDefaultTimeout(5000);
+  const s = helpers(page, base, 'light');
+  try {
+    await s.open('#/builder/' + encodeURIComponent(file));
+    const cadence = page.locator('[data-field=cadence]');
+    assert.equal(await cadence.inputValue(), '80–100');
+    assert.equal(await cadence.locator('option:checked').innerText(), '80–100');
+    await cadence.selectOption('');
+    assert.equal(await cadence.inputValue(), '');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForFunction(() => location.hash === '#/');
+    const saved = await page.evaluate((file) => window.__TAURI__.core.invoke('load_workout', { file }), file);
+    const step = saved.editor.document.blocks[0].steps[0];
+    assert.equal(step.cadence, null);
+    assert.ok(!('cadenceLow' in step));
+    assert.ok(!('cadenceHigh' in step));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  } finally { await context.close(); }
+}
+
 async function checkMessages(browser, base) {
   const { page, context, errors } = await newShotPage(browser, { base, theme: 'dark', fixture: loadFixture(),
     viewport: [900, 640], tweakRider: (p) => { p.settings.mode = 'workouts'; },
@@ -1170,6 +1208,7 @@ try {
   await checkBuilder(browser, server.base, checkDrafts, { otherProfiles: [other] });
   await checkMessages(browser, server.base);
   await checkPowerUnits(browser, server.base);
+  await checkCadenceRange(browser, server.base);
   await checkCopyOnly(browser, server.base);
   for (const language of ['en', 'de', 'fr']) {
     await checkReloadedEdit(browser, server.base, language);

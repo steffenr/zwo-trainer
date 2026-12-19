@@ -190,6 +190,21 @@ async function decline(ride) {
   assert.equal(saved.plans[plan.id].entries[file].status, 'done');
 }
 
+// The FTP-check note formats its percentage with the helper: French puts a narrow no-break space before %.
+async function ftpNoteFr({ page, s, click }) {
+  await click('Démarrer la séance');
+  await click('Démarrer');
+  await page.keyboard.press('ArrowRight');
+  await s.tick(2500);
+  await click('Terminer la séance');
+  await click('Terminer & évaluer');
+  const note = page.locator('.ftp-check');
+  await note.waitFor();
+  const text = await note.innerText();
+  assert.match(text, /\d+\u202f%/);
+  assert.doesNotMatch(text, /\d+ %/);
+}
+
 async function incomplete({ page, s, button, click, profile, file, plan, target }) {
   await click('Details');
   const dialog = page.getByRole('dialog', { name: '20-Minute Test' });
@@ -313,6 +328,7 @@ try {
   await checkRide(scheduled('ramp'), outsidePlan);
   await checkRide(scheduled('20min'), incomplete);
   await checkRide(scheduled('ramp-lite'), decline, 'dark');
+  await checkRide(scheduled('ramp'), ftpNoteFr, 'light', 'fr');
   await checkRide(scheduled('20min'), discardAndSkip, 'dark');
   await checkRide(scheduled('ramp'), accept);
   await checkRide({ name: 'Steady', tags: [], duration: 60,
