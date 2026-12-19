@@ -1,6 +1,6 @@
 # Writing these docs
 
-These pages are a [VitePress](https://vitepress.dev) site in `docs-site/`, and they are the whole website at [steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/): the home page, features, download and the documentation. The README keeps only a pitch, the install table and links here.
+These pages are a [VitePress](https://vitepress.dev) site in `docs-site/`, and they are the whole website at [steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/): the home page, features, download and the documentation. The README keeps only a short pitch and links here.
 
 ## Run locally
 
