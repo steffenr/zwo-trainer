@@ -123,6 +123,8 @@ async function checkReorder(browser, base, theme) {
     const avatar = await shape(page.locator('#btn-profile'));
     const svg = chart.locator('svg');
     await svg.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 10));
+    // The paused fake clock holds back the rendering step that fires `scroll`; fire it as the browser would.
+    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
     const covered = await shape(svg);
     const x = avatar.x + avatar.width / 2, y = avatar.y + avatar.height / 2;
     assert.ok(x < covered.right && y > covered.top && y < covered.bottom);
