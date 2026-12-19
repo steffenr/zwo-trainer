@@ -110,6 +110,10 @@ function setBar(el, frac, { mark = null, color = null, band = null } = {}) {
 
 const OVERLAY = [['power', 'colPower'], ['cadence', 'cadence'], ['hr', 'devHr']];
 
+/** The compact view's target in words: a ramp's range, watts, or the free / all-out / max effort word. */
+const targetWord = (v) => (v.kind === 'range' ? `${v.a}–${v.b} W` : v.kind === 'watts' ? `${v.a} W`
+  : t(v.kind === 'allout' ? 'gAllOut' : v.kind === 'maxeffort' ? 'maxEffort' : 'gFree'));
+
 class Ride {
   /** A ride: owns the clock, the target power, recording, auto-pause, controller input and the ride screen.
    * Lives from startRide() until close(); while it exists nothing else may re-render or block (see AGENTS.md). */
@@ -913,41 +917,65 @@ class Ride {
    * share the same samples and Ride; no DOM is rebuilt on resize. Runs after the full view, whose target, bar and
    * "workout left" it copies.
    */
-  renderCompact({ s, n, F, rem, freeLike, p, c, hr, gt, cadState, live }) {
+  renderCompact(f) {
+    const targetText = this.renderCompactTarget(f);
+    if (this.compact.active) this.renderCompactCards(f, targetText);
+    this.renderCompactTiles(f);
+    this.renderCompactCopies(f.freeLike);
+    this.renderCompactStatus();
+    // long values shrink to fit (see fitTexts); only when one of them changed its length, never every tick
+    const fitKey = [targetText, ...['cmp-cur', 'cmp-cur-s', 'cmp-next', 'cmp-next-s'].map((id) => this.q(id).textContent.length), String(f.p ?? '–').length, String(f.hr ?? '–').length, String(f.c != null ? Math.round(f.c) : '–').length, this.q('d-rem').textContent.length].join('|');
+    if (fitKey !== this.cmpFitKey) { this.cmpFitKey = fitKey; fitTexts(this.qs('.compact-ride')); }
+  }
+
+  /** Compact gauge, power and the target line (the real target with virtual shifting, a ramp's range, or the free / all-out word). Returns the target text. */
+  renderCompactTarget({ s, p, gt, F }) {
     this.cGauge.update({ target: gt, actual: p, ftp: F, bounds: bounds() });
     setText(this.q('cmp-pow'), p ?? '–');
-    // target line: the real target (virtual shifting included), a ramp's range, or the free / all-out words
-    const m = this.mult(), lv = levelView(s, m, F);
-    const word = (v) => (v.kind === 'range' ? `${v.a}–${v.b} W` : v.kind === 'watts' ? `${v.a} W`
-      : t(v.kind === 'allout' ? 'gAllOut' : v.kind === 'maxeffort' ? 'maxEffort' : 'gFree'));
-    const targetText = lv.kind !== 'range' && gt != null ? `${gt} W` : word(lv);
+    const lv = levelView(s, this.mult(), F);
+    const targetText = lv.kind !== 'range' && gt != null ? `${gt} W` : targetWord(lv);
     setText(this.q('cmp-target-v'), targetText);
-    if (this.compact.active) {
-      // the workout graph's position line, and the Current / Next cards from the same values as the target line
-      this.cGraph.update(this.t);
-      setText(this.q('cmp-cur'), fmtTime(Math.max(0, Math.ceil(rem))));
-      // "at 130 W" for watts and ramps; the free / all-out / max effort words stand alone ("at All out" reads wrong)
-      setText(this.q('cmp-cur-s'), /\d/.test(targetText) ? t('compactAt', { watts: targetText }) : targetText);
-      setText(this.q('cmp-next'), n ? word(levelView(n, m, F)) : '–');
-      setText(this.q('cmp-next-s'), n ? t('compactFor', { time: fmtTime(Math.round(n.duration)) }) : '');
-      // Current and Next values in the zone colour of their segment (same rule as the graph and the next card)
-      const curInk = zoneInk(this.targetFrac, bounds());
-      const nextInk = zoneInk(n && n.p0 !== null ? ((n.p0 + n.p1) / 2) * m : null, bounds());
-      if (this.cmpCards !== curInk + '|' + nextInk) {
-        this.cmpCards = curInk + '|' + nextInk;
-        this.q('cmp-cur').style.color = curInk;
-        this.q('cmp-next').style.color = nextInk;
-      }
+    return targetText;
+  }
+
+  /** Compact only: the workout graph's position line and the Current / Next cards, in the zone colour of their segment. */
+  renderCompactCards({ n, rem, F }, targetText) {
+    this.cGraph.update(this.t);
+    setText(this.q('cmp-cur'), fmtTime(Math.max(0, Math.ceil(rem))));
+    // "at 130 W" for watts and ramps; the free / all-out / max effort words stand alone ("at All out" reads wrong)
+    setText(this.q('cmp-cur-s'), /\d/.test(targetText) ? t('compactAt', { watts: targetText }) : targetText);
+    const m = this.mult();
+    setText(this.q('cmp-next'), n ? targetWord(levelView(n, m, F)) : '–');
+    setText(this.q('cmp-next-s'), n ? t('compactFor', { time: fmtTime(Math.round(n.duration)) }) : '');
+    // Current and Next values in the zone colour of their segment (same rule as the graph and the next card)
+    const curInk = zoneInk(this.targetFrac, bounds());
+    const nextInk = zoneInk(n && n.p0 !== null ? ((n.p0 + n.p1) / 2) * m : null, bounds());
+    if (this.cmpCards !== curInk + '|' + nextInk) {
+      this.cmpCards = curInk + '|' + nextInk;
+      this.q('cmp-cur').style.color = curInk;
+      this.q('cmp-next').style.color = nextInk;
     }
+  }
+
+  /** Target ink and the HR / cadence tiles; cadence is flagged while it is off target. */
+  renderCompactTiles({ c, hr, cadState, live }) {
     const ink = zoneInk(this.targetFrac, bounds());
     if (this.cmpInk !== ink) { this.cmpInk = ink; this.q('cmp-target').style.color = ink; }
     setText(this.q('cmp-hr'), hr ?? '–');
     setText(this.q('cmp-cad'), c != null ? Math.round(c) : '–');
     this.q('cmp-cad').classList.toggle('off-target', live && cadState === 'bad');
+  }
+
+  /** Copies of the full view into the compact panels: workout left and the gear box. */
+  renderCompactCopies(freeLike) {
     this.qsa('.cmp-wleft').forEach((el) => { setText(el, this.q('d-rem').textContent); });
     this.qsa('.cmp-gears').forEach((el) => { el.hidden = !freeLike; });
     this.qsa('.cmp-gears').forEach((el) => { setAttr(el, 'aria-label', t('gearN', { n: this.gear + 1 })); setAttr(el, 'title', t('gearN', { n: this.gear + 1 })); });
     this.qsa('.cmp-gear-n').forEach((el) => { setText(el, String(this.gear + 1)); });
+  }
+
+  /** Compact heading: ride status, trainer connection and its dot. */
+  renderCompactStatus() {
     const status = this.autoPaused ? t('compactAutoPaused') : this.running ? t('running') : this.started ? t('paused') : t('ready');
     if (this.q('cmp-status').textContent !== status) setText(this.q('cmp-status'), status);
     const connection = trainer.connected ? trainer.mode === 'sim' ? t('simulator') : t('connectedCap') : t('noTrainer');
@@ -956,9 +984,6 @@ class Ride {
     setAttr(this.q('cmp-state'), 'title', stateText);
     setAttr(this.q('cmp-state'), 'aria-label', stateText);
     this.q('cmp-dot').classList.toggle('on', trainer.connected);
-    // long values shrink to fit (see fitTexts); only when one of them changed its length, never every tick
-    const fitKey = [targetText, ...['cmp-cur', 'cmp-cur-s', 'cmp-next', 'cmp-next-s'].map((id) => this.q(id).textContent.length), String(p ?? '–').length, String(hr ?? '–').length, String(c != null ? Math.round(c) : '–').length, this.q('d-rem').textContent.length].join('|');
-    if (fitKey !== this.cmpFitKey) { this.cmpFitKey = fitKey; fitTexts(this.qs('.compact-ride')); }
   }
 
   /** Play buttons (full and compact view: Start before the ride, then Pause / Resume), gauge toggle state, workout chart. */
