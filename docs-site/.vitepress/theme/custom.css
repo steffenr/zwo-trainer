@@ -1,6 +1,6 @@
-/* zwoTrainer docs: the same look as the app and the website (DESIGN.md, site/site.css).
+/* zwoTrainer site: the look of the app (DESIGN.md).
    Pure white / pure black, one cyan accent, Archivo + JetBrains Mono, zone colours only for intensity. */
-@import '../../../site/fonts.css';
+@import './fonts.css';
 
 :root {
   --z1: #7f7f7f; --z2: #338cff; --z3: #59bf59; --z4: #ffcc3f; --z5: #ff6639; --zfree: #b4bac2;
@@ -76,15 +76,11 @@
 
 body { -webkit-font-smoothing: antialiased; font-stretch: 100%; }
 
-/* ---------- top bar: the website's brand ---------- */
+/* ---------- top bar ---------- */
 .VPNavBar:not(.home.top), .VPNavBar.has-sidebar { backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
 .VPNavBarTitle .title { font-family: var(--zt-display); font-size: 21px; font-weight: 400; letter-spacing: -.01em; gap: 10px; }
 .VPNavBarTitle .title b { color: var(--vp-c-brand-1); font-weight: 600; }
 .VPNavBarTitle .logo { height: 30px; width: 30px; border-radius: 7px; }
-.VPNavBarTitle .docs-tag {
-  margin-left: 2px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--vp-c-border);
-  font: 500 11px/1 var(--zt-mono); color: var(--vp-c-text-2); letter-spacing: 0; vertical-align: 3px;
-}
 .VPNavBarMenuLink, .VPNavBarMenuGroup .text { font-weight: 500; }
 
 /* ---------- sidebar ---------- */
@@ -115,10 +111,10 @@ body { -webkit-font-smoothing: antialiased; font-stretch: 100%; }
 .vp-doc th, .vp-doc td { border: 0; border-bottom: 1px solid var(--vp-c-divider); padding: 10px 14px; }
 .vp-doc table { border: 1px solid var(--vp-c-divider); border-radius: 12px; overflow: hidden; }
 
-/* page intro: the first paragraph after the title reads like the website's lead */
+/* page intro: the first paragraph after the title reads as a lead */
 .vp-doc h1 + p { font-size: 18.5px; line-height: 1.6; color: var(--vp-c-text-2); }
 
-/* the mono label the website uses above headings */
+/* the mono label above headings */
 .vp-doc .eyebrow, .eyebrow {
   display: inline-flex; align-items: center; gap: 10px; font: 500 13px/1 var(--zt-mono); color: var(--vp-c-brand-1);
 }

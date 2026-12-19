@@ -1,6 +1,6 @@
-# Screenshots and website
+# Screenshots
 
-Every screenshot on the website and in these docs is generated from the real interface by a script. None is taken by hand, so they are reproducible, identical between runs, and always come in a dark and a light version.
+Every screenshot on this site is generated from the real interface by a script. None is taken by hand, so they are reproducible, identical between runs, and always come in a dark and a light version.
 
 ## How it works
 
@@ -10,9 +10,8 @@ flowchart TB
   RD["rider.mjs<br/>sample rider Lena, fixed clock"] --> M
   M --> P["headless Chromium<br/>serving ui/"]
   S["shots.mjs<br/>one entry per image pair"] --> P
-  P --> W[("site/img/&lt;name&gt;-dark.webp<br/>site/img/&lt;name&gt;-light.webp")]
-  W --> SITE["website (site/*.html)"]
-  W --> DOCS["these docs (&lt;Shot name=…&gt;)"]
+  P --> W[("docs-site/public/img/&lt;name&gt;-dark.webp<br/>docs-site/public/img/&lt;name&gt;-light.webp")]
+  W --> DOCS["the pages (&lt;Shot name=…&gt;)"]
 ```
 
 - **Deterministic:** the clock is fake and paused, `Math.random` and the virtual rider are seeded. An unchanged UI gives identical pixels; a second run says `no changes`.
@@ -36,12 +35,11 @@ After parser or scan changes, rebuild the fixture first: `node scripts/shots/fix
 
 1. Add an entry to `scripts/shots/shots.mjs`: `name`, `about`, `viewport`, `scale` (1 for 1600 × 1000 screens, 2 for dialogs and cards), optionally `rider(p)` to adjust the sample rider, and `run(s)` returning the selector to capture.
 2. Use it:
-   - on the website: an `<img class="sd">` / `<img class="sl">` pair in `site/*.html`; the runner keeps their `width` and `height` in sync,
-   - in the docs: `<Shot name="<name>" alt="…" />`, with `card` for dialogs.
+   - on a page: `<Shot name="<name>" alt="…" />`, with `card` for dialogs (dark and light are picked by the theme).
 3. Run it and check the contact sheet. A command the mock doesn't know shows as `unmocked: …`; add it to `R` in `mock.js`.
 
-## The website
+## Where they go
 
-`site/` is a static site with no build step: `index.html`, `features.html`, `download.html`, `site.css`, and vendored fonts (Archivo and JetBrains Mono in `site/fonts/`, so the site loads nothing from another host). These docs import the same fonts.
+The runner writes `docs-site/public/img/<name>-dark.webp` and `-light.webp`; VitePress publishes `public/` as it is, so the images are served at `/img/…`. The fonts (Archivo and JetBrains Mono) are vendored in `docs-site/.vitepress/theme/fonts/`, so the site loads nothing from another host.
 
-`pages.yml` deploys `site/`, with these docs built into `site/docs/`, **as of the latest release tag**. The website therefore never describes features that aren't released. When a release changes what the site or docs describe, update them in the same change.
+`pages.yml` deploys the built site **as of the latest release tag**, so it never describes features that aren't released. When a release changes what the site describes, update the pages and retake the affected shots in the same change.

@@ -1,49 +1,30 @@
-import { createReadStream, existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
-// The docs are published next to the website: site/ is the Pages root (https://steffenr.github.io/zwo-trainer/)
-// and pages.yml copies this build into site/docs/. Screenshots are not copied into the docs: they are the
-// website's own site/img/*.webp (scripted in scripts/shots/), served at /zwo-trainer/img/. In `npm run dev`
-// the plugin below serves that folder under the same address.
-
-const SITE = resolve(__dirname, '../../site')
-const IMG = '/zwo-trainer/img/'
-
-const siteImages = {
-  name: 'zwo-site-images',
-  configureServer(server) {
-    server.middlewares.use((req, res, next) => {
-      const url = (req.url ?? '').split('?')[0]
-      if (!url.startsWith(IMG)) return next()
-      const file = join(SITE, 'img', decodeURIComponent(url.slice(IMG.length)))
-      if (!file.startsWith(join(SITE, 'img')) || !existsSync(file)) return next()
-      res.setHeader('Content-Type', 'image/webp')
-      createReadStream(file).pipe(res)
-    })
-  },
-}
+// This is the whole GitHub Pages site, published at https://steffenr.github.io/zwo-trainer/ (pages.yml builds it).
+// Screenshots (public/img/<name>-{dark,light}.webp) are written by scripts/shots/run.mjs; the fonts are vendored
+// in .vitepress/theme/fonts/, so the site loads nothing from another host.
 
 export default withMermaid(
   defineConfig({
     title: 'zwoTrainer',
-    titleTemplate: ':title · zwoTrainer docs',
+    titleTemplate: ':title · zwoTrainer',
     description:
       'Documentation for zwoTrainer: ride Zwift .zwo workouts on a Bluetooth smart trainer in ERG mode, build plans and workouts offline, record FIT files.',
     lang: 'en',
-    base: '/zwo-trainer/docs/',
+    base: '/zwo-trainer/',
     cleanUrls: true,
     lastUpdated: true,
     appearance: true,
     head: [
-      ['link', { rel: 'icon', href: '/zwo-trainer/docs/icon.svg', type: 'image/svg+xml' }],
+      ['link', { rel: 'icon', href: '/zwo-trainer/icon.svg', type: 'image/svg+xml' }],
       ['meta', { name: 'theme-color', content: '#007690' }],
     ],
     themeConfig: {
       logo: { src: '/icon.svg', alt: '' },
-      siteTitle: 'zwo<b>Trainer</b> <span class="docs-tag">docs</span>',
+      siteTitle: 'zwo<b>Trainer</b>',
       nav: [
+        { text: 'Features', link: '/features' },
         { text: 'Get started', link: '/getting-started/install', activeMatch: '/getting-started/' },
         { text: 'Guide', link: '/guide/app-tour', activeMatch: '/guide/' },
         { text: 'How it works', link: '/how-it-works/erg', activeMatch: '/how-it-works/' },
@@ -61,7 +42,6 @@ export default withMermaid(
             { text: 'Project', items: [
               { text: 'Development', link: '/development/' },
               { text: 'Thanks', link: '/about/thanks' },
-              { text: 'Website', link: 'https://steffenr.github.io/zwo-trainer/' },
             ] },
           ],
         },
@@ -86,7 +66,7 @@ export default withMermaid(
               { text: 'Plan builder', link: '/development/plan-builder' },
             ],
           },
-          { text: 'Back to the user docs', link: '/' },
+          { text: 'Back to the user guide', link: '/' },
         ],
         '/': [
           {
@@ -198,13 +178,10 @@ export default withMermaid(
       flowchart: { padding: 14, curve: 'basis' },
     },
     vite: {
-      plugins: [siteImages],
       // Mermaid pulls in CommonJS-only packages; pre-bundling them keeps the dev server working.
       optimizeDeps: { include: ['mermaid'] },
       // Mermaid ships as one large chunk, loaded only on pages with a diagram.
       build: { chunkSizeWarningLimit: 2500 },
-      // The fonts come from the website (site/fonts/), outside this folder.
-      server: { fs: { allow: ['..'] } },
     },
   }),
 )
