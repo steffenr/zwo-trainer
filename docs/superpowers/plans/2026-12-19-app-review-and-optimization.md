@@ -460,7 +460,152 @@ git commit -m "Check Rust formatting in CI"
 
 # Phase B, from the review
 
-Appended by Task A5. Do not start before the owner has read the triage.
+Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-deep-review.md`). The owner pre-approved continuing while away, so do not wait for a reply; the triage is in the final result for review.
+
+### Task 9: Harden the sync folder's file handling (A3-2, A3-8)
+
+**Files:**
+- Modify: `src-tauri/src/sync.rs` (read around line 276, copy around 207-230) and its tests
+
+**Interfaces:**
+- Consumes: `read_remote` and `sync_files` in `sync.rs`, and `run`'s blocked / skipped reporting.
+- Produces: an 8 MB limit for remote profile files and an atomic FIT copy; copy failures show up in the sync summary.
+
+- [ ] **Step 1: Failing tests**
+  - `remote_profile_over_the_size_cap_is_blocked`: a `p_<hex>.json` larger than the cap (write e.g. 9 MB of padding) is reported as blocked / skipped, not parsed.
+  - `synced_fit_copy_is_all_or_nothing`: after a copy the destination equals the source and no `.*.tmp` is left behind (simulate a failure, e.g. a read-only destination dir where the platform allows it; otherwise assert the tmp+rename path and skip the failure case with a reason).
+- [ ] **Step 2: Implement.** Check `metadata().len()` before `read_to_string` (cap 8 MB) and treat an oversized file like an unreadable one (`blocked`). Copy FIT files through a dot-tmp file, fsync and rename; count `create_dir_all` / copy failures into the returned summary instead of `is_ok()`.
+- [ ] **Step 3: Verify.** `cd src-tauri && cargo test sync && cargo clippy --all-targets`
+- [ ] **Step 4: Commit.** `git commit -m "Cap remote profiles and copy synced FIT files atomically"`
+
+### Task 10: Count a measured FTP effort only once (A2-5)
+
+**Files:**
+- Modify: `ui/js/ride/ride.js` (`go`, `prev`/`next`), `ui/js/tests.js` (`effort`) if the rule lives there
+- Modify: `scripts/ftp-tests.test.mjs`
+
+**Interfaces:**
+- Consumes: `effort()` and the `measure` tags in `ui/js/tests.js`, `go()` and the 1 Hz sample recording in `ui/js/ride/ride.js`.
+- Produces: no API change; one counted effort per tag.
+
+- [ ] **Step 1: Failing test.** Feed `effort()` two tagged blocks for the same tag (e.g. two 10-minute blocks of `20`) and assert the effort is not `done`; today the concatenation reaches `ridden >= 1140`.
+- [ ] **Step 2: Implement.** Refuse a jump back into a completed measured block (track entered measure tags on the Ride) or evaluate only the longest contiguous run per tag; keep forward seeks inside a measured block working as `go()` documents.
+- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs`
+- [ ] **Step 4: Commit.** `git commit -m "Count a measured FTP effort only once"`
+
+### Task 11: Guard `startRide` against a second start (A2-6)
+
+**Files:**
+- Modify: `ui/js/ride/ride.js` (`startRide` / `startTest` around lines 40-58)
+- Modify: `scripts/shots/plan-ride.mjs`
+
+**Interfaces:**
+- Consumes: `startRide` / `startTest` and `setRide` in `core.js`.
+- Produces: no API change; a second start while one is pending or running is ignored.
+
+- [ ] **Step 1: Failing test.** In `scripts/shots/plan-ride.mjs`: set `window.__shots.loadDelay = 100`, fire Start twice in one task (two clicks before the first `load_workout` resolves), discard the ride, then assert that no `trainer_set_power` arrives in the next 500 ms (`window.__shots.calls` records every invoke). Today the first Ride's leaked 250 ms loop keeps sending its target.
+- [ ] **Step 2: Implement.** A module-level `starting` flag (set before `await api.workout`, cleared in `finally`) plus `if (ride || starting) return;`.
+- [ ] **Step 3: Verify.** The new `plan-ride.mjs` case plus `node --check ui/js/ride/ride.js`.
+- [ ] **Step 4: Commit.** `git commit -m "Guard startRide against a second start"`
+
+### Task 12: Restore orphaned recovery files (A1-1)
+
+**Files:**
+- Modify: `src-tauri/src/builder.rs` (sweep near the publication code, tests in the same file)
+
+**Interfaces:**
+- Consumes: the `.{uuid}.recovery` naming and `recovery_path()` in `builder.rs`, and the library scan (`Cache::walk`).
+- Produces: `sweep_recovery(dir)` returning the paths it restored or left in place, called from the scan.
+
+- [ ] **Step 1: Failing test.** In a temp `My Workouts`, create `.{uuid}.recovery` with no target file and assert the sweep restores `<name>.zwo`; with the target present assert nothing is overwritten.
+- [ ] **Step 2: Implement.** A `sweep_recovery(dir)` that runs on the library scan (or at app start): parse the original name from the recovery file, restore it when the target is missing, otherwise leave it and report the path (do not delete user bytes).
+- [ ] **Step 3: Verify.** `cd src-tauri && cargo test builder && cargo clippy --all-targets`
+- [ ] **Step 4: Commit.** `git commit -m "Restore orphaned workout recovery files on scan"`
+
+### Task 13: Never overwrite an export and close the Garmin window (A3-3, A3-4, A3-5)
+
+**Files:**
+- Modify: `src-tauri/src/services.rs` (`prepare_manual`), `src-tauri/src/lib.rs` (`same_or_free`, the sign-in window timeout), tests where they exist
+
+**Interfaces:**
+- Consumes: `prepare_manual`, `garmin_copy_path` / `same_or_free`, and the sign-in loop in `lib.rs`.
+- Produces: unique manual export names, a length-first `same_or_free`, and a sign-in window that always closes.
+
+- [ ] **Step 1: Failing tests.**
+  - `manual_prepare` (`services.rs` tests): with `<ride name>.fit` already in the export folder holding other bytes, `prepare_manual` writes a free name (`<ride name>-2.fit`) and the existing file keeps its bytes; today it is overwritten.
+  - `same_or_free` (`lib.rs` tests): a same-named file of a different length is not accepted, so the next free name is chosen.
+  - Garmin timeout: no automated test (it needs a real window); the timeout branch must close the window, checked by reading the final code.
+- [ ] **Step 2: Implement.** Reuse the free-name logic for the manual import (and replace only the extension, not `name.replace(".fit", ".zip")`); compare file lengths first in `same_or_free`; keep the timeout result, close the sign-in window, then return the error.
+- [ ] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
+- [ ] **Step 4: Commit.** `git commit -m "Never overwrite an export file and close the Garmin window on timeout"`
+
+### Task 14: Report the saved auto-update preference (A3-7)
+
+**Files:**
+- Modify: `src-tauri/src/lib.rs` (`update_status`, around 92-95), `src-tauri/src/state.rs` if a helper is added
+
+**Interfaces:**
+- Consumes: `Store::app_state()` (the summary) and the root `updates` key; `updPrefs` in `ui/js/updates.js`.
+- Produces: `update_status` reports the persisted `updates.auto`.
+
+- [ ] **Step 1: Failing test.** In `state.rs`: `auto_update_preference_is_read_back` - save the root `updates.auto = false` through `Store::update`, then the helper `update_status` uses returns `false`; a store without the key returns `true`.
+- [ ] **Step 2: Implement.** Read the root key under the lock (`doc["updates"]["auto"].as_bool()`), default `true`.
+- [ ] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
+- [ ] **Step 4: Commit.** `git commit -m "Report the saved auto-update preference"`
+
+### Task 15: Block ride input behind the end dialog and cache per-tick DOM lookups (A2-1, A2-3)
+
+**Files:**
+- Modify: `ui/js/ride/ride.js`, `ui/js/ride/coach.js`
+- Modify: `scripts/shots/plan-ride.mjs`
+
+**Interfaces:**
+- Consumes: `Ride.button()`, `modal.open`, `setBar`, `renderSegment`, `renderCompact` and `coach()`.
+- Produces: no API change.
+
+- [ ] **Step 1: Baseline and failing checks.**
+  - `node --test scripts/compact-ride.test.mjs` and `npx -y -p playwright node scripts/shots/run.mjs ride --out <scratch>` (deterministic shots).
+  - Controller behind the dialog (`scripts/shots/plan-ride.mjs`): open the end-of-ride dialog, `window.__shots.emit('button', { button: 'a', device: 'c1' })`, then assert the elapsed clock (`#d-el`) does not advance over the next 500 ms. Today it resumes.
+  - Per-tick lookups (same script): count `Element.prototype.querySelector` calls for `.fill`, `.mark`, `.band` and the coach `span` over 1 s of riding and assert 0 after the first paint. Today the bars alone do 48 a second.
+- [ ] **Step 2: Implement.** Return early in `Ride.button()` while `modal.open`; cache the `.fill` / `.mark` / `.band` children of each bar and the coach span; track the window size on resize instead of reading `innerWidth` / `innerHeight` per tick; use `setAttr` for the compact state attributes.
+- [ ] **Step 3: Verify.** The tests, the shots (`unchanged`), `node scripts/check-html.mjs`.
+- [ ] **Step 4: Commit.** `git commit -m "Block ride input behind the end dialog and cache per-tick DOM lookups"`
+
+### Task 16: Show the cadence range and use `pct()` in the FTP note (A1-2, A2-2)
+
+**Files:**
+- Modify: `ui/js/builder/editor.js` (`cadenceField`), `ui/js/ride/summary.js` (`ftpCheck`)
+- Modify: `scripts/shots/builder.mjs`, `scripts/shots/plan-ride.mjs`
+
+**Interfaces:**
+- Consumes: `cadenceField` in `ui/js/builder/editor.js`, `ftpCheck` in `ui/js/ride/summary.js`, `pct()` from `ui/js/i18n/index.js`.
+- Produces: no API change.
+
+- [ ] **Step 1: Failing tests.** In `scripts/shots/builder.mjs`: load a workout with `CadenceLow` / `CadenceHigh`, assert the cadence select shows the range, choose **No target**, save, and assert the saved ZWO has neither element. In `scripts/shots/plan-ride.mjs` with the French rider (`checkRide(..., 'light', 'fr')`): the FTP-check note after a test ride matches `/\d+\u202f%/` (U+202F), not a plain space.
+- [ ] **Step 2: Implement.** Derive the select's current option from `cadenceLow`/`cadenceHigh` when `cadence` is null, and clear both when "No target" is chosen; import `pct` from i18n in `summary.js` and drop the local shadowing constant.
+- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs && node scripts/check-i18n.mjs`
+- [ ] **Step 4: Commit.** `git commit -m "Show an imported cadence range and format the FTP note percentage"`
+
+### Task 17: Docs truth pass and the event-week note (A4-1 to A4-4, docs leads)
+
+**Files:**
+- Modify: `docs-site/reference/keyboard.md`, `docs-site/guide/{workout-builder,plans,plan-builder}.md`, `docs-site/development/architecture.md`, `AGENTS.md`, `ui/js/views/planner.js` (`eventNote`)
+- Modify: `scripts/shots/planner.mjs` (and `scripts/shots/builder-reorder.mjs` if the ↑/↓ shortcut is added)
+
+**Interfaces:**
+- Consumes: `eventNote` in `ui/js/views/planner.js`, the docs pages, and the builder's block reorder action.
+- Produces: docs that match the app; a note that says "this week" instead of "0 weeks".
+
+- [ ] **Step 1: Failing checks.** In `scripts/shots/planner.mjs`: with an event date before next Monday, `#pl-event-note` must not contain `0 weeks` (it should say this week); with an event 2 weeks away, the note and the slider show the 4-week minimum. If ↑/↓ reordering is added, a `builder-reorder.mjs` step presses ArrowUp on a selected block and asserts the new order.
+- [ ] **Step 2: Implement.**
+  - Keyboard: either add ↑/↓ reordering to the selected builder block (`editor.js`) or remove the promise from both pages; prefer adding it with a Playwright step in `builder-reorder.mjs`.
+  - `AGENTS.md`: add `planner` to the `css/views/` list.
+  - architecture.md: name `core:window:allow-start-dragging` and its reason; add `ctrl-raw` to the event list.
+  - `plans.md` / `plan-builder.md`: where the Self-created badge is, "Rider" instead of "You".
+  - Event note: use "this week" (or the days) instead of "0 weeks", and say in the guide that an event under 4 weeks away gets the minimum plan, which can end after it.
+  - Remove the dead `strava.com` allowlist entry, or document the missing link.
+- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs`, the three `check-*.mjs`, and `cd docs-site && npm ci && npm run build` if dependencies can be installed.
+- [ ] **Step 4: Commit.** `git commit -m "Correct the docs and the event-week note"`
 
 # Finish
 
