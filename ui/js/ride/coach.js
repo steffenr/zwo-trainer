@@ -70,11 +70,13 @@ function coach(ride, s, { segChanged, inSeg, rem, allOut, freeLike, gt, p, c, cL
   if (!cur || show.key !== cur.key) {
     k.since = now;
     mount(el, html`${show.icon}<span></span>`);
+    k.span = el.querySelector('span'); // cached: coach() runs every tick and must not query the DOM again
     el.classList.remove('show'); void el.offsetWidth;
   }
-  el.className = `coach-line show ${show.level}`;
+  const cls = `coach-line show ${show.level}`;
+  if (el.className !== cls) el.className = cls;
   if (show.color) el.style.setProperty('--cc', show.color); else el.style.removeProperty('--cc');
-  const span = el.querySelector('span');
+  const span = k.span;
   if (span.textContent !== show.text) span.textContent = show.text;
   k.cur = show;
 }

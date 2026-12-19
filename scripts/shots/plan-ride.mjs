@@ -15,7 +15,7 @@ function scheduled(protocol, missingStep = false) {
   return { name, tags: [`zwoTrainer:test:${protocol}`], ...expand(blocks) };
 }
 
-async function checkRide(workout, check, theme = 'light', language = 'en') {
+async function checkRide(workout, check, theme = 'light', language = 'en', speed = 40) {
   const fixture = loadFixture();
   const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
   const { name, duration, segments } = workout;
@@ -32,7 +32,7 @@ async function checkRide(workout, check, theme = 'light', language = 'en') {
   const profile = () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
   page.setDefaultTimeout(4000);
   try {
-    await s.open('', { speed: 40 });
+    await s.open('', { speed });
     await check({ page, s, button, click, target, profile, file, plan, duration });
     assert.deepEqual(errors, []);
     assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
@@ -229,6 +229,42 @@ async function discardAndSkip({ page, s, click, profile, file, plan }) {
   assert.deepEqual(saved.tests, []);
 }
 
+// The end-of-ride dialog owns the ride: a controller press behind it must not resume the ride.
+async function dialogBlocksInput({ page, s, click }) {
+  await click('Details');
+  await page.getByRole('dialog').getByRole('button', { name: 'Start workout' }).click();
+  await click('Start');
+  await s.tick(500);
+  await click('End workout');
+  await page.getByRole('dialog').waitFor();
+  const clock = () => page.locator('#d-el').textContent();
+  const before = await clock();
+  await s.emit('button', { button: 'a', device: 'c1' }); // play / pause
+  await s.tick(500);
+  assert.equal(await clock(), before);
+}
+
+// render() runs every tick: after the first paint it must reuse the cached bar children and coach span.
+async function noPerTickLookups({ page, s, click }) {
+  await click('Details');
+  await page.getByRole('dialog').getByRole('button', { name: 'Start workout' }).click();
+  await click('Start');
+  await s.tick(500); // the coach message is mounted
+  await page.evaluate(() => {
+    window.__lookups = { bars: 0, coach: 0 };
+    const qs = Element.prototype.querySelector;
+    Element.prototype.querySelector = function (sel) {
+      if (sel === '.fill' || sel === '.mark' || sel === '.band') window.__lookups.bars++;
+      else if (sel === 'span' && this.id === 'coach') window.__lookups.coach++;
+      return qs.call(this, sel);
+    };
+  });
+  await s.tick(250); // one paint fills the caches
+  await page.evaluate(() => { window.__lookups = { bars: 0, coach: 0 }; });
+  await s.tick(1000);
+  assert.deepEqual(await page.evaluate(() => window.__lookups), { bars: 0, coach: 0 });
+}
+
 async function outsidePlan({ page, s, button, click, profile, file, plan }) {
   await click('Workouts');
   await page.getByText('Ramp Test', { exact: true }).click();
@@ -281,6 +317,11 @@ try {
   await checkRide(scheduled('ramp'), accept);
   await checkRide({ name: 'Steady', tags: [], duration: 60,
     segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] }, doubleStart);
+  // A long steady ride with a coach message: controller input behind the end dialog, and the per-tick DOM lookups.
+  const steady = () => ({ name: 'Steady', tags: [], duration: 600,
+    segments: [{ type: 'steady', start: 0, duration: 600, p0: .7, p1: .7, texts: [{ t: 0, msg: 'Smooth and steady' }] }] });
+  await checkRide(steady(), dialogBlocksInput);
+  await checkRide(steady(), noPerTickLookups, 'light', 'en', 1);
   console.log('Draft previews and plan rides passed for scheduled tests, stray tags, FTP choices, progress and trainer targets.');
 } finally {
   server.close();

@@ -81,16 +81,31 @@ function openTest(p, file, planId) {
 const SEG_KIND = { steady: 'kindSteady', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'kindOn', off: 'kindOff', freeride: 'freeRide', maxeffort: 'maxEffort' };
 /** Short label for the current segment type (warm-up, interval, ramp, free ride, all-out …). */
 const segKind = (s) => `${t(s.erg === false ? 'kindAllOut' : SEG_KIND[s.type] || 'segment')}${s.reps ? ` ${s.rep}/${s.reps}` : ''}`;
-/** Fill a small metric bar (0–1) and optionally mark a target band. */
+/** Fill a small metric bar (0–1) and optionally mark a target band.
+ * The bar's children are cached on first use: render() runs every tick and must not query the DOM again. */
 function setBar(el, frac, { mark = null, color = null, band = null } = {}) {
   if (!el) return;
-  const f = el.querySelector('.fill');
-  f.style.width = `${Math.max(0, Math.min(1, frac || 0)) * 100}%`;
-  f.style.background = color || '';
-  const m = el.querySelector('.mark');
-  if (m) { m.hidden = mark == null; if (mark != null) m.style.left = `${Math.max(0, Math.min(1, mark)) * 100}%`; }
-  const b = el.querySelector('.band');
-  if (b) { b.hidden = !band; if (band) { b.style.left = `${band[0] * 100}%`; b.style.width = `${Math.max(0.01, band[1] - band[0]) * 100}%`; } }
+  const parts = (el._parts ??= { fill: el.querySelector('.fill'), mark: el.querySelector('.mark'), band: el.querySelector('.band') });
+  const fw = `${Math.max(0, Math.min(1, frac || 0)) * 100}%`;
+  if (parts.fill.style.width !== fw) parts.fill.style.width = fw;
+  const fc = color || '';
+  if (parts.fill.style.background !== fc) parts.fill.style.background = fc;
+  const m = parts.mark;
+  if (m) {
+    const hidden = mark == null;
+    if (m.hidden !== hidden) m.hidden = hidden;
+    if (!hidden) { const left = `${Math.max(0, Math.min(1, mark)) * 100}%`; if (m.style.left !== left) m.style.left = left; }
+  }
+  const b = parts.band;
+  if (b) {
+    const hidden = !band;
+    if (b.hidden !== hidden) b.hidden = hidden;
+    if (band) {
+      const left = `${band[0] * 100}%`, width = `${Math.max(0.01, band[1] - band[0]) * 100}%`;
+      if (b.style.left !== left) b.style.left = left;
+      if (b.style.width !== width) b.style.width = width;
+    }
+  }
 }
 
 const OVERLAY = [['power', 'colPower'], ['cadence', 'cadence'], ['hr', 'devHr']];
@@ -300,6 +315,11 @@ class Ride {
     this.cObs = new ResizeObserver(fitCompact);
     this.cObs.observe(cmpEl);
     fitCompact();
+    // the window size is only a layout read in render(): keep it in fields, updated on resize
+    this.winW = window.innerWidth;
+    this.winH = window.innerHeight;
+    this.onResize = () => { this.winW = window.innerWidth; this.winH = window.innerHeight; };
+    window.addEventListener('resize', this.onResize);
     this.diagram = new Diagram($('.dg-mount', r), this.w, {
       bounds: bounds(), ftp: ftp(), maxHr: maxHr(), overlay: ov,
       onSelect: (i, s) => {
@@ -362,7 +382,9 @@ class Ride {
 
   /** Controller button actions (see BUTTON_ACTIONS). */
   button(a) {
-    if (this.ending) return; // the ride is being saved: no second finish, no new ERG target
+    // the ride is being saved, or a dialog (the end-of-ride choice) owns the rider's decision:
+    // no second finish, no resume, seek or target change behind it
+    if (this.ending || modal.open) return;
     switch (a) {
       case 'gear+': case 'gear-': {
         const d = a === 'gear+' ? 1 : -1;
@@ -816,7 +838,7 @@ class Ride {
     setText(this.q('s-rem'), fmtTime(Math.ceil(rem)));
     this.qs('.panel.seg').classList.toggle('closing', rem <= 5 && !!n);
     // a long target ("218–262 W") shrinks to stay inside the ring; only when its length or the window changed
-    const fitKey = `${this.q('s-target').textContent.length}|${innerWidth}x${innerHeight}`;
+    const fitKey = `${this.q('s-target').textContent.length}|${this.winW}x${this.winH}`;
     if (fitKey !== this.segFitKey) { this.segFitKey = fitKey; fitTexts(this.qs('.seg-ring')); }
   }
 
@@ -930,8 +952,9 @@ class Ride {
     if (this.q('cmp-status').textContent !== status) setText(this.q('cmp-status'), status);
     const connection = trainer.connected ? trainer.mode === 'sim' ? t('simulator') : t('connectedCap') : t('noTrainer');
     const statusDetail = this.autoPaused ? t('autoPaused') : status;
-    this.q('cmp-state').title = `${statusDetail} · ${connection}`;
-    this.q('cmp-state').setAttribute('aria-label', `${statusDetail} · ${connection}`);
+    const stateText = `${statusDetail} · ${connection}`;
+    setAttr(this.q('cmp-state'), 'title', stateText);
+    setAttr(this.q('cmp-state'), 'aria-label', stateText);
     this.q('cmp-dot').classList.toggle('on', trainer.connected);
     // long values shrink to fit (see fitTexts); only when one of them changed its length, never every tick
     const fitKey = [targetText, ...['cmp-cur', 'cmp-cur-s', 'cmp-next', 'cmp-next-s'].map((id) => this.q(id).textContent.length), String(p ?? '–').length, String(hr ?? '–').length, String(c != null ? Math.round(c) : '–').length, this.q('d-rem').textContent.length].join('|');
@@ -1000,6 +1023,7 @@ class Ride {
     this.ending = true;
     trainer.setFreeRide(); // release ERG (also on Discard, which skips finish())
     this.cObs?.disconnect();
+    window.removeEventListener('resize', this.onResize);
     this.cGraph?.destroy();
     invoke('keep_awake', { on: false }).catch(() => {});
     this.wakeLock?.release().catch(() => {});
