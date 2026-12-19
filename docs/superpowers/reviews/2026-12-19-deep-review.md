@@ -123,8 +123,27 @@ Rules from AGENTS.md checked against the code and holding:
 **Evidence:** `stats()` averages only samples with `p > 0` (`avg`, `summary.js:148`), while `Agg::add` includes `p == 0` samples (`fit.rs:187-191`), so a coast-heavy ride gets a much higher average in the summary (200 W vs 100 W when half of the samples are 0 W). `stats()` computes NP from the samples that have power at all, while `normalized_power` counts missing power as 0 W (`fit.rs:224-225`). TSS uses `ride.ridden` seconds in the summary but the number of recorded samples in the FIT (`fit.rs:383-386`), so pauses count differently. Garmin will show the FIT's numbers, not the summary's.
 **Fix:** Share one aggregation rule between the two (a small helper both sides use), or document which number the rider should trust.
 
+### A2-5 A measured FTP-test effort can be ridden twice, and its samples then count twice
+
+**Severity:** Medium (a test result can be wrong: a 20-minute effort ridden as two halves counts as complete)
+**Location:** `ui/js/ride/ride.js:422-435` (`go`), `ui/js/tests.js:44-48` (`effort`)
+**Rule:** AGENTS.md "Test ride rules"; `go()`'s own doc: "efforts are always ridden in one piece and never counted twice".
+**Evidence:** When a measured effort ends, the rider is in the next unmeasured recovery at `inSeg ≈ 0`. One `←` (`prev`, `:455-459`) targets the previous segment's start, and `go()` only blocks while the *current* segment is measured (`:425`), not when the target is a finished one; the target equals the segment start, so the snap (`:428-433`) does not move it. The chart's "jump here" button reaches the same place from any unmeasured segment. Every re-ridden second is pushed into `samples` again (`:555-561`), `effort()` counts all tagged samples (`ridden = samples.filter(...).length`) and `bestAvg()` runs over the concatenation, so a 20-minute effort ridden as two 10-minute halves counts as complete (`ridden >= 1140`) and its power can mix both halves.
+**Fix:** Remember the measure tags already entered (or the last tagged sample index) and refuse a jump back into a completed measured block, or evaluate only the longest contiguous run per tag. Test: a case in `scripts/ftp-tests.test.mjs` with two tagged blocks for the same tag, asserting it is not `done`.
+
+### A2-6 `startRide` has no re-entrancy guard: a second start before the first Ride exists leaks the first Ride's loop
+
+**Severity:** Medium
+**Location:** `ui/js/ride/ride.js:40-58` (loop at `:126`), `setRide` in `ui/js/core.js:139`
+**Rule:** AGENTS.md "Ride loop" / "Ending a ride": one Ride owns the 250 ms loop, `close()` clears it.
+**Evidence:** `startRide` awaits `api.workout(file)` (`:42`) before `setRide(new Ride(...))`, and the click handler is not serialized. Two clicks (double click, held Enter) that both land before the invoke resolves construct two Rides, each starting a `setInterval` (`:126`); the second overwrites `ride` in core, and `close()` clears only the current Ride's loop. The first Ride keeps ticking and `drive()` keeps sending its ERG target (`:572`, `:661-664`), alternating with the next ride's target every 250 ms until the app quits.
+**Fix:** `if (ride) return;` plus a module-level `starting` flag (ride is still null during the await) at the top of `startRide`/`startTest`. Test: a Playwright case firing Start twice in one task, asserting one ride and no trainer target after close.
+
 ### Leads
 
+- **`rampCooldown()` has no coverage.** It rewrites the workout, the full chart and the compact graph mid-ride (`ride.js:578-596`), and no test or Playwright script exercises it (the mock rider always holds the target).
+- **`fitTexts()` is keyed by text lengths, so a same-length change can overflow.** `renderCompact()`'s `fitKey` (`ride.js:921`) stores lengths for the Current / Next cards, power, HR and cadence. With proportional digits "188" → "111" keeps the key and skips the re-fit; `compact-fit.mjs` only pins fixed values, so it would not catch it.
+- **`saveFit` applies the final intensity multiplier to every workout step** (`summary.js:205`), so a ride with intensity changes stores wrong target watts in the FIT workout (metadata only).
 - **A rejected compact transition is never recovered.** `CompactView.set()` / `leave()` chain onto `this.pending` (`ui/js/compact.js:15-34`, `:39-56`) with no `catch`: if `apply()` (which calls `Ride.render(true)`) ever throws, every later `set()` / `leave()` rejects without running. `Ride.stop()` then aborts with an unhandled rejection (`if (!await this.compact.set(false)) return;`, `ride.js:957`) and C / the expand button do nothing for the rest of the ride. Wrap the callback body so one failure cannot poison the queue.
 - **`finishRide()` has no failure guard, and `markEntry()` re-renders the view in the middle of it.** After `ride.ending = true` (`summary.js:166`) the flow awaits `markEntry()` (`:191`), which calls `route()` (`ui/js/actions.js:273`) although `routeView()` is documented as "Never called during a ride" (`ui/js/app.js:227-228`) and the ride is still on screen. Anything that throws from there on (a view render, a summary builder) rejects `finishRide` and leaves the rider on a ride screen that ignores every input with no dialog left to dismiss. Consider a `try/finally` that at least opens the summary or closes the ride, and deferring the `route()`.
 - **`fitTexts()` is keyed by text lengths, so a same-length value change can overflow.** `renderCompact()`'s `fitKey` (`ride.js:921`) stores lengths for the Current / Next cards, power, HR and cadence (only `targetText` is stored whole). With proportional digits, "188" → "111" or "80–260 W" → "70–270 W" keeps the key and skips the re-fit until the next length change; `compact-fit.mjs` only pins fixed values, so it would not catch it.
@@ -199,10 +218,86 @@ Rules from AGENTS.md checked against the code and holding:
 **Evidence:** `emit_status(kind, connected, name, erg, reconnecting, denied)` and every `write_json(&path, &v, false|true)` call site read as a row of flags; swapping two of them still compiles.
 **Fix:** A `Status { connected, erg, reconnecting, denied }` struct (or an enum for the common cases) and a `Visibility { Shared, OwnerOnly }` enum for `write_json`.
 
+### A3-7 `update_status` always reports auto-updates as on
+
+**Severity:** Medium (a saved preference is silently ignored after a restart)
+**Location:** `src-tauri/src/lib.rs:92-95`, `src-tauri/src/state.rs:214-224`
+**Rule:** AGENTS.md data model: `updates.auto` is machine-local root state; the UI seeds its preference from this call.
+**Evidence:** `update_status` reads `app.store.app_state()["updates"]["auto"]`, but `app_state()` is `Store::summary` = `{activeProfile, profiles, profile, sync}`. `doc["updates"]` is always `null`, so `.as_bool().unwrap_or(true)` is always `true`; `ui/js/updates.js:23` seeds `updPrefs` from it, so turning auto-updates off only lasts until the next launch (`update_prefs` persists it correctly).
+**Fix:** Read the root key directly under the lock (`doc["updates"]["auto"].as_bool()`), default true, and add a test that saves `updates.auto = false` and expects it back.
+
+### A3-8 `sync_files` hides copy failures and can keep a truncated FIT
+
+**Severity:** Low
+**Location:** `src-tauri/src/sync.rs:207-230`
+**Rule:** rust-review "error handling".
+**Evidence:** `create_dir_all` and `copy` failures are only `is_ok()`-checked; `run` reports `filesUp`/`filesDown` with no error, so a full disk or permission problem looks like "nothing to copy". A non-atomic `std::fs::copy` that dies halfway leaves a truncated file with an intact 12-byte FIT header, which passes `is_fit_file` next time and is never copied again because the destination name already exists.
+**Fix:** Count failures and report them, and copy through a dot-tmp file plus rename (as `write_bytes` in `lib.rs` does).
+
 ### Leads
 
+- **The iCloud download nudge is macOS-only.** `brctl` is `#[cfg(target_os = "macos")]` (`sync.rs:239`), so on Windows/Linux an `.icloud` placeholder counts as pending and is never requested, while `docs-site/how-it-works/sync.md:14` says zwoTrainer asks for it; profile sync could stall there. Not reproduced off macOS.
+- **A new `reqwest::Client` per Garmin request** (`garmin.rs:109-111`, called several times per sign-in / upload) loses connection pooling and repeats the TLS setup; a `OnceLock` client would do.
 - **`shifter::Conn` has no `Drop` that aborts its notification task** (`shifter.rs:214-221`), unlike `ble::Conn` (`ble.rs:205-210`) and `battery::Watch` (`battery.rs:27-31`). Every drop site aborts explicitly today (`disconnect_all` `:549-558`, `reconnect` `:531-543`, `gone` `:511-517`), but a future drop path would silently detach the task, which keeps emitting `button` events for a controller the app thinks is gone.
 - **`updatedAt` is compared as an unvalidated string.** `ts()` (`sync.rs:87-89`) feeds `>` in `merge` (`:144`) and `<=` for tombstones (`:349`); a malformed remote timestamp ("9999", "z", "") silently wins or loses the whole-profile merge. Same hardening as A3-1: validate it when a remote file is read.
 - **A profile edited after its deletion elsewhere is never pushed again.** When the remote file is a tombstone but the local copy is newer, `sync.rs:346-363` keeps the local profile and `continue`s, so no write ever updates the remote file; the profile stays on this Mac only (the keep is shown in `deleted_riders_stay_deleted`, `:630-652`). Intended "never resurrect", but the edits never reach the other Macs either.
 - **A disconnect during a connect can be undone.** `ble::connect` fills the trainer slot only after its setup (`ble.rs:508-512`) and `Controllers::connect` inserts into `wanted` only after `connect_once` succeeded (`shifter.rs:302-308`); a `disconnect` / `disconnect_all` in between is overwritten, so the device ends up connected after the rider disconnected it.
 - **Unreadable library folders disappear silently.** `Cache::walk` returns without a message when `read_dir` fails (`library.rs:281`), unlike a file it cannot parse (`:320`); the rider sees fewer workouts and no reason why.
+
+## A4 Security surface, cross-platform paths and docs
+
+Reviewed the security invariants from AGENTS.md against `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`, `ui/js/{markdown,html}.js`, `scripts/check-html.mjs`, every `#[cfg(…)]` block in `src-tauri/src`, `.github/workflows/*.yml`, and the #74 docs (`docs-site/guide/*`, `docs-site/development/{workout-builder,plan-builder}.md`, `docs-site/how-it-works/*`, `docs-site/reference/keyboard.md`, `AGENTS.md`) against the UI of `6bf7513..62aa171`.
+
+Checks:
+- `node scripts/check-html.mjs` → `html ok: 1 direct markup writes left (all within the baseline)`; `node scripts/check-css.mjs` → 25 files in the layers; `node scripts/check-i18n.mjs` → 893 keys in en, de, fr; `node --check` on every `ui/js` module → ok; `node --test scripts/*.test.mjs` → 150 pass, 0 fail.
+- Windows cross-target clippy: **not run**. `x86_64-pc-windows-msvc` is installed, but `cargo clippy --target x86_64-pc-windows-msvc --all-targets` fails in a dependency before this crate is checked: aws-lc-sys compiles C for jitterentropy and needs the MSVC headers (`fatal error: 'windows.h' file not found`). The `check (windows-latest)` job in `ci.yml` compiles and tests the crate on Windows, so the platform branches are covered there; here every cfg block was checked by reading it.
+- The docs site was not rebuilt (`docs-site` has no installed dependencies here); `ci.yml`'s docs job builds it on every PR and fails on dead links.
+
+Rules from AGENTS.md checked against the code and holding:
+- **CSP unchanged:** `tauri.conf.json` still has exactly the documented policy (`default-src 'self'`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data:`, `connect-src 'self' ipc: http://ipc.localhost`, and `object-src` / `frame-src` / `base-uri` / `form-action` all `'none'`) - the hardening from the security review, no inline script possible.
+- **Only `main` has IPC:** `capabilities/default.json` lists the window `main` only (plus `core:window:allow-start-dragging`, see A4-3). The Garmin sign-in window (`garmin-login`, `lib.rs:533`) is in no capability, so it has no IPC, which is what `web_page` (`lib.rs:517-519`) relies on.
+- **https-only URL allowlists:** `open_url` (`lib.rs:382-388`) matches complete `https://<host>/` prefixes, so `https://connect.garmin.com.evil` or `https://intervals.icu@evil` do not pass; `open_link` (`lib.rs:394-399`) accepts `https://` only. The UI sends only constants (`settings.js:362`) or stored service URLs (`history.js:23`, `:38`) through them.
+- **Markdown:** `renderMarkdown` escapes the whole source first (`markdown.js:60`); `inline()` swaps code spans and finished links for `\u0000` / `\u0001` placeholders before `emphasis()` and restores them after (`:33-56`), so `_` / `*` in code or URLs stay literal. Adversarial inputs (`<img onerror>`, `[x](javascript:…)`, quotes in a URL, `<script>` in a blockquote, table cells) all came back escaped, and only `https:` becomes an anchor (`:39`).
+- **Markup writes:** the only direct write is `mount()` in `html.js:73`, which is what the baseline's 1 allows; no `setHTMLUnsafe`, `createContextualFragment`, `document.write`, `insertAdjacentHTML` or bracket-notation `innerHTML` exists in `ui/js`.
+- **Platform blocks have a fallback:** `builder.rs:230/243` (unix / not-unix), `state.rs:481/487` plus the Windows-only `owner_only` (`:432`, called under `cfg(windows)` only), `publish.rs` (`windows` MoveFileExW, `linux`+`macos` renameat2 / renamex_np, and a `not(any(…))` fallback returning Unsupported, which the callers already handle), `lib.rs:611-626` (caffeinate / systemd-inhibit / `let _ = on`). Blocks without an else are platform-only features that need none (`sync.rs:239` brctl, the macOS menu at `lib.rs:773`). The remaining cfg blocks are in tests.
+
+### A4-1 Event mode does not reach the event week for events under 4 weeks away, and can read "0 weeks away"
+
+**Severity:** Low
+**Location:** `ui/js/views/planner.js:45-67` (`eventWeeks`, `eventNote`), `docs-site/guide/plan-builder.md:19`, `ui/js/i18n/en.js:71` (`plEventSoon`)
+**Rule:** The guide: "the planner counts the weeks from next Monday so the last week is your event week"; the note should describe the plan it produces.
+**Evidence:** `eventWeeks` keeps `start = next Monday` and clamps the count to at least 4. For an event 1-3 weeks away the plan therefore runs 4 weeks from next Monday and ends one to three weeks *after* the event (today Sat 2026-12-19, event 2026-12-27: raw 1, 4 weeks, Mon 2026-12-21 to Sun 2027-01-17), so the guide's promise only holds from 4 weeks on. With the event before next Monday (tomorrow: days = -1) `raw` is 0 and the note interpolates `nWeeks` with 0: "Your event is 0 weeks away, so the plan uses the minimum of 4 weeks."
+**Fix:** Say in the guide that an event under 4 weeks away gets the minimum plan, which can end after it; in `eventNote` use "this week" (or the days) instead of "0 weeks".
+
+### A4-2 AGENTS.md's `css/views/` list misses `planner.css`
+
+**Severity:** Low
+**Location:** `AGENTS.md:24`
+**Rule:** AGENTS.md must list every module (the #74 task asks for exactly this check); `js/views/` is documented as mirroring `css/views/`.
+**Evidence:** `ui/css/views/planner.css` exists and is imported by `ui/css/styles.css:32`, but the repository layout names only "topbar, home, library, builder, history, tests, dialogs, settings, ride, compact" for `css/views/` - while `js/views/planner.js` (and `plan-preview.js`) have their own entries.
+**Fix:** Add `planner` to the `css/views/` list (and optionally name `plan-preview.js` beside `planner.js`).
+
+### A4-3 architecture.md says there is no permission beyond `core:default`, but the capability also grants `core:window:allow-start-dragging`
+
+**Severity:** Low
+**Location:** `docs-site/development/architecture.md:32` (and `:99`), `src-tauri/capabilities/default.json:10`
+**Rule:** The docs must describe the real IPC surface, so a later minimal-permission check can trust them.
+**Evidence:** The capability grants `core:default` and `core:window:allow-start-dragging`. The latter is not part of `core:default` (Tauri's `core:window:default` set does not contain it), and it is needed: `data-tauri-drag-region` on the top bar and the compact view (`ui/index.html:11`, `:18-19`, `ui/js/ride/ride.js:220-254`) calls `start_dragging`, which the permission allows. architecture.md line 32 says "There are no plugin JS permissions beyond `core:default`" and line 99 "grants `core:default` to the main window only".
+**Fix:** Name the second permission and its reason in architecture.md (and in AGENTS.md's capability sentence).
+
+### A4-4 The keyboard docs promise ↑ / ↓ block reordering that the editor does not implement
+
+**Severity:** Low
+**Location:** `docs-site/reference/keyboard.md:39`, `docs-site/guide/workout-builder.md:53`, `ui/js/builder/editor.js`
+**Rule:** AGENTS.md "Keep them in sync with the code"; docs-site/development/docs.md "Check facts against the code" and "Name buttons exactly as the app does".
+**Evidence:** keyboard.md:39 says "| ↑ / ↓ on a selected block | move it up / down the list |" and workout-builder.md:53 says "select it and press ↑ or ↓". In `editor.js` the only element keydown handler is `q('.b-axes').onkeydown = rovingKey` (line 401); the document handler `shortcut` (lines 726-752) returns unless Ctrl/Cmd is held (line 745). Reordering exists only as the click actions `up: () => move(i, i-1), down: () => move(i, i+1)` (line 426) on the tool buttons (line 321). `grep -n 'ArrowUp\|ArrowDown' ui/js/builder` has no match, and `git log -S 'ArrowUp' -- ui/js/builder/editor.js` is empty: the shortcut never existed.
+**Fix:** Either add a keydown on the selected `.b-block` button (ArrowUp → `move(i, i-1)`, ArrowDown → `move(i, i+1)`, `preventDefault()`) or correct both docs pages. Pin it with a Playwright step in `scripts/shots/builder-reorder.mjs`.
+
+### Leads
+
+- **`check-html.mjs` only knows the dot-notation write.** The `WRITE` regex (`scripts/check-html.mjs:17`) misses `el['innerHTML'] = …` and `setHTMLUnsafe()`. Nothing in `ui/js` uses either today (checked), but a future module would pass the check; extend the regex when such an API appears.
+- **Literal placeholder characters in a description.** A `\u0000` + digits + `\u0000` sequence in a plan description renders as `<code>undefined</code>` (`markdown.js:36`, `:55`), because the source is not stripped of the placeholder characters. Harmless (still text), but the text is lost.
+- **`ctrl-raw` missing from architecture.md's event list.** `docs-site/development/architecture.md:27` lists `device-status, sensor, button, battery, update-progress` but omits `ctrl-raw` (emitted in `shifter.rs:430,494`, listed in AGENTS.md); the diagram is illustrative, so this is only incompleteness.
+- **Dead `strava.com` entry in the `open_url` allowlist.** `src-tauri/src/lib.rs:383` allows `https://www.strava.com/` but nothing in `ui/` opens a Strava URL (the Strava page asks the rider to upload manually). Either a link is missing or the entry can go.
+- **"You" vs "Rider" step name.** `docs-site/guide/plan-builder.md:11` calls the first step "You"; the app's step chip says "Rider" (`plRider`). Prose mismatch only.
+- **"Self-created" badge described on the plan page.** `docs-site/guide/plans.md` says a self-created plan "is marked **Self-created**" in the plan-page section; the badge is rendered on the home plan cards (`ui/js/views/home.js:59`) and as a plan filter, not on the plan page.
