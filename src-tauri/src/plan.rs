@@ -17,7 +17,7 @@ pub struct Session {
 }
 
 // Keep a stable translation key before the native diagnostic on the string IPC boundary.
-fn save_error(e: io::Error) -> String {
+fn save_error(e: &io::Error) -> String {
     use io::ErrorKind::*;
     match e.kind() {
         PermissionDenied | ReadOnlyFilesystem => {
@@ -31,10 +31,10 @@ fn save_error(e: io::Error) -> String {
 }
 
 fn write(path: &Path, data: &str) -> Res<()> {
-    let mut file = fs::File::create_new(path).map_err(save_error)?;
+    let mut file = fs::File::create_new(path).map_err(|e| save_error(&e))?;
     file.write_all(data.as_bytes())
         .and_then(|_| file.sync_all())
-        .map_err(save_error)
+        .map_err(|e| save_error(&e))
 }
 
 fn suggestion(root: &Path, name: &str, reserved: &HashSet<String>) -> Res<Value> {
@@ -62,7 +62,7 @@ pub fn save_selected(
     selected: &str,
     name: &str,
     overview: &str,
-    weeks: Vec<Vec<Session>>,
+    weeks: &[Vec<Session>],
 ) -> Res<Value> {
     let (dir, reserved) = store.plan_target()?;
     let changed = "Workouts folder changed. Choose a local folder again.";
@@ -71,10 +71,10 @@ pub fn save_selected(
     }
     match dir.symlink_metadata() {
         Ok(m) if m.is_dir() => {}
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(save_error(e)),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(save_error(&e)),
         _ => return Err(changed.into()),
     }
-    let root = dir.canonicalize().map_err(save_error)?;
+    let root = dir.canonicalize().map_err(|e| save_error(&e))?;
     save(&root, name, overview, weeks, &reserved, publish_new)
 }
 
@@ -82,7 +82,7 @@ fn save(
     root: &Path,
     name: &str,
     overview: &str,
-    weeks: Vec<Vec<Session>>,
+    weeks: &[Vec<Session>],
     reserved: &HashSet<String>,
     publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Res<Value> {
@@ -122,9 +122,8 @@ fn save(
     }
     // The scanner skips dot folders, including staging left by a process or power failure.
     let dir = root.join(format!(".plan-{}", uuid::Uuid::new_v4()));
-    fs::create_dir(&dir).map_err(save_error)?;
-    let result =
-        stage(&dir, overview, &weeks).and_then(|_| publish(&dir, &dest).map_err(save_error));
+    fs::create_dir(&dir).map_err(|e| save_error(&e))?;
+    let result = stage(&dir, overview, weeks).and_then(|_| publish(&dir, &dest).map_err(|e| save_error(&e)));
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&dir);
         if dest.symlink_metadata().is_ok() {
@@ -232,14 +231,8 @@ mod tests {
     }
 
     fn publish(root: &Path, name: &str, weeks: Value) -> Res<Value> {
-        save(
-            root,
-            name,
-            OVERVIEW,
-            serde_json::from_value(weeks).unwrap(),
-            &HashSet::new(),
-            publish_new,
-        )
+        let weeks: Vec<Vec<Session>> = serde_json::from_value(weeks).unwrap();
+        save(root, name, OVERVIEW, &weeks, &HashSet::new(), publish_new)
     }
 
     #[test]
@@ -290,7 +283,7 @@ mod tests {
                 &dir.display().to_string(),
                 "Base",
                 OVERVIEW,
-                serde_json::from_value(sample()).unwrap(),
+                &serde_json::from_value::<Vec<Vec<Session>>>(sample()).unwrap(),
             )
         };
         let changed = request(&home).unwrap_err();
@@ -428,7 +421,7 @@ mod tests {
             &root,
             "Huge",
             &"x".repeat(65537),
-            serde_json::from_value(sample()).unwrap(),
+            &serde_json::from_value::<Vec<Vec<Session>>>(sample()).unwrap(),
             &HashSet::new(),
             publish_new,
         )
@@ -445,7 +438,7 @@ mod tests {
             root,
             "Club",
             OVERVIEW,
-            serde_json::from_value(sample()).unwrap(),
+            &serde_json::from_value::<Vec<Vec<Session>>>(sample()).unwrap(),
             &HashSet::new(),
             publish,
         )

@@ -59,7 +59,7 @@ pub fn secret_key(id: &str) -> String {
 }
 
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(60)).build().unwrap()
+    reqwest::Client::builder().user_agent(UA).timeout(Duration::from_secs(60)).build().expect("valid client configuration")
 }
 
 fn err_text(status: reqwest::StatusCode, body: &str) -> String {
@@ -129,7 +129,7 @@ async fn intervals_upload(rec: &Value, path: &Path, name: &str, description: &st
             .send()
             .await;
     }
-    Ok(json!({ "id": id, "url": id.map(|i| format!("https://intervals.icu/activities/{i}")).unwrap_or_else(|| "https://intervals.icu/activities".into()) }))
+    Ok(json!({ "id": id, "url": id.map_or_else(|| "https://intervals.icu/activities".into(), |i| format!("https://intervals.icu/activities/{i}")) }))
 }
 
 /// Upload one ride to an API-connected platform.

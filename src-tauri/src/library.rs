@@ -230,13 +230,13 @@ fn rel_string(p: &Path) -> String {
 
 impl Cache {
     pub fn invalidate(&self, path: &Path) {
-        self.0.lock().unwrap().remove(path);
+        self.0.lock().expect("cache lock is never poisoned").remove(path);
     }
 
     fn info(&self, abs: &Path, rel: &str, meta: &std::fs::Metadata, custom: bool) -> Result<WorkoutInfo, String> {
         check_size(meta.len())?;
         let mtime = meta.modified().map_err(|e| e.to_string())?;
-        if let Some((t, info)) = self.0.lock().unwrap().get(abs) {
+        if let Some((t, info)) = self.0.lock().expect("cache lock is never poisoned").get(abs) {
             if *t == mtime && info.file == rel {
                 return Ok(info.clone());
             }
@@ -261,7 +261,7 @@ impl Cache {
             zone_time: zwo::zone_seconds(&w.segments),
             profile: w.segments.iter().map(|s| (s.duration, r3(s.p0), r3(s.p1))).collect(),
         };
-        self.0.lock().unwrap().insert(abs.to_path_buf(), (mtime, info.clone()));
+        self.0.lock().expect("cache lock is never poisoned").insert(abs.to_path_buf(), (mtime, info.clone()));
         Ok(info)
     }
 
@@ -463,7 +463,7 @@ mod tests {
 
     #[test]
     fn description_pick() {
-        let md = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let md = |v: &[&str]| v.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
         assert_eq!(description_file("rec", &md(&["notes.md", "Rec.md"])).as_deref(), Some("Rec.md"));
         assert_eq!(description_file("rec", &md(&["README.md", "x.md"])).as_deref(), Some("README.md"));
         assert_eq!(description_file("rec", &md(&["only.md"])).as_deref(), Some("only.md"));

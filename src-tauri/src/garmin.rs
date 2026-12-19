@@ -94,7 +94,7 @@ pub fn oauth1_header(
     all.sort();
     let param_str = all.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
     let base = format!("{}&{}&{}", method.to_uppercase(), enc(url), enc(&param_str));
-    let key = format!("{}&{}", enc(consumer.1), enc(token.map(|t| t.1).unwrap_or("")));
+    let key = format!("{}&{}", enc(consumer.1), enc(token.map_or("", |t| t.1)));
     let mut mac = Hmac::<Sha1>::new_from_slice(key.as_bytes()).expect("hmac key");
     mac.update(base.as_bytes());
     let sig = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
@@ -216,7 +216,7 @@ pub async fn upload(token: &str, path: &Path) -> Result<Option<i64>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("ride.fit").replace(".garmin.fit", ".fit");
     let form = reqwest::multipart::Form::new()
-        .part("file", reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("application/octet-stream").unwrap());
+        .part("file", reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("application/octet-stream").expect("a fixed MIME type is valid"));
     let r = http()
         .post(format!("{CONNECT_API}/upload-service/upload"))
         .bearer_auth(token)
@@ -297,10 +297,10 @@ pub async fn find_by_start(token: &str, start_unix: i64) -> Option<i64> {
 /// "2026-10-18 06:19:00" (UTC) → unix seconds.
 pub fn gmt_to_unix(s: &str) -> Option<i64> {
     let (d, t) = s.trim().split_once([' ', 'T'])?;
-    let mut dp = d.split('-').map(|x| x.parse::<i64>());
+    let mut dp = d.split('-').map(str::parse::<i64>);
     let (y, m, day) = (dp.next()?.ok()?, dp.next()?.ok()?, dp.next()?.ok()?);
     let mut tp = t.trim_end_matches('Z').split(':').map(|x| x.split('.').next().unwrap_or("0").parse::<i64>());
-    let (hh, mm, ss) = (tp.next()?.ok()?, tp.next()?.ok()?, tp.next().and_then(|x| x.ok()).unwrap_or(0));
+    let (hh, mm, ss) = (tp.next()?.ok()?, tp.next()?.ok()?, tp.next().and_then(std::result::Result::ok).unwrap_or(0));
     // days from civil (Howard Hinnant)
     let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
     let era = y2.div_euclid(400);

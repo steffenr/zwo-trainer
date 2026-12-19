@@ -44,7 +44,7 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
     let info = update.as_ref().map_or(Value::Null, |u| {
         json!({ "version": u.version, "current": u.current_version, "notes": u.body })
     });
-    *app.state::<Pending>().0.lock().unwrap() = update;
+    *app.state::<Pending>().0.lock().expect("pending lock is never poisoned") = update;
     Ok(info)
 }
 
@@ -56,7 +56,7 @@ pub async fn install(app: AppHandle) -> Result<(), String> {
         .state::<Pending>()
         .0
         .lock()
-        .unwrap()
+        .expect("pending lock is never poisoned")
         .take()
         .ok_or("No update to install. Check for updates again.")?;
     let events = app.clone();
@@ -77,7 +77,7 @@ pub async fn install(app: AppHandle) -> Result<(), String> {
         .await;
     if let Err(e) = result {
         // keep it so "Install" can be tried again without a new check
-        *app.state::<Pending>().0.lock().unwrap() = Some(update);
+        *app.state::<Pending>().0.lock().expect("pending lock is never poisoned") = Some(update);
         return Err(friendly(e));
     }
     app.restart();

@@ -13,9 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn default_zwo_dir() -> String {
     dirs::download_dir()
-        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
-        .map(|d| d.join("zwo").display().to_string())
-        .unwrap_or_else(|| "zwo".into())
+        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads"))).map_or_else(|| "zwo".into(), |d| d.join("zwo").display().to_string())
 }
 
 fn default_settings() -> Value {
@@ -55,7 +53,7 @@ fn default_profile(id: &str, name: &str) -> Value {
 }
 
 pub fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// RFC 3339 UTC timestamp for a unix time (no external date crate).
@@ -86,7 +84,7 @@ pub fn is_profile_id(id: &str) -> bool {
 }
 
 fn new_id() -> String {
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     format!("p_{:x}", n ^ ((std::process::id() as u128) << 64))
 }
 
@@ -168,7 +166,7 @@ impl Store {
             json!({ "version": 2, "profiles": {} })
         };
 
-        let profiles = doc["profiles"].as_object_mut().unwrap();
+        let profiles = doc["profiles"].as_object_mut().expect("profiles is an object");
         if profiles.is_empty() {
             let id = new_id();
             profiles.insert(id.clone(), default_profile(&id, "Rider 1"));
@@ -179,7 +177,13 @@ impl Store {
         }
         let active_ok = doc["activeProfile"].as_str().is_some_and(|a| doc["profiles"].get(a).is_some());
         if !active_ok {
-            let first = doc["profiles"].as_object().unwrap().keys().next().cloned().unwrap();
+            let first = doc["profiles"]
+                .as_object()
+                .expect("profiles is an object")
+                .keys()
+                .next()
+                .cloned()
+                .expect("profiles is not empty");
             doc["activeProfile"] = json!(first);
         }
         doc["version"] = json!(2);
@@ -192,13 +196,13 @@ impl Store {
 
     /// Read from the document under the store lock, without writing it.
     pub(crate) fn read<T>(&self, f: impl FnOnce(&Value) -> T) -> Result<T, String> {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         Ok(f(&self.load()?))
     }
 
     /// Run a read-modify-write on the document under the store lock.
     pub(crate) fn update<T>(&self, f: impl FnOnce(&mut Value) -> Result<T, String>) -> Result<T, String> {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         let mut doc = self.load()?;
         let out = f(&mut doc)?;
         self.save(&doc)?;
@@ -207,7 +211,7 @@ impl Store {
 
     /// What the UI needs on boot or after switching: the active profile + the profile list.
     pub fn app_state(&self) -> Value {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         Self::summary(&self.load_or_fresh())
     }
 
@@ -215,7 +219,7 @@ impl Store {
         let active = doc["activeProfile"].as_str().unwrap_or_default();
         let mut list: Vec<Value> = doc["profiles"]
             .as_object()
-            .unwrap()
+            .expect("profiles is an object")
             .values()
             .map(|p| json!({ "id": p["id"], "name": p["name"], "avatar": p["avatar"], "createdAt": p["createdAt"] }))
             .collect();
@@ -224,7 +228,7 @@ impl Store {
     }
 
     pub fn active_profile(&self) -> Value {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         let doc = self.load_or_fresh();
         let a = doc["activeProfile"].as_str().unwrap_or_default().to_string();
         doc["profiles"][a].clone()
@@ -238,7 +242,7 @@ impl Store {
 
     /// Id of the active rider, read without cloning the whole profile (history, plans, tests).
     pub fn active_id(&self) -> String {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         let doc = self.load_or_fresh();
         let a = doc["activeProfile"].as_str().unwrap_or_default();
         doc["profiles"][a]["id"].as_str().unwrap_or_default().to_string()
@@ -285,7 +289,7 @@ impl Store {
     }
 
     /// Change a rider's name and/or avatar ({ color: "#rrggbb" | null, emoji: "🚴" | null }).
-    pub fn edit_profile(&self, id: &str, name: Option<&str>, avatar: Option<Value>) -> Result<Value, String> {
+    pub fn edit_profile(&self, id: &str, name: Option<&str>, avatar: Option<&Value>) -> Result<Value, String> {
         let name = name.map(clean_name).transpose()?;
         let avatar = avatar.map(clean_avatar).transpose()?;
         self.update(|doc| {
@@ -294,7 +298,7 @@ impl Store {
                 p["name"] = json!(n);
             }
             if let Some(a) = avatar {
-                p["avatar"] = a;
+                p["avatar"] = a.clone();
             }
             p["updatedAt"] = json!(now_iso());
             Ok(Self::summary(doc))
@@ -303,7 +307,7 @@ impl Store {
 
     pub fn delete_profile(&self, id: &str) -> Result<Value, String> {
         let out = self.update(|doc| {
-            let profiles = doc["profiles"].as_object_mut().unwrap();
+            let profiles = doc["profiles"].as_object_mut().expect("profiles is an object");
             if profiles.len() <= 1 {
                 return Err("The last profile can't be deleted".into());
             }
@@ -314,7 +318,13 @@ impl Store {
             }
             doc["tombstones"][id] = json!(now_iso());
             if doc["activeProfile"].as_str() == Some(id) {
-                let first = doc["profiles"].as_object().unwrap().keys().next().cloned().unwrap();
+                let first = doc["profiles"]
+                    .as_object()
+                    .expect("profiles is an object")
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("profiles is not empty");
                 doc["activeProfile"] = json!(first);
             }
             Ok(Self::summary(doc))
@@ -354,18 +364,18 @@ impl Store {
     }
 
     fn profile_library(p: &Value) -> PathBuf {
-        let d = p["settings"]["zwoDir"].as_str().map(str::to_string).unwrap_or_else(default_zwo_dir);
+        let d = p["settings"]["zwoDir"].as_str().map_or_else(default_zwo_dir, str::to_string);
         expand(&d)
     }
 
     /// Progress is keyed by folder id, even after a folder has been removed.
     pub fn plan_target(&self) -> Result<(PathBuf, std::collections::HashSet<String>), String> {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         let doc = self.load()?;
         let profiles = &doc["profiles"];
         let root = Self::profile_library(&profiles[doc["activeProfile"].as_str().unwrap_or_default()]);
         let mut reserved = std::collections::HashSet::new();
-        for profile in profiles.as_object().unwrap().values() {
+        for profile in profiles.as_object().expect("profiles is an object").values() {
             if let Some(plans) = profile["plans"].as_object() {
                 reserved.extend(plans.keys().cloned());
             }
@@ -389,12 +399,12 @@ impl Store {
     }
 
     pub fn secret(&self, profile: &str, service: &str) -> Value {
-        let _g = self.lock.lock().unwrap();
-        self.load_secrets().map(|s| s["profiles"][profile][service].clone()).unwrap_or(Value::Null)
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        self.load_secrets().map_or(Value::Null, |s| s["profiles"][profile][service].clone())
     }
 
     pub fn update_secrets<T>(&self, f: impl FnOnce(&mut Value) -> Result<T, String>) -> Result<T, String> {
-        let _g = self.lock.lock().unwrap();
+        let _g = self.lock.lock().expect("store lock is never poisoned");
         let mut s = self.load_secrets()?;
         let out = f(&mut s)?;
         write_json(&self.secrets_path(), &s, true)?;
@@ -412,7 +422,7 @@ impl Store {
     }
 }
 
-fn clean_avatar(a: Value) -> Result<Value, String> {
+fn clean_avatar(a: &Value) -> Result<Value, String> {
     let color = a["color"].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()));
     let emoji = a["emoji"].as_str().map(str::trim).filter(|e| !e.is_empty());
     if let Some(e) = emoji {
@@ -536,7 +546,7 @@ fn read_json_object(path: &Path) -> Result<Value, String> {
 
 pub fn expand(p: &str) -> PathBuf {
     match p.strip_prefix("~/") {
-        Some(rest) => dirs::home_dir().map(|h| h.join(rest)).unwrap_or_else(|| PathBuf::from(p)),
+        Some(rest) => dirs::home_dir().map_or_else(|| PathBuf::from(p), |h| h.join(rest)),
         None => PathBuf::from(p),
     }
 }
