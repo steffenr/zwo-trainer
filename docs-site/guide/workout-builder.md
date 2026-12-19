@@ -16,6 +16,8 @@ Choose a **workout type** and one of **five intensity levels** (click, or use th
 
 Each card has an English series name above its main set: **Golden Zone: Sweet Spot 3x10min** is three ten-minute efforts; mixed sets show the total work, such as **Tempo 2 efforts, 19min45s**. Endurance and recovery titles include the ride time. The title is ordinary text; rename it in the editor. How suggestions are made: [How workouts are generated](/how-it-works/workout-generator).
 
+<Shot name="builder-advanced" alt="Create workout with Advanced open: goal, rider type and structured-training pills with rider type explained, and the hours-per-week slider" />
+
 ### Start blank
 
 Add warm-up, steady, interval, ramp, sawtooth, recovery, free ride and cool-down blocks.
@@ -33,6 +35,8 @@ Choose **% FTP** (default) or **Watts** for both the chart and the target fields
 ::: info Targets are relative
 Workouts store fractions of FTP. 275 W at an FTP of 250 W saves as 110 % and becomes 297 W when your FTP rises to 270 W.
 :::
+
+<Shot name="builder-editor" alt="Workout editor: the chart, the block list and a selected step with its cadence select" />
 
 ### Dragging
 
