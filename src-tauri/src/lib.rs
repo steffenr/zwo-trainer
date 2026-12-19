@@ -248,7 +248,10 @@ fn free_stem(dir: &Path, base: &str, suffixes: &[&str]) -> String {
 /// ride (imported twice), otherwise the first free `-2`, `-3`… name; never another ride's file.
 fn garmin_copy_path(folder: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let base = name.strip_suffix(".fit").unwrap_or(name);
-    let same_or_free = |p: &PathBuf| !p.exists() || std::fs::read(p).is_ok_and(|b| b == bytes);
+    // a length check first: a large unrelated file with that name is never read whole
+    let same_or_free = |p: &PathBuf| {
+        !p.exists() || (p.metadata().is_ok_and(|m| m.len() == bytes.len() as u64) && std::fs::read(p).is_ok_and(|b| b == bytes))
+    };
     std::iter::once(base.to_string())
         .chain((2..).map(|n| format!("{base}-{n}")))
         .map(|s| folder.join(format!("{s}.fit")))
@@ -554,8 +557,9 @@ async fn garmin_connect(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Va
             }
         }
     });
-    let ticket = tokio::time::timeout(Duration::from_secs(600), rx).await.map_err(|_| "Garmin sign-in timed out".to_string())?.map_err(|e| e.to_string())?;
+    let ticket = tokio::time::timeout(Duration::from_secs(600), rx).await;
     let _ = win.close();
+    let ticket = ticket.map_err(|_| "Garmin sign-in timed out".to_string())?.map_err(|e| e.to_string())?;
     let ticket = ticket.ok_or("Garmin sign-in was cancelled")?;
     let rec = garmin::login_with_ticket(&ticket, state::unix_now()).await?;
     app.store.set_secret(&profile, "garmin", rec)?;
@@ -891,6 +895,26 @@ mod tests {
         // Garmin folder: the same ride again reuses its file, a different ride gets a new name
         assert_eq!(garmin_copy_path(&dir, &format!("{base}.fit"), b"one"), dir.join(format!("{base}.fit")));
         assert_eq!(garmin_copy_path(&dir, &format!("{base}.fit"), b"other"), dir.join(format!("{base}-2.fit")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn same_or_free() {
+        let dir = std::env::temp_dir().join(format!("zt-same-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = "ride.fit";
+        assert_eq!(garmin_copy_path(&dir, name, b"abc"), dir.join(name));
+        // the same ride imported again reuses its file
+        std::fs::write(dir.join(name), b"abc").unwrap();
+        assert_eq!(garmin_copy_path(&dir, name, b"abc"), dir.join(name));
+        // a same-named file of a different length is not accepted
+        std::fs::write(dir.join(name), b"much longer bytes").unwrap();
+        assert_eq!(garmin_copy_path(&dir, name, b"abc"), dir.join("ride-2.fit"));
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"much longer bytes");
+        // nor one of the same length with other content
+        std::fs::write(dir.join(name), b"abd").unwrap();
+        assert_eq!(garmin_copy_path(&dir, name, b"abc"), dir.join("ride-2.fit"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

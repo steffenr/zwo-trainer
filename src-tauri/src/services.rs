@@ -148,15 +148,14 @@ pub fn prepare_manual(s: &Service, src: &Path, folder: &Path) -> Result<PathBuf,
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("ride.fit").to_string();
     let bytes = std::fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
-    if s.manual_zip {
-        let dst = folder.join(name.replace(".fit", ".zip"));
-        std::fs::write(&dst, zip_stored(&name, &bytes)).map_err(|e| e.to_string())?;
-        Ok(dst)
-    } else {
-        let dst = folder.join(&name);
-        std::fs::write(&dst, bytes).map_err(|e| e.to_string())?;
-        Ok(dst)
-    }
+    // Only the extension changes (COROS wants a ZIP); an existing export is never overwritten.
+    let ext = if s.manual_zip { "zip" } else { "fit" };
+    let suffix = format!(".{ext}");
+    let stem = Path::new(&name).file_stem().and_then(|n| n.to_str()).unwrap_or("ride").to_string();
+    let dst = folder.join(format!("{}{suffix}", crate::free_stem(folder, &stem, &[&suffix])));
+    let data = if s.manual_zip { zip_stored(&name, &bytes) } else { bytes };
+    std::fs::write(&dst, data).map_err(|e| e.to_string())?;
+    Ok(dst)
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -253,6 +252,7 @@ mod tests {
     #[test]
     fn manual_prepare() {
         let dir = std::env::temp_dir().join(format!("zt-svc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("ride.fit");
         std::fs::write(&src, b"FITDATA").unwrap();
@@ -260,6 +260,23 @@ mod tests {
         let z = prepare_manual(get("coros").unwrap(), &src, &out).unwrap();
         assert_eq!(z.extension().unwrap(), "zip");
         assert_eq!(std::fs::read(&z).unwrap()[30..35], *b"ride.");
+        // an existing export file is never overwritten: the next free name is used
+        std::fs::write(out.join("ride.zip"), b"someone else's file").unwrap();
+        let z2 = prepare_manual(get("coros").unwrap(), &src, &out).unwrap();
+        assert_eq!(z2.file_name().unwrap(), "ride-2.zip");
+        assert_eq!(std::fs::read(out.join("ride.zip")).unwrap(), b"someone else's file");
+        // plain FIT (no ZIP): the same for the FIT itself
+        let fit = prepare_manual(get("intervals").unwrap(), &src, &out).unwrap();
+        assert_eq!(fit.file_name().unwrap(), "ride.fit");
+        std::fs::write(out.join("ride.fit"), b"another file").unwrap();
+        let fit2 = prepare_manual(get("intervals").unwrap(), &src, &out).unwrap();
+        assert_eq!(fit2.file_name().unwrap(), "ride-2.fit");
+        assert_eq!(std::fs::read(out.join("ride.fit")).unwrap(), b"another file");
+        // only the extension changes: other ".fit" parts of the name stay
+        let dotted = dir.join("my.fit.ride.fit");
+        std::fs::write(&dotted, b"FITDATA").unwrap();
+        let z3 = prepare_manual(get("coros").unwrap(), &dotted, &out).unwrap();
+        assert_eq!(z3.file_name().unwrap(), "my.fit.ride.zip");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
