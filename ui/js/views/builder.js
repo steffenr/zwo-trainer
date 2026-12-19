@@ -5,7 +5,7 @@ import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { startRide } from '../ride/ride.js';
 import { selectCustomWorkouts } from './library.js';
-import { intensityChoices, fileInPlan } from './parts.js';
+import { intensityChoices, focusChoices, fileInPlan, CATEGORY_ZONE as categories } from './parts.js';
 import { html, mount, raw, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
 import { miniProfile, fmtTime, ZONES } from '../render.js';
@@ -15,7 +15,6 @@ import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
 import { engineData } from '../builder/engine/data.js';
 import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/single.js';
 
-const categories = { auto: 0, recovery: 1, endurance: 2, tempo: 3, sweetspot: 4, threshold: 4, vo2max: 5, anaerobic: 5, sprint: 5 };
 const label = (v) => t(`builder.${v}`);
 
 function options(values, selected) {
@@ -53,9 +52,7 @@ function generator() {
           <small class="muted">${tHtml(hours == null ? 'bNoHistory' : 'bHistory')}</small></label>
       </div>
       ${bests.length > 0 && html`<p class="meta">${tHtml('personalBests')} · ${bests.join(' / ')}</p>`}
-      <fieldset><legend>${tHtml('bWeak')}</legend><div class="b-row">
-        ${Object.keys(WEAKNESSES).map((w) => html`<label><input type="checkbox" name="weaknesses" value="${w}" ${Array.isArray(p.weaknesses) && p.weaknesses.includes(w) && 'checked'}> ${label(w)}</label>`)}
-      </div></fieldset>
+      ${focusChoices(WEAKNESSES, Array.isArray(p.weaknesses) ? p.weaknesses : [])}
       <label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>
     </details>
     <button class="btn primary" type="submit" data-act="generate">${tHtml('bSuggest')}</button>

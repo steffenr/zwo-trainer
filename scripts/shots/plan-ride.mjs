@@ -27,7 +27,7 @@ async function checkRide(workout, check, theme = 'light', language = 'en') {
   });
   const s = helpers(page, server.base, theme);
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' });
-  const click = (name) => button(name).click();
+  const click = (name) => button(name).last().click(); // dialogs: the footer button after ✕
   const target = () => page.evaluate(() => window.__shots.ride.target);
   const profile = () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
   page.setDefaultTimeout(4000);
@@ -80,7 +80,9 @@ async function draftRamp({ page, s, button }) {
   assert.match(await dialog.innerText(), /TSS.*IF.*39 segments/);
   assert.match(await dialog.innerText(), /FTP 250 W/);
   assert.match(await dialog.innerText(), /Z4 Threshold\s+\d+%/);
-  assert.equal(await dialog.getByRole('button').count(), 1);
+  // Close (✕ and the footer button) is the only action: no Ride in a draft.
+  assert.equal(await dialog.getByRole('button').count(), 2);
+  assert.equal(await dialog.getByRole('button', { name: 'Close', exact: true }).count(), 2);
   assert.doesNotMatch(await dialog.innerText(), /free ride|doesn.t count/i);
   const chart = dialog.getByRole('slider', { name: 'Segment' });
   await s.key('Tab');

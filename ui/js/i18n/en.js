@@ -70,7 +70,6 @@ export const en = {
   plRefresh: 'Plan saved in {name}. Use Settings → App → Rescan to see it.',
   plStorage: 'Could not store these plan settings on this device.',
   plBad: 'Unable to read the plan draft. Replace it to start again.',
-  plSessions: 'Sessions',
   plStartLater: 'Saving creates a new folder. You choose when to start.',
   plOptional: 'optional',
 
@@ -219,6 +218,7 @@ export const en = {
   compactSwitchLayout: 'Switch between wide and tall view',
   couldNotSave: 'Could not save: {e}',
   nWorkouts: { one: '{n} workout', other: '{n} workouts' },
+  nSessions: { one: '{n} session', other: '{n} sessions' },
   nWeeks: { one: '{n} week', other: '{n} weeks' },
   showMore: 'Show more',
   showLess: 'Show less',

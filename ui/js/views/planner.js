@@ -5,8 +5,8 @@ import { bindActions } from '../actions.js';
 import { invoke } from '../ble.js';
 import { html, mount, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
-import { fmtDur } from '../render.js';
-import { intensityChoices } from './parts.js';
+import { fmtDur, ZONES } from '../render.js';
+import { intensityChoices, focusChoices, CATEGORY_ZONE } from './parts.js';
 import { protocolById } from '../tests.js';
 import { weeklyHours } from '../builder/model.js';
 import { planRecipe, readPlanDraft, writePlanDraft, saveRecipe } from '../builder/plans.js';
@@ -47,11 +47,31 @@ function defaults() {
   };
 }
 
+/** Available time (indoor, then outdoor) against the usual weekly hours (tick). The text beside it says the same. */
+function meter(indoor, outdoor, hours) {
+  const usual = hours > 0 ? hours * 60 : 0;
+  const scale = Math.max(indoor + outdoor, usual, 60) * 1.1;
+  const width = (minutes) => `width:${(100 * minutes / scale).toFixed(1)}%`;
+  return html`<span class="pl-meter ${usual > 0 && indoor + outdoor > usual * 2 && 'over'}" aria-hidden="true">
+    <i style="${width(indoor)}"></i><i class="out" style="${width(outdoor)}"></i>
+    ${usual > 0 && html`<u style="left:${(100 * usual / scale).toFixed(1)}%"></u>`}</span>`;
+}
+
+/** How a goal's key sessions spread over the zones (weighted by their order in each phase). Decorative: the
+ *  goal's description says it in words. */
+function goalMix(goal) {
+  const weight = [0, 0, 0, 0, 0];
+  for (const list of Object.values(GOALS[goal].phases)) {
+    list.forEach((category, i) => { const z = CATEGORY_ZONE[category]; if (z) weight[z - 1] += 3 - Math.min(i, 2); });
+  }
+  return html`<span class="pl-mix" aria-hidden="true">${weight.map((w, i) => w > 0 && html`<i style="flex:${w};background:${ZONES[i].color}"></i>`)}</span>`;
+}
+
 function summary(p) {
   const minutes = (outdoor) => p.days.reduce((n, d) => n + (d.outdoor === outdoor ? d.minutes : 0), 0);
   const indoor = minutes(false), outdoor = minutes(true);
   return html`<div><div class="eyebrow">${tHtml('plRider')}</div>
-      <strong>${p.ftp ?? '–'} W${p.weight != null && html` · ${p.weight} kg`}</strong>
+      <strong>${p.ftp ?? '–'} W${p.weight != null && html` · ${p.weight} kg`}${p.ftp > 0 && p.weight > 0 && html` · ${(p.ftp / p.weight).toFixed(1)} W/kg`}</strong>
       ${t(`builder.${experience[p.years]}`)} · ${t(`builder.${p.riderType}`)}</div>
     <div><div class="eyebrow">${tHtml('bGoal')}</div>
       <strong>${t(`builder.${p.goal}`)} · ${tHtml('nWeeks', { n: p.weeks })}</strong>
@@ -60,6 +80,7 @@ function summary(p) {
       ${p.cadence && html`<div>${tHtml('bCadence')}</div>`}</div>
     <div><div class="eyebrow">${tHtml('plAvailable')}</div>
       <strong>${fmtDur((indoor + outdoor) * 60)} · ${tHtml('plUsual', { time: p.hours == null ? '–' : fmtDur(p.hours * 3600) })}</strong>
+      ${meter(indoor, outdoor, p.hours)}
       ${tHtml('plIndoor')} ${fmtDur(indoor * 60)} · ${tHtml('plOutdoor')} ${fmtDur(outdoor * 60)}
       ${p.tests !== 'off' && html`<div>${protocolById(p.protocol).name} · ${t(tests[p.tests])}</div>`}</div>`;
 }
@@ -81,9 +102,13 @@ function rider(p) {
 function goal(p) {
   return html`<fieldset class="b-choices pl-goals"><legend class="sr-only">${tHtml('bGoal')}</legend>
       ${Object.keys(GOALS).map((v) => html`<label><input type="radio" name="goal" value="${v}" ${v === p.goal && 'checked'}>
-        <span>${tHtml(`builder.${v}`)}<small>${tHtml(`plGoal.${v}`)}</small></span></label>`)}
+        <span>${tHtml(`builder.${v}`)}<small>${tHtml(`plGoal.${v}`)}</small>${goalMix(v)}</span></label>`)}
     </fieldset>
-    <label class="pl-length">${tHtml('plLength')}<select name="weeks">${Array.from({ length: 13 }, (_, i) => option(i + 4, i + 4, p.weeks))}</select></label>
+    <div class="b-duration pl-length">
+      <label for="pl-weeks">${tHtml('plLength')}</label>
+      4 <input id="pl-weeks" type="range" name="weeks" min="4" max="16" step="1" value="${p.weeks}" aria-valuetext="${tText('nWeeks', { n: p.weeks })}"> 16
+      <output for="pl-weeks">${tHtml('nWeeks', { n: p.weeks })}</output>
+    </div>
     <details><summary>${tHtml('advanced')}</summary>
       <fieldset class="b-choices pl-four"><legend>${tHtml('plStyle')}</legend>
         ${Object.entries(styles).map(([v, key]) => html`<label><input type="radio" name="style" value="${v}" ${v === p.style && 'checked'}>
@@ -93,8 +118,7 @@ function goal(p) {
       <div class="b-fields">
         <label>${tHtml('bRider')}<select name="riderType">${choices(Object.keys(RIDER_TYPES), p.riderType)}</select></label>
       </div>
-      <fieldset><legend>${tHtml('bWeak')}</legend><div class="b-row">${Object.keys(WEAKNESSES).map((w) =>
-        html`<label><input type="checkbox" name="weaknesses" value="${w}" ${p.weaknesses.includes(w) && 'checked'}> ${tHtml(`builder.${w}`)}</label>`)}</div></fieldset>
+      ${focusChoices(WEAKNESSES, p.weaknesses)}
       <label><input type="checkbox" name="cadence" ${p.cadence && 'checked'}> ${tHtml('bCadence')}</label>
     </details>`;
 }
@@ -228,7 +252,7 @@ export function renderBuilder(host, similar) {
           ${(i === step || (!plan && i > (draft.visited ?? step))) && 'disabled'}>${i + 1} · ${tHtml(key)}</button>
       </li>`)}</ol>
       <div class="${page ? 'pl-setup' : ''}">
-      ${page && html`<aside class="card pl-summary" role="status" aria-label="${tText('plSummary')}"></aside>`}
+      ${page && html`<div class="card pl-summary" role="status" aria-label="${tText('plSummary')}"></div>`}
       <form class="card b-generator">
         <div class="b-row"><h1 tabindex="-1">${tHtml('plCreate')} · ${tHtml(steps[step])}</h1>
           <span class="grow"></span><span class="meta">${state.name}</span></div>
@@ -261,6 +285,10 @@ export function renderBuilder(host, similar) {
         else if (name === 'years') input.years = experience.indexOf(value);
         else if (el.type === 'number' || ['weeks', 'intensity'].includes(name)) input[name] = value === '' ? null : +value;
         else input[name] = value;
+        if (name === 'weeks') {
+          el.setAttribute('aria-valuetext', t('nWeeks', { n: +value }));
+          $('output', el.parentElement).textContent = t('nWeeks', { n: +value });
+        }
         updateReview();
       }
       persist();

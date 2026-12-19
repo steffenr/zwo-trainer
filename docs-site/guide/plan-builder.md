@@ -10,23 +10,23 @@ Open it with **Plans → + Create plan** (also offered in an empty library).
 
 ### 1. You
 
-Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours**. The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). Changes here apply only to this plan, not to your rider settings.
+Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours**. The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings.
 
 ### 2. Goal
 
-Compare nine goals and choose **4–16 weeks** (12 by default). *Maintenance* keeps a steady workload between recovery weeks instead of building. Under **Advanced** choose a style, intensity, rider type, focus areas and cadence drills.
+Compare nine goals: the coloured bar under each shows which zones its key sessions focus on. Drag the **Weeks** slider (or use the arrow keys) for **4–16 weeks** (12 by default). *Maintenance* keeps a steady workload between recovery weeks instead of building. Under **Advanced** choose a style, intensity, rider type, focus areas (each with the zone it trains) and cadence drills.
 
 ### 3. Training week
 
 Choose **Rest** or **Ride** for each weekday. Mark each ride **Indoor** or **Outdoor** and set **30–300 minutes** with **−** and **+** (15-minute steps). Switching a day to Rest and back keeps its duration.
 
-The summary compares the time you offer with your usual week. The planner may shorten rides or leave days free for recovery and workload limits. You need at least one indoor day, and enough indoor time for any FTP test you add. Warnings about volume and rest are advice; you can ignore them.
+The summary compares the time you offer with your usual week: its bar shows indoor and outdoor time, with a mark at your usual hours, and turns amber at more than twice that. The planner may shorten rides or leave days free for recovery and workload limits. You need at least one indoor day, and enough indoor time for any FTP test you add. Warnings about volume and rest are advice; you can ignore them.
 
 Optional **FTP tests** replace an indoor ride at the beginning, the end or both. At 250 W, allow 30 minutes for the Ramp Test, 60 for Ramp Test Lite or 75 for the 20-minute test (ramp tests include a five-minute cool-down).
 
 ### 4. Preview
 
-Indoor, estimated outdoor and combined totals per week. Select a week's TSS bar to highlight it and open it beside the others. Open an indoor session to see its power zones: click a bar, or Tab to the chart and use the arrow keys, to read targets at your planning FTP. **All segments** lists durations, power, cadence and zones. **Close** or <kbd>Esc</kbd> returns to the same session.
+Indoor, estimated outdoor and combined totals per week. Select a week's TSS bar to highlight it and open it beside the others. Open an indoor session to see its power zones: click a bar, or Tab to the chart and use the arrow keys, to read targets at your planning FTP. **All segments** lists durations, power, cadence and zones. **Close**, ✕ or <kbd>Esc</kbd> returns to the same session.
 
 **Regenerate** draws a new sequence and keeps your plan name.
 

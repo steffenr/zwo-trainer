@@ -17,9 +17,11 @@ export function load(sessions) {
   return { minutes: sessions.reduce((n, s) => n + s.minutes, 0), tss: sessions.reduce((n, s) => n + s.tss, 0) };
 }
 const metrics = ({ minutes, tss }) => `${fmtDur(minutes * 60)} · ${tss} TSS`;
-const totals = (sessions) => `${t('plSessions')} · ${sessions.length}  /  ${metrics(load(sessions))}`;
+const totals = (sessions) => `${t('nSessions', { n: sessions.length })} · ${metrics(load(sessions))}`;
 const phase = (week) => t({ base: 'plBase', build: 'plBuild', peak: 'plPeak' }[week.phase]) +
   (week.kind === 'recovery' ? ' · ' + t('bRecovery') : '');
+// The bar shows the number only; its accessible name reads "213 TSS · Week 1 · Base", visible text first (WCAG 2.5.3).
+const weekWord = (i) => t('weekN', { n: i + 1 }).replace(String(i + 1), '').trim();
 const heading = (week, i) => t('weekN', { n: i + 1 }) + ' · ' + phase(week);
 const short = (input, sessions) => input.days.some((d) => d.minutes > (sessions.find((s) => s.day === d.day)?.minutes || 0));
 
@@ -53,6 +55,7 @@ export function inspect(s, ftp, trigger) {
       <summary>${tHtml('allSegments')}</summary>
       <ol role="list">${workout.segments.map((segment) => html`<li>${segmentText(segment, ftp)}</li>`)}</ol>
     </details>`,
+    actions: html`<button class="btn" data-act="close">${tHtml('close')}</button>`,
   });
   bindActions(modal);
 }
@@ -81,15 +84,15 @@ export function preview({ plan, input, undo }, open) {
   const loads = plan.weeks.map((w) => load(w.sessions).tss);
   const max = Math.max(...loads, 1);
   const total = (key, rows) => html`<div><div class="eyebrow">${tHtml(key)}</div>
-    <strong>${metrics(load(rows))}</strong><div class="meta">${tHtml('plSessions')} · ${rows.length}</div></div>`;
+    <strong>${metrics(load(rows))}</strong><div class="meta">${tHtml('nSessions', { n: rows.length })}</div></div>`;
   return html`<section class="card pl-load">
     <div class="pl-totals">${total('plIndoor', sessions.filter((s) => !s.outdoor))}
       ${total('plEstimate', sessions.filter((s) => s.outdoor))}${total('plTotal', sessions)}</div>
     <h2>${tHtml('plLoad')}</h2>
-    <div class="pl-bars">${plan.weeks.map((w, i) => html`<button data-act="week" aria-controls="week-${i}"
-      aria-label="${heading(w, i)} · ${loads[i]} TSS" class="${w.kind}">
-      <b>${loads[i]}</b><span style="height:${Math.round(72 * loads[i] / max)}px"></span>
-      ${i + 1}</button>`)}</div>
+    <div class="pl-bars">${plan.weeks.map((w, i) => html`<button data-act="week" aria-controls="week-${i}" class="${w.kind}">
+      <b>${loads[i]}</b><span class="sr-only"> TSS · ${weekWord(i)}</span>
+      <span class="pl-bar" style="height:${Math.round(72 * loads[i] / max)}px"></span>
+      ${i + 1}<span class="sr-only"> · ${phase(w)}</span></button>`)}</div>
   </section>
   ${plan.weeks.map((w, i) => html`<details class="card pl-week" id="week-${i}" ${(open ? open.includes('week-' + i) : i === 0) && 'open'}>
     <summary>${heading(w, i)} <span class="meta">${totals(w.sessions)}</span></summary>

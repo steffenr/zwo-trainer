@@ -10,7 +10,7 @@ Open it with **Workouts → + Create workout**, or from an empty library. The te
 
 ### Generate
 
-Choose a **workout type** and one of **five intensity levels** (click, or use the arrow keys). Drag the slider or type a **duration from 30 to 180 minutes** in five-minute steps. Under **Advanced**, set a goal, rider type, experience and cadence drills. Choose **Pick for me** as the type to set focus areas instead. The weekly-hours estimate comes from your last six weeks; adjust it to include other riding.
+Choose a **workout type** and one of **five intensity levels** (click, or use the arrow keys). Drag the slider or type a **duration from 30 to 180 minutes** in five-minute steps. Under **Advanced**, set a goal, rider type, experience and cadence drills. Choose **Pick for me** as the type to set focus areas instead; each shows the zone colour of the work it adds. The weekly-hours estimate comes from your last six weeks; adjust it to include other riding.
 
 **Show suggestions** compares up to three workouts: type, main set, profile, duration, TSS and intensity factor. **New suggestions** draws another set. Changing any setting clears the suggestions, even while they're loading. Select a card to edit it; from the keyboard, Tab from the generator button to the first card and press <kbd>Enter</kbd>.
 
@@ -50,7 +50,7 @@ In the **block list**, drag a block by its handle, or select it and press ↑ or
 
 ## Blocks, groups and ramps
 
-- **Exact values:** type power targets, minutes and seconds. In the cadence field, ↑ and ↓ change it by 5 rpm (1 with <kbd>Shift</kbd>), within 1–300 rpm.
+- **Exact values:** type power targets, minutes and seconds. Cadence (rpm) is optional; leave it empty for no target. In the cadence field, ↑ and ↓ change it by 5 rpm (1 with <kbd>Shift</kbd>), within 1–300 rpm.
 - **Group:** check adjacent blocks and choose **Group** to repeat a sequence. Changes and messages then apply to every repetition; **Ungroup** to change one. Groups have one level. Increasing **Repetitions** on a checked block makes each repetition a step of its own. Changing the list, Undo or Redo clears the checks.
 - **Sawtooth:** **+ Sawtooth** (beside **+ Ramp**) adds three one-minute ramps from 100 % to 150 % FTP, each restarting at 100 %. The duration fields apply to one ramp; the list shows the total. Set the end below the start for falling ramps. A repeated single **Ramp** also becomes a Sawtooth; Repetitions 1 turns it back. The saved file contains standard ramps that reopen as one block here.
 

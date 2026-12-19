@@ -69,7 +69,6 @@ export const fr = {
   plRefresh: 'Plan enregistré dans {name}. Pour le voir, choisissez Réglages → App → Relire.',
   plStorage: 'Impossible d’enregistrer les réglages du plan sur cet appareil.',
   plBad: 'Brouillon illisible. Remplacez-le pour créer un nouveau plan.',
-  plSessions: 'Séances',
   plStartLater: 'L’enregistrement crée un nouveau dossier. Vous choisissez quand commencer.',
   plOptional: 'facultatif',
 
@@ -218,6 +217,7 @@ export const fr = {
   compactSwitchLayout: 'Passer de la vue large à la vue haute',
   couldNotSave: 'Enregistrement impossible : {e}',
   nWorkouts: { one: '{n} séance', other: '{n} séances' },
+  nSessions: { one: '{n} séance', other: '{n} séances' },
   nWeeks: { one: '{n} semaine', other: '{n} semaines' },
   showMore: 'Afficher plus',
   showLess: 'Afficher moins',

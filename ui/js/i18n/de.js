@@ -69,7 +69,6 @@ export const de = {
   plRefresh: 'Plan in {name} gespeichert. Wähle Einstellungen → App → Neu einlesen, um ihn zu sehen.',
   plStorage: 'Die Planeinstellungen konnten nicht lokal gespeichert werden.',
   plBad: 'Planentwurf nicht lesbar. Ersetze ihn für einen neuen Plan.',
-  plSessions: 'Einheiten',
   plStartLater: 'Beim Speichern entsteht ein neuer Ordner. Du bestimmst, wann du startest.',
   plOptional: 'optional',
 
@@ -218,6 +217,7 @@ export const de = {
   compactSwitchLayout: 'Zwischen breiter und hoher Ansicht wechseln',
   couldNotSave: 'Speichern fehlgeschlagen: {e}',
   nWorkouts: { one: '{n} Workout', other: '{n} Workouts' },
+  nSessions: { one: '{n} Einheit', other: '{n} Einheiten' },
   nWeeks: { one: '{n} Woche', other: '{n} Wochen' },
   showMore: 'Mehr anzeigen',
   showLess: 'Weniger anzeigen',
