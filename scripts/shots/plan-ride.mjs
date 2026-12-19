@@ -59,6 +59,33 @@ async function ordinaryRide({ page, s, click, target, profile, file, duration },
   assert.deepEqual(saved.tests, []);
 }
 
+// Two Starts in one task (double click, or Enter held down) while the workout is still loading:
+// without a re-entrancy guard both build a Ride, the second replaces the first in core, and the
+// first Ride's loop keeps running after close(), sending its ERG target forever.
+async function doubleStart({ page, s, click, target }) {
+  await click('Details');
+  const dialog = page.getByRole('dialog');
+  // Count workout loads and Ride loops from here (the preview above already loaded once).
+  await page.evaluate(() => {
+    window.__starts = { loads: 0, loops: 0 };
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (cmd, args) => { if (cmd === 'load_workout') window.__starts.loads++; return invoke(cmd, args); };
+    const interval = window.setInterval;
+    window.setInterval = (...a) => { window.__starts.loops++; return interval(...a); };
+    window.__shots.loadDelay = 300; // keep the load pending so the second click lands during it
+  });
+  await dialog.getByRole('button', { name: 'Start workout' }).evaluate((b) => { b.click(); b.click(); });
+  await s.tick(500); // the delayed load resolves
+  assert.deepEqual(await page.evaluate(() => window.__starts), { loads: 1, loops: 1 });
+  await click('Start');
+  await s.tick(300);
+  await click('End workout');
+  await click('Discard');
+  await page.waitForFunction(() => document.querySelector('#ride').hidden);
+  await s.tick(1000); // a leaked loop would send its target now
+  assert.equal(await target(), null);
+}
+
 async function openDraft(page, s, protocol) {
   await s.resize(900, 640);
   await page.locator('[data-act=create-plan]').first().press('Enter');
@@ -252,6 +279,8 @@ try {
   await checkRide(scheduled('ramp-lite'), decline, 'dark');
   await checkRide(scheduled('20min'), discardAndSkip, 'dark');
   await checkRide(scheduled('ramp'), accept);
+  await checkRide({ name: 'Steady', tags: [], duration: 60,
+    segments: [{ type: 'steady', start: 0, duration: 60, p0: .7, p1: .7, texts: [] }] }, doubleStart);
   console.log('Draft previews and plan rides passed for scheduled tests, stray tags, FTP choices, progress and trainer targets.');
 } finally {
   server.close();
