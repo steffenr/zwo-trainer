@@ -382,7 +382,7 @@ async fn pick_garmin_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
 
 #[tauri::command]
 fn open_url(handle: tauri::AppHandle, url: String) -> Res<()> {
-    const ALLOWED: &[&str] = &["https://connect.garmin.com/", "https://intervals.icu/", "https://t.coros.com/", "https://www.strava.com/"];
+    const ALLOWED: &[&str] = &["https://connect.garmin.com/", "https://intervals.icu/", "https://t.coros.com/"];
     if !ALLOWED.iter().any(|p| url.starts_with(p)) {
         return Err("URL not allowed".into());
     }

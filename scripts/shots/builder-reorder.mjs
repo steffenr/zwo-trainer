@@ -233,6 +233,11 @@ async function checkReorder(browser, base, theme) {
   assert.ok(await focused());
   assert.deepEqual(await order(), intervalsLast);
   assert.ok(await cue.isVisible());
+  // ↑ / ↓ on the selected block move it, as the keyboard docs promise.
+  await page.keyboard.press('ArrowUp');
+  assert.deepEqual(await order(), intervalsMiddle);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await order(), intervalsLast);
 
   for (let n = 0; n < 10; n++) await button('+ Ramp').click();
   await list.scrollIntoViewIfNeeded();

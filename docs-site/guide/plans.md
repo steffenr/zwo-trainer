@@ -35,7 +35,7 @@ Targets are relative to FTP, so every workout uses your current FTP when you rid
 
 - **Description:** the folder's Markdown file, if it has one.
 - **Weeks:** each workout with week and day, profile, duration, intensity tag and TSS. Done and skipped ones are marked.
-- **⋯ menu:** *Reset progress…*, *Show in Finder* (Explorer, Files), *Show as collection*, *Move plan folder to Trash…*. A plan you created on this computer, in this library, is marked **Self-created** and also offers *Create similar plan*.
+- **⋯ menu:** *Reset progress…*, *Show in Finder* (Explorer, Files), *Show as collection*, *Move plan folder to Trash…*. A plan you created on this computer, in this library, also offers *Create similar plan*. Its card on **Home** carries the **Self-created** badge, and the plan filter there can show only those.
 
 ## Scheduled FTP tests
 
