@@ -72,14 +72,15 @@ fn strip_local(p: &Value) -> Value {
 
 /// Copy this Mac's local settings from `local` into `p`.
 fn keep_local(p: &mut Value, local: &Value) {
+    let Some(settings) = p["settings"].as_object_mut() else { return };
     for k in ["devices", "zwoDir"] {
         if let Some(v) = local["settings"].get(k) {
-            p["settings"][k] = v.clone();
+            settings.insert(k.to_string(), v.clone());
         }
     }
     if let Some(f) = local["settings"]["garmin"].get("folder") {
-        if p["settings"]["garmin"].is_object() {
-            p["settings"]["garmin"]["folder"] = f.clone();
+        if let Some(g) = settings.get_mut("garmin").and_then(Value::as_object_mut) {
+            g.insert("folder".to_string(), f.clone());
         }
     }
 }
@@ -163,7 +164,7 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
             out["settings"]["ftp"] = older["settings"]["ftp"].clone();
         }
         // only that test stays marked as applied
-        for t in out["tests"].as_array_mut().into_iter().flatten() {
+        for t in out["tests"].as_array_mut().into_iter().flatten().filter(|t| t.is_object()) {
             t["accepted"] = json!(t["at"].as_str() == Some(at));
         }
     }
@@ -255,9 +256,20 @@ fn placeholder_id(name: &str) -> Option<&str> {
 /// One sync at a time (auto sync and "Sync now" can overlap).
 static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Is a remote profile file safe to merge? `merge` and `keep_local` index into it, so a
+/// `settings` that isn't an object, or a non-object entry in `tests` / `history`, would
+/// panic there (A3-1). `updatedAt` decides which side is newer, so it must be a string.
+fn usable_profile(v: &Value) -> bool {
+    let log_ok = |x: &Value| x.as_array().is_none_or(|a| a.iter().all(|e| e.is_object()));
+    v.get("updatedAt").is_none_or(Value::is_string)
+        && v["profile"].get("settings").is_none_or(Value::is_object)
+        && log_ok(&v["profile"]["tests"])
+        && log_ok(&v["profile"]["history"])
+}
+
 /// Profile files in the sync folder: readable ones by id, plus the ids whose copy exists but
-/// can't be used in this run (iCloud placeholder not downloaded yet, unreadable or not a
-/// profile file); those are never pushed over or deleted.
+/// can't be used in this run (iCloud placeholder not downloaded yet, unreadable, malformed or
+/// not a profile file); those are never pushed over or deleted.
 fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>), String> {
     let mut remote: BTreeMap<String, Value> = BTreeMap::new();
     let mut blocked: BTreeSet<String> = BTreeSet::new();
@@ -274,7 +286,7 @@ fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>
         // only our own file names: skips "p_x (conflicted copy).json", "p_x 2.json", "...json"
         let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| state::is_profile_id(s)).map(str::to_string) else { continue };
         match std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-            Some(v) if v["profile"].is_object() || v["deleted"].as_bool() == Some(true) => {
+            Some(v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v) => {
                 remote.insert(id, v);
             }
             _ => {
@@ -686,6 +698,32 @@ mod tests {
             assert_eq!(r["skipped"], 1);
             assert_eq!(std::fs::read_to_string(&file).unwrap(), junk);
             assert_eq!(a.app_state()["profiles"].as_array().unwrap().len(), 1);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn malformed_remote_profile_files_do_not_panic() {
+        let (base, pdir, a, _) = setup("malformed");
+        let ids = |s: &Store| -> Vec<String> {
+            s.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect()
+        };
+        let before = ids(&a);
+        // right file name, wrong shape: a hand-written or third-party file (A3-1)
+        let files = [
+            ("p_deadbeef01", r#"{"format":1,"profile":"not an object"}"#),
+            ("p_deadbeef02", r#"{"format":1,"deleted":true}"#),
+            ("p_deadbeef03", r#"{"format":1,"profile":{"settings":5}}"#),
+        ];
+        for (id, junk) in files {
+            std::fs::write(pdir.join(format!("{id}.json")), junk).unwrap();
+        }
+        // must return Ok or Err(String), never panic
+        let r = run(&a);
+        assert!(r.is_ok() || r.is_err());
+        assert_eq!(ids(&a), before, "local profiles unchanged");
+        for (id, junk) in files {
+            assert_eq!(std::fs::read_to_string(pdir.join(format!("{id}.json"))).unwrap(), junk, "{id} not overwritten");
         }
         let _ = std::fs::remove_dir_all(&base);
     }
