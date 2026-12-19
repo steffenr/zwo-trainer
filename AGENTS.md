@@ -348,5 +348,5 @@ The whole GitHub Pages site (home, features, download and the documentation) is 
 ## Commit & PR hygiene
 
 - One logical change per commit with an imperative subject ("Add auto-pause", "Fix Zwift Ride handshake").
-- Update the docs in docs-site/ (user-visible behaviour; README.md only for its overview, install and quick start), DESIGN.md (visual rules, new components) and this file (architecture, commands, gotchas) in the same change.
+- Update the docs in docs-site/ (user-visible behaviour; README.md only for its short pitch and links), DESIGN.md (visual rules, new components) and this file (architecture, commands, gotchas) in the same change.
 - Don't commit `src-tauri/target/`, `src-tauri/gen/`, user data or secrets.
