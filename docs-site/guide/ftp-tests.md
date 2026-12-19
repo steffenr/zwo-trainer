@@ -34,6 +34,7 @@ The summary shows the new FTP and how it was calculated.
 - **Use X W as my FTP** applies it: zones in watts are recalculated and your personal bests updated. An older result can still be applied later from the history.
 - **Plausibility:** if the new FTP differs from the old one by more than 15 %, a note appears before you apply it.
 - **Not completed:** if less than 95 % of the measured effort was ridden, there is no FTP. Your FTP stays unchanged and the history marks the test *Not completed*. A shortened effort would give a too-low number.
+- **No power data:** if the effort was ridden but no power arrived (the trainer or power meter lost its connection), there is no FTP either. The summary says so, your FTP stays unchanged and the test is marked *Not completed*.
 - **W/kg and VO2max** appear when your weight is set.
 
 Every result stays in the test history with its change against the previous FTP. The exact rules: [How FTP is measured](/how-it-works/ftp-evaluation).

@@ -79,8 +79,8 @@ function summaryTest(r) {
   }
   if (r?.incomplete) {
     return html`<div class="ftp-result incomplete">
-          <div><span class="k">${tHtml('effortNotCompleted')}</span></div>
-          <p>${r.incomplete.text} ${tHtml('incompleteStays', { w: cur })}${Object.keys(r.bests || {}).length > 0 && html` ${tHtml('bestsSaved')}`}</p>
+          <div><span class="k">${tHtml(r.incomplete.noPower ? 'noPowerTitle' : 'effortNotCompleted')}</span></div>
+          <p>${r.incomplete.text} ${tHtml(r.incomplete.noPower ? 'noPowerStays' : 'incompleteStays', { w: cur })}${Object.keys(r.bests || {}).length > 0 && html` ${tHtml('bestsSaved')}`}</p>
           <dl>${detailRows(r.details)}</dl>
           <p class="muted small">${tHtml('repeatFresh')}</p>
         </div>`;

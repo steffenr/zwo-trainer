@@ -59,6 +59,18 @@ function incomplete(label, e, bests = {}, extra = []) {
   };
 }
 
+/** Result for an effort that was ridden in full but recorded no power (power source lost or missing):
+ *  no FTP and an explanation, shown and saved like an incomplete effort, so nothing new is applied. */
+function noPower(label, e, bests = {}, extra = []) {
+  const Label = label[0].toUpperCase() + label.slice(1);
+  return {
+    ftp: null,
+    incomplete: { label, ridden: e.ridden, needed: e.dur, noPower: true, text: t('incNoPower', { label, Label }) },
+    details: [[Label, t('noPowerRecorded')], ...extra],
+    bests,
+  };
+}
+
 export const PROTOCOLS = [
   {
     id: 'ramp',
@@ -136,7 +148,7 @@ export const PROTOCOLS = [
       const m5 = bestAvg(samples, 300);
       const e = effort(samples, '20', 1200);
       if (!e.done) return incomplete(t('effMin', { n: 20 }), e, { m5 }, m5 ? [[t('best5min'), `${m5} W`]] : []);
-      if (!e.power) return { ftp: null, bests: { m5 } };
+      if (!e.power) return noPower(t('effMin', { n: 20 }), e, m5 ? { m5 } : {}, m5 ? [[t('best5min'), `${m5} W`]] : []);
       return { ftp: Math.round(e.power * 0.95), details: [[t('avg20min'), `${e.power} W`], ['× 0.95', '']], bests: { m20: e.power, m5 } };
     },
   },
@@ -157,12 +169,17 @@ export const PROTOCOLS = [
     evaluate: (samples) => {
       const a = effort(samples, 'a', 480);
       const b = effort(samples, 'b', 480);
-      const show = (e) => (e.done ? `${e.power} W` : e.ridden ? t('notCompletedOf', { ridden: mmss(e.ridden), dur: '8:00' }) : t('notRidden'));
+      const show = (e) => (e.done ? (e.power ? `${e.power} W` : t('noPowerRecorded')) : e.ridden ? t('notCompletedOf', { ridden: mmss(e.ridden), dur: '8:00' }) : t('notRidden'));
       const best = Math.max(a.power || 0, b.power || 0);
-      if (!best) {
+      if (!a.done && !b.done) {
         const r = incomplete(t('effMin', { n: 8 }), a.ridden >= b.ridden ? a : b);
         r.details = [[t('effortN', { n: 1 }), show(a)], [t('effortN', { n: 2 }), show(b)]];
         if (a.ridden && b.ridden) r.incomplete.text = t('neither8');
+        return r;
+      }
+      if (!best) {
+        const r = noPower(t('effMin', { n: 8 }), a.done ? a : b);
+        r.details = [[t('effortN', { n: 1 }), show(a)], [t('effortN', { n: 2 }), show(b)]];
         return r;
       }
       return { ftp: Math.round(best * 0.9), details: [[t('effortN', { n: 1 }), show(a)], [t('effortN', { n: 2 }), show(b)], [t('better090'), `${best} W`]], bests: {} };
@@ -201,6 +218,10 @@ export const PROTOCOLS = [
       if (!e20.done) {
         const extra = [['5 s', s5 ? `${s5} W` : '–'], ['1 min', m1 ? `${m1} W` : '–'], ['5 min', m5 ? `${m5} W` : '–']].filter(([, v]) => v !== '–');
         return incomplete(t('effMin', { n: 20 }), e20, Object.fromEntries(Object.entries({ s5, m1, m5 }).filter(([, v]) => v)), extra);
+      }
+      if (!m20 || !m5) {
+        const extra = [['5 s', s5], ['1 min', m1], ['5 min', m5]].filter(([, v]) => v).map(([k, v]) => [k, `${v} W`]);
+        return noPower(t('effMin', { n: 20 }), e20, Object.fromEntries(Object.entries({ s5, m1, m5 }).filter(([, v]) => v)), extra);
       }
       // Monod & Scherrer two-parameter model from the 5- and 20-minute efforts
       const cp = Math.round((m20 * 1200 - m5 * 300) / 900);
@@ -361,6 +382,8 @@ export function evaluateGeneric(samples, workout) {
   const efforts = all.filter((e) => e.done && e.power).map((e) => ({ dur: e.dur, power: e.power, ridden: e.ridden }));
   // the longest FTP-relevant effort (≥ 8 min) that was started but abandoned
   const abandoned = all.filter((e) => !e.done && e.ridden > 0 && e.dur >= 480).sort((a, b) => b.dur - a.dur)[0];
+  // the longest FTP-relevant effort that was ridden in full but recorded no power
+  const powerless = all.filter((e) => e.done && !e.power && e.dur >= 480).sort((a, b) => b.dur - a.dur)[0];
   const bests = { s5: bestAvg(samples, 5), m1: bestAvg(samples, 60), m5: bestAvg(samples, 300), m20: bestAvg(samples, 1200) };
   const details = efforts.map((e) => [e.dur >= 60 ? t('effMinShort', { n: Math.round(e.dur / 60) }) : t('effSecShort', { n: e.dur }), `${e.power} W`]);
   const long = efforts.filter((e) => e.dur >= 1140).sort((a, b) => b.power - a.power)[0];
@@ -387,6 +410,10 @@ export function evaluateGeneric(samples, workout) {
   const clean = Object.fromEntries(Object.entries(bests).filter(([, v]) => v));
   if (!ftp && abandoned) {
     const r = incomplete(t('effMin', { n: Math.round(abandoned.dur / 60) }), abandoned, clean, details);
+    return { ...r, cp, wPrime, vo2 };
+  }
+  if (!ftp && powerless) {
+    const r = noPower(t('effMin', { n: Math.round(powerless.dur / 60) }), powerless, clean, details);
     return { ...r, cp, wPrime, vo2 };
   }
   if (!ftp && hasRamp && !long && !mid) {
