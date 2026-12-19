@@ -230,8 +230,12 @@ impl Store {
         doc["profiles"][a].clone()
     }
 
+    /// Id of the active rider, read without cloning the whole profile (history, plans, tests).
     pub fn active_id(&self) -> String {
-        self.active_profile()["id"].as_str().unwrap_or_default().to_string()
+        let _g = self.lock.lock().unwrap();
+        let doc = self.load_or_fresh();
+        let a = doc["activeProfile"].as_str().unwrap_or_default();
+        doc["profiles"][a]["id"].as_str().unwrap_or_default().to_string()
     }
 
     pub fn save_profile(&self, profile: Value) -> Result<(), String> {
