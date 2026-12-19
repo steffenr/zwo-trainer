@@ -613,6 +613,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn active_id_follows_the_active_profile() {
+        let dir = tmp("active-id");
+        let s = Store::new(&dir);
+        let first = s.active_id();
+        assert!(!first.is_empty());
+        let a = s.create_profile("Anna").unwrap();
+        let anna = a["profile"]["id"].as_str().unwrap().to_string();
+        assert_eq!(s.active_id(), anna, "a new profile becomes active");
+        s.switch_profile(&first).unwrap();
+        assert_eq!(s.active_id(), first, "switching back changes the id again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn active_id_falls_back_when_active_profile_is_missing() {
+        let dir = tmp("active-id-missing");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"version":2,"activeProfile":"p_missing","profiles":{"p_1":{"id":"p_1","name":"Lena"}}}"#,
+        )
+        .unwrap();
+        let s = Store::new(&dir);
+        let id = s.active_id();
+        assert!(!id.is_empty(), "the repaired pointer names a real profile");
+        let profiles = s.app_state()["profiles"].as_array().unwrap().clone();
+        assert!(profiles.iter().any(|p| p["id"].as_str() == Some(id.as_str())), "{id} exists in profiles");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn active_id_is_empty_when_the_state_file_is_unreadable() {
+        let dir = tmp("active-id-unreadable");
+        let s = Store::new(&dir);
+        let existing = s.active_id();
+        assert!(!existing.is_empty());
+        // a directory where the file should be: exists, but can't be read or parsed as a file
+        std::fs::remove_file(dir.join("state.json")).unwrap();
+        std::fs::create_dir_all(dir.join("state.json").join("x")).unwrap();
+        let id = s.active_id(); // must not panic
+        assert_ne!(id, existing, "nothing readable, so no stored id is reported");
+        assert!(dir.join("state.json").is_dir(), "the unreadable data is left untouched");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn corrupt_copies(dir: &Path, name: &str) -> Vec<String> {
         std::fs::read_dir(dir)
             .unwrap()
