@@ -754,11 +754,15 @@ mod tests {
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
         };
         // An unsupported filesystem publishes a new workout in place (write_new) ...
-        let mut unsupported = vec![io::Error::from(io::ErrorKind::Unsupported)];
-        #[cfg(windows)]
-        unsupported.extend([1, 50].map(io::Error::from_raw_os_error));
-        #[cfg(target_os = "macos")]
-        unsupported.push(io::Error::from_raw_os_error(45));
+        let raw_codes: &[i32] = if cfg!(windows) {
+            &[1, 50]
+        } else if cfg!(target_os = "macos") {
+            &[45]
+        } else {
+            &[]
+        };
+        let unsupported = std::iter::once(io::Error::from(io::ErrorKind::Unsupported))
+            .chain(raw_codes.iter().map(|&c| io::Error::from_raw_os_error(c)));
         for failure in unsupported {
             let kind = failure.kind();
             let raw = failure.raw_os_error();
