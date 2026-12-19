@@ -1,4 +1,4 @@
-// Single-workout subset of steffenr/zwo-workout-builder. See docs/workout-builder.md.
+// Single-workout subset of steffenr/zwo-workout-builder. See docs-site/development/workout-builder.md.
 import { makeRng, clamp, hash } from './rng.js';
 import { compose } from './compose.js';
 import { fromLibrary } from './library.js';

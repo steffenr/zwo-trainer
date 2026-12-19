@@ -1,4 +1,4 @@
-// Offline weekly planning adapted from steffenr/zwo-workout-builder. See docs/workout-builder.md.
+// Offline weekly planning adapted from steffenr/zwo-workout-builder. See docs-site/development/workout-builder.md.
 import { expand, fromEngine, single, stats } from '../model.js';
 import { GOALS, RIDER_TYPES, athleteModel, levelTargets, keyList, makeWorkout, resolveStyle, sessionX } from './single.js';
 import { clamp, makeRng } from './rng.js';
