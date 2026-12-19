@@ -93,7 +93,11 @@ fn encode(doc: &Document) -> Result<String, String> {
     let meta = serde_json::to_string(doc)
         .map_err(|e| e.to_string())?
         .replace("--", "\\u002d\\u002d")
-        .replace('<', "\\u003c");
+        .replace('<', "\\u003c")
+        // serde_json already escapes control characters; U+FFFE and U+FFFF are the only other
+        // characters XML 1.0 forbids (in a free-text field such as the recipe's category).
+        .replace('\u{fffe}', "\\ufffe")
+        .replace('\u{ffff}', "\\uffff");
     if meta.len() > library::MAX_ZWO_BYTES as usize {
         return Err(INVALID.into());
     }
@@ -732,8 +736,11 @@ mod tests {
             check(|| io::Error::from_raw_os_error(1), unavailable);
             check(|| io::Error::from_raw_os_error(50), unavailable);
         }
-        #[cfg(target_os = "linux")]
-        check(|| io::ErrorKind::InvalidInput.into(), unavailable);
+        // publish_new turns renameat2's EINVAL into Unsupported (checked above); any other invalid input (a NUL byte in a path) is a real error, not an unsupported filesystem.
+        check(
+            || io::Error::new(io::ErrorKind::InvalidInput, "Bad path"),
+            "Bad path",
+        );
         #[cfg(target_os = "macos")]
         check(|| io::Error::from_raw_os_error(45), unavailable);
         check(
@@ -815,6 +822,28 @@ mod tests {
             );
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recipe_category_with_xml_forbidden_characters_roundtrips() {
+        let root = temp_root();
+        let category = "sweet\u{fffe}spot\u{ffff} -- <x> \u{b}";
+        let mut doc = sample();
+        doc.generator = Some(Recipe {
+            category: category.into(),
+            dur_min: 60,
+            intensity: 3,
+            cadence: true,
+            seed: 7,
+        });
+        let expected = json!(doc);
+        let file = save(&root, doc, None).unwrap().file;
+        let xml = fs::read_to_string(root.join(&file)).unwrap();
+        assert!(roxmltree::Document::parse(&xml).is_ok());
+        assert!(!xml.contains(['\u{fffe}', '\u{ffff}']));
+        let loaded = library::load(&root, &file).unwrap();
+        assert_eq!(json!(loaded.editor.unwrap().document), expected);
         fs::remove_dir_all(root).unwrap();
     }
 
