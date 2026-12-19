@@ -55,13 +55,54 @@ export default [
     },
   },
   {
-    name: 'planner-week', about: 'Plan setup: training week with rest and ride days, indoor/outdoor and time per day',
+    name: 'planner-rider', about: 'Plan setup step 1: FTP, weight, weekly-hours slider with its ⓘ open, structured-training pills',
+    async run(s) {
+      await s.open('#/planner');
+      await s.page.locator('[name=hours]').fill('5');
+      await s.page.getByRole('button', { name: 'More about Hours per week' }).click();
+      return '.pl-setup';
+    },
+  },
+  {
+    name: 'planner-goal', about: 'Plan setup step 2: goals, plan length until an event, Advanced with training style ⓘ and rider-type pills',
+    viewport: [1600, 1500],
+    async run(s) {
+      await s.open('#/planner');
+      await s.click('[data-act=next]');
+      await s.page.getByRole('radio', { name: /Raise FTP/ }).check();
+      await s.page.getByRole('radio', { name: 'Until an event' }).check();
+      await s.page.locator('[name=eventDate]').fill('2027-01-31');
+      await s.page.getByText('Advanced', { exact: true }).click();
+      await s.page.getByRole('button', { name: 'More about Training style' }).click();
+      await s.page.locator('[name=riderType][value=climber]').check();
+      return '.pl-setup';
+    },
+  },
+  {
+    name: 'planner-week', about: 'Plan setup step 3: training week, FTP test and test protocol pills',
     async run(s) {
       await s.open('#/planner');
       await s.click('[data-act=next]');
       await s.click('[data-act=next]');
       await s.page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+      await s.page.locator('[name=tests][value=beginning]').check();
       return '.pl-setup';
+    },
+  },
+  {
+    name: 'planner-session', about: 'Plan preview: a workout\'s details after Swap for another, with Undo',
+    viewport: [1400, 1000], scale: 2,
+    async run(s) {
+      await s.open('#/planner');
+      await s.page.locator('[name=hours]').fill('5');
+      await s.click('[data-act=next]');
+      await s.click('[data-act=next]');
+      await s.click('[data-act=next]');
+      await s.wait('[data-act=save-plan]');
+      await s.click('[data-act=inspect]');
+      await s.click('#modal [data-act=dlg-swap]');
+      await s.wait('#modal [data-act=dlg-undo]');
+      return '#modal';
     },
   },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
@@ -71,6 +112,30 @@ export default [
       await s.open('#/builder');
       await s.click('[data-act=generate]');
       await s.wait('[data-act=use]');
+    },
+  },
+  {
+    name: 'builder-advanced', about: 'Create workout → Advanced: goal, rider type and structured-training pills, hours slider, an open ⓘ',
+    rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.page.getByText('Advanced', { exact: true }).click();
+      await s.page.locator('[name=goal][value=climbing]').check();
+      await s.page.locator('[name=riderType][value=climber]').check();
+      await s.page.getByRole('button', { name: 'More about Rider type' }).click();
+      return '.b-generator';
+    },
+  },
+  {
+    name: 'builder-editor', about: 'Workout editor: chart, block list and a step with the cadence select', rider: mode('workouts'),
+    async run(s) {
+      await s.open('#/builder');
+      await s.click('[data-act=generate]');
+      await s.wait('[data-act=use]');
+      await s.click('[data-act=use]');
+      await s.wait('[data-field=cadence]');
+      await s.page.locator('.b-block').nth(2).click();
+      await s.page.locator('[data-field=cadence]').selectOption('95');
     },
   },
   {

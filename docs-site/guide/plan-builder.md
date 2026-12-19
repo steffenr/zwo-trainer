@@ -12,9 +12,13 @@ Open it with **Plans → + Create plan** (also offered in an empty library).
 
 Check your **FTP**, optional **weight**, structured-training **experience** and **weekly hours** (a 0–20 h slider in half-hour steps). The hours estimate comes from the last six weeks of your ride history; add time you train elsewhere (outdoor rides, other apps). With a weight, the summary also shows your W/kg. Changes here apply only to this plan, not to your rider settings. Select **ⓘ** next to a setting to read what it changes.
 
+<Shot name="planner-rider" alt="Step 1: FTP and weight fields, the hours-per-week slider with its explanation open, and structured-training pills" />
+
 ### 2. Goal
 
 Compare nine goals: the coloured bar under each shows which zones its key sessions focus on. Set the plan length by **Number of weeks** (drag the slider or use the arrow keys, **4–16 weeks**, 12 by default) or **Until an event**: pick the event date and the planner counts the weeks from next Monday so the last week is your event week. An event less than 4 weeks away gets the 4-week minimum; one more than 16 weeks away gets a 16-week plan and the Monday to start it. Plans still have no calendar dates: you choose when to start. *Maintenance* keeps a steady workload between recovery weeks instead of building. Under **Advanced** choose a style, intensity, rider type, focus areas (each with the zone it trains) and cadence drills.
+
+<Shot name="planner-goal" alt="Step 2: goal cards, plan length set to Until an event with the event date and the weeks it gives, and the Advanced settings with training style explained and rider type pills" />
 
 ### 3. Training week
 
@@ -35,6 +39,8 @@ Indoor, estimated outdoor and combined totals per week. Select a week's TSS bar 
 ## Swap and Undo
 
 On an indoor workout, **Swap** (in the row) or **Swap for another** (in its details) looks for a different workout of the same kind and duration with similar difficulty. The chart and totals update in place; **Undo**, in the row or the details, restores the most recently swapped workout. If nothing fits, the row says so and the workout stays. Outdoor estimates and FTP tests are fixed.
+
+<Shot name="planner-session" card alt="A workout's details after Swap for another: chart, zones and the Undo, Swap for another and Close buttons" />
 
 ## Changing your answers
 
