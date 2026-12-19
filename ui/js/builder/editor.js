@@ -94,12 +94,15 @@ const number = (label, key, value, min, max, step = 1) => html`<label>${label}
   <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" required></label>`;
 
 const RPM = Array.from({ length: 21 }, (_, k) => 30 + 5 * k);
-/** Cadence target: none or 30–130 rpm in 5 rpm steps. A value from elsewhere (an imported 92 rpm) stays as its own option. */
+/** Cadence target: none, an imported range, or 30–130 rpm in 5 rpm steps. A value from elsewhere (an imported 92 rpm) stays as its own option. */
 function cadenceField(s) {
   const cur = Number.isFinite(s.cadence) && s.cadence > 0 ? s.cadence : null;
+  const range = cur == null && Number.isFinite(s.cadenceLow) && Number.isFinite(s.cadenceHigh)
+    ? s.cadenceLow + '–' + s.cadenceHigh : null;
   const values = cur != null && !RPM.includes(cur) ? [...RPM, cur].sort((a, b) => a - b) : RPM;
   return html`<label>${s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence') + ' · rpm'}
-    <select data-field="cadence"><option value="" ${cur == null && 'selected'}>${tHtml('bNoCadence')}</option>
+    <select data-field="cadence"><option value="" ${cur == null && !range && 'selected'}>${tHtml('bNoCadence')}</option>
+      ${range && html`<option value="${range}" selected>${range}</option>`}
       ${values.map((v) => html`<option value="${v}" ${v === cur && 'selected'}>${v}</option>`)}</select></label>`;
 }
 
@@ -475,8 +478,12 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       step().duration = q('[data-field=min]').valueAsNumber * 60 + q('[data-field=sec]').valueAsNumber;
       drawMessages();
     } else if (key === 'cadence') {
-      step().cadence = el.value === '' ? null : Number(el.value);
-      delete step().cadenceLow; delete step().cadenceHigh;
+      const v = el.value === '' ? null : Number(el.value);
+      // A shown range stays until a number or "No target" is chosen.
+      if (el.value === '' || Number.isFinite(v)) {
+        step().cadence = v;
+        delete step().cadenceLow; delete step().cadenceHigh;
+      }
     } else {
       const p = el.validity.valid ? n / (watts ? ftp() : 100) : NaN;
       step()[key] = p;

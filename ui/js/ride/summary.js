@@ -9,7 +9,7 @@
 import { fmtTime, fmtDur, miniProfile, motionOK } from '../render.js';
 import { invoke } from '../ble.js';
 import { evaluateGeneric, vo2max } from '../tests.js';
-import { t } from '../i18n/index.js';
+import { t, pct } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
 import { badge } from '../components/indicators.js';
@@ -33,9 +33,8 @@ function ftpCheck(next, cur, source) {
   if (!next || !cur) return html``;
   const d = (next - cur) / cur;
   if (Math.abs(d) <= 0.15) return html``;
-  const pct = `${Math.round(Math.abs(d) * 100)} %`;
   const src = source ? tHtml('ftpSrcFrom', { name: html`<b>${source}</b>` }) : tHtml('ftpSrcRight');
-  return html`<p class="ftp-check">${tHtml(d > 0 ? 'ftpHigh' : 'ftpLow', { pct, src })}</p>`;
+  return html`<p class="ftp-check">${tHtml(d > 0 ? 'ftpHigh' : 'ftpLow', { pct: pct(Math.round(Math.abs(d) * 100)), src })}</p>`;
 }
 
 /** Count a number up (or down) to its final value once, ~0.8 s ease-out; the end text is exact. */
