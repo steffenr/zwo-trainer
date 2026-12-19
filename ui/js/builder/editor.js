@@ -91,8 +91,17 @@ function swatch(s) {
 }
 
 const number = (label, key, value, min, max, step = 1) => html`<label>${label}
-  <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}"
-    ${key === 'cadence' ? html`placeholder="${tText('plOptional')}"` : 'required'}></label>`;
+  <input type="number" data-field="${key}" value="${Number.isFinite(value) ? value : ''}" min="${min}" max="${max}" step="${step}" required></label>`;
+
+const RPM = Array.from({ length: 21 }, (_, k) => 30 + 5 * k);
+/** Cadence target: none or 30–130 rpm in 5 rpm steps. A value from elsewhere (an imported 92 rpm) stays as its own option. */
+function cadenceField(s) {
+  const cur = Number.isFinite(s.cadence) && s.cadence > 0 ? s.cadence : null;
+  const values = cur != null && !RPM.includes(cur) ? [...RPM, cur].sort((a, b) => a - b) : RPM;
+  return html`<label>${s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence') + ' · rpm'}
+    <select data-field="cadence"><option value="" ${cur == null && 'selected'}>${tHtml('bNoCadence')}</option>
+      ${values.map((v) => html`<option value="${v}" ${v === cur && 'selected'}>${v}</option>`)}</select></label>`;
+}
 
 function powerFields(s, watts) {
   const power = (k, name) => html`<div class="b-fields">
@@ -125,7 +134,7 @@ function fields(b, j, watts) {
     ${repeatHint(b.repeat)}
     ${b.steps.length > 1 && html`<div class="b-row b-tabs">${b.steps.map((x, k) => html`<button data-act="step" data-j="${k}" class="btn sm ${k === j && 'primary'}">${k+1} · ${kind(x)}</button>`)}</div>`}
     <div class="b-fields">
-      ${number(s.cadenceLow ? s.cadenceLow + '–' + s.cadenceHigh + ' rpm' : t('cadence') + ' · rpm', 'cadence', s.cadence, 1, 300)}
+      ${cadenceField(s)}
     </div>
     ${!['freeride','maxeffort'].includes(s.type) && html`<div class="b-targets">${powerFields(s, watts)}</div>`}
     <div class="b-row">${tool('split', 'bSplit', null, b.steps.length === 1 && b.repeat === 1)}</div>`;
@@ -466,7 +475,7 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
       step().duration = q('[data-field=min]').valueAsNumber * 60 + q('[data-field=sec]').valueAsNumber;
       drawMessages();
     } else if (key === 'cadence') {
-      step().cadence = el.value === '' ? null : n;
+      step().cadence = el.value === '' ? null : Number(el.value);
       delete step().cadenceLow; delete step().cadenceHigh;
     } else {
       const p = el.validity.valid ? n / (watts ? ftp() : 100) : NaN;
@@ -731,14 +740,6 @@ export function editWorkout(host, initial, { existing, copyOnly, back, persist, 
     const key = e.key.toLowerCase();
     if (!form.hidden) {
       if (key === 'escape') closeCue();
-      return;
-    }
-    if (e.target.matches('input[type=number][data-field=cadence]') && ['arrowup','arrowdown'].includes(key)) {
-      e.preventDefault();
-      const d = e.shiftKey ? 1 : 5;
-      const rpm = e.target.value === '' ? 90 : Math.round(e.target.valueAsNumber);
-      e.target.value = Math.max(1, Math.min(300, rpm + (key === 'arrowup' ? d : -d)));
-      e.target.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
     if (!e.ctrlKey && !e.metaKey) return;

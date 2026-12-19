@@ -17,7 +17,8 @@ async function open(theme, language, empty = false, builder) {
   page.on('request', (req) => assert.ok(req.url().startsWith(server.base), req.url()));
   const s = helpers(page, server.base, theme);
   await s.open();
-  const field = (name) => page.locator(`[name="${name}"]`);
+  // field(name) or, for pill and radio groups, field(name, value): one radio of the group
+  const field = (name, value) => page.locator(value == null ? `[name="${name}"]` : `[name="${name}"][value="${value}"]`);
   const act = (key) => page.locator(`[data-act="${key}"]:visible`).first();
   const next = () => act('next').press('Enter');
   const finish = async () => {
@@ -39,7 +40,7 @@ async function invalidPreferences() {
   await next();
   assert.ok(await page.getByRole('radio', { name: /General fitness/ }).isChecked());
   await page.getByText('Advanced', { exact: true }).click();
-  assert.equal(await field('riderType').inputValue(), 'allrounder');
+  assert.ok(await field('riderType', 'allrounder').isChecked());
   assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 0);
   await next();
   await next();
@@ -78,7 +79,7 @@ async function setup() {
   assert.match(await summary.innerText(), /Polarized/);
   assert.match(await summary.innerText(), /Hard/);
   assert.match(await summary.innerText(), /4 weeks/);
-  await field('riderType').selectOption('climber');
+  await field('riderType', 'climber').check();
   await page.getByRole('checkbox', { name: 'Sprint' }).check();
   await field('cadence').check();
   assert.match(await summary.innerText(), /Climber/);
@@ -87,8 +88,8 @@ async function setup() {
   await field('cadence').uncheck();
   assert.doesNotMatch(await summary.innerText(), /cadence drills/);
   await next();
-  await field('tests').selectOption('both');
-  await field('protocol').selectOption('20min');
+  await field('tests', 'both').check();
+  await field('protocol', '20min').check();
   await radio('Saturday · Outdoor').press('Space');
   assert.equal(await button('Thursday · +15 min').getAttribute('title'), 'Thursday · +15 min');
   await button('Thursday · +15 min').press('Enter');
@@ -225,11 +226,12 @@ async function recovery() {
   await act('undo').waitFor();
   const swapped = await review();
   await act('back').click();
-  await field('tests').selectOption('both');
-  await field('protocol').selectOption('20min');
+  await field('tests', 'both').check();
+  await field('protocol', '20min').check();
   assert.ok(await restore.isVisible());
-  await field('tests').selectOption('off');
+  await field('tests', 'off').check();
   assert.ok(await restore.isHidden());
+  assert.ok(await page.getByRole('group', { name: 'Test protocol' }).isHidden());
   await next();
   assert.equal(await review(), swapped);
   await act('back').click();
@@ -382,11 +384,11 @@ async function workflow() {
   const add = page.getByRole('button', { name: 'Saturday · +15 min' });
   await add.click();
   await add.click();
-  await field('tests').selectOption('both');
-  await field('protocol').selectOption('20min');
+  await field('tests', 'both').check();
+  await field('protocol', '20min').check();
   assert.ok(await act('next').isDisabled());
   assert.match(await page.getByRole('status').filter({ hasText: '75 min' }).first().innerText(), /75 min/);
-  await field('tests').selectOption('off');
+  await field('tests', 'off').check();
   const generate = performance.now();
   await next();
   await act('save-plan').waitFor();
@@ -519,8 +521,8 @@ async function matrix(language, theme) {
   const add = page.getByRole('button', { name: /\+15 min/ });
   await add.press('Enter');
   await add.press('Enter');
-  await field('tests').selectOption('both');
-  await field('protocol').selectOption('ramp-lite');
+  await field('tests', 'both').check();
+  await field('protocol', 'ramp-lite').check();
   await fit();
   await next();
   await act('save-plan').waitFor();
@@ -610,7 +612,7 @@ async function refreshError() {
   await act('create-plan').click();
   await next();
   await next();
-  await field('tests').selectOption('beginning');
+  await field('tests', 'beginning').check();
   await page.route('**/engine/data.json', (route) => route.fulfill({ body: 'invalid' }), { times: 1 });
   await next();
   await page.getByText(/Could not generate/).first().waitFor();

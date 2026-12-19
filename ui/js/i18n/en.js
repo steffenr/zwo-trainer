@@ -89,6 +89,7 @@ export const en = {
   bType: 'Workout type',
   bDuration: 'Duration',
   bMinuteStep: '5-minute steps',
+  bNoCadence: 'No target',
   bGoal: 'Goal',
   bRider: 'Rider type',
   bExperience: 'Structured training',

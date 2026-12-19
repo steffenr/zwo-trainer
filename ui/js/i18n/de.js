@@ -88,6 +88,7 @@ export const de = {
   bType: 'Trainingsart',
   bDuration: 'Dauer',
   bMinuteStep: '5-Minuten-Schritte',
+  bNoCadence: 'Keine Vorgabe',
   bGoal: 'Trainingsziel',
   bRider: 'Fahrertyp',
   bExperience: 'Trainingserfahrung',

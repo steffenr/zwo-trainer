@@ -91,11 +91,9 @@ async function checkShortcuts({ page, s, button, click, name }) {
   await name.press('ControlOrMeta+z');
   assert.equal(await blocks.count(), 1);
   const power = page.getByRole('spinbutton', { name: 'Power · % FTP' });
-  const cadence = page.getByRole('spinbutton', { name: 'Cadence' });
+  const cadence = page.getByRole('combobox', { name: 'Cadence' });
   await power.press('Meta+d');
-  await power.press('ControlOrMeta+a');
-  await power.press('ControlOrMeta+c');
-  await cadence.press('ControlOrMeta+v');
+  await cadence.selectOption('75');
   assert.equal(await cadence.inputValue(), '75');
   await cadence.press('ControlOrMeta+z');
   assert.equal(await cadence.inputValue(), '');
@@ -203,7 +201,7 @@ async function checkSawtooth({ page, s, button, click, name }) {
   await click('Delete');
 
   await click('+ Sawtooth');
-  await field('Cadence · rpm').fill('90');
+  await page.getByRole('combobox', { name: 'Cadence · rpm' }).selectOption('90');
   await click('Add message');
   await page.getByRole('textbox', { name: 'Message' }).fill('Climb!');
   await field('Seconds').fill('10');
@@ -220,7 +218,7 @@ async function checkSawtooth({ page, s, button, click, name }) {
   assert.ok(await page.getByText('Climb!', { exact: true }).isVisible());
   await click('Ungroup');
   await click(/3 Ramp/);
-  assert.equal(await field('Cadence · rpm').inputValue(), '90');
+  assert.equal(await page.getByRole('combobox', { name: 'Cadence · rpm' }).inputValue(), '90');
   assert.ok(await page.getByText('Climb!', { exact: true }).isVisible());
   await field('End · % FTP').fill('80');
   assert.ok(await selected(/3 Ramp.*100% → 80%/).isVisible());
@@ -674,15 +672,14 @@ async function checkPowerUnits(browser, base) {
     }
   }
   const start = field('Start · W'), end = field('End · W');
-  const cadence = field('Cadence · rpm');
-  for (const [from, key, to] of [
-    [93, 'ArrowUp', 98], [93, 'ArrowDown', 88], [93, 'Shift+ArrowUp', 94],
-    [3, 'ArrowDown', 1], [298, 'ArrowUp', 300],
-  ]) {
-    await cadence.fill(String(from));
-    await cadence.press(key);
-    assert.equal(await cadence.inputValue(), String(to));
-  }
+  // cadence: no target or 30–130 rpm in 5 rpm steps
+  const cadence = page.getByRole('combobox', { name: 'Cadence · rpm' });
+  const rpm = Array.from({ length: 21 }, (_, k) => String(30 + 5 * k));
+  assert.deepEqual(await cadence.locator('option').evaluateAll((o) => o.map((x) => x.value)), ['', ...rpm]);
+  assert.equal(await cadence.locator('option').first().innerText(), 'No target');
+  await cadence.selectOption('95');
+  assert.equal(await cadence.inputValue(), '95');
+  await cadence.selectOption('');
   await start.fill('0');
   await end.fill('1250');
   assert.ok(await save.isEnabled());

@@ -30,3 +30,20 @@ details.adv {
   & li { margin: 4px 0; }
 }
 .ok-text { color: var(--ok); font-weight: 600; }
+
+/* pill choices (pills() in js/components/forms.js): native radios as a wrapping row of pills; the input
+   covers its pill, so a click anywhere on it selects. Selected: accent border, tint and text, like the radio cards. */
+.pills {
+  border: 0; margin: 0; padding: 0; min-width: 0;
+  & legend { padding: 0; margin-bottom: 8px; }
+  & .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  & label {
+    position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface);
+    color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; line-height: 1.25;
+    transition: background-color .15s, border-color .15s, color .15s;
+    &:hover { background: var(--surface-2); color: var(--text); }
+    &:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  }
+  & input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+}

@@ -107,6 +107,9 @@ export function stats({ segments, duration }, ftp) {
     avg: Math.round(total * ftp / (duration || 1)), kj: Math.round(total * ftp / 1000) };
 }
 
+/** Usual weekly hours on the hours sliders' half-hour scale (0–20 h; 4 when unknown). */
+export const halfHours = (h) => Math.min(20, Math.max(0, Math.round((Number.isFinite(h) ? h : 4) * 2) / 2));
+
 export function weeklyHours(history, now = Date.now()) {
   const secs = history.reduce((n, h) => {
     const age = now - Date.parse(h.at);

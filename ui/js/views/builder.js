@@ -8,8 +8,9 @@ import { selectCustomWorkouts } from './library.js';
 import { intensityChoices, focusChoices, fileInPlan, CATEGORY_ZONE as categories } from './parts.js';
 import { html, mount, raw, tHtml, tText } from '../html.js';
 import { t } from '../i18n/index.js';
-import { miniProfile, fmtTime, ZONES } from '../render.js';
-import { fromWorkout, stats, weeklyHours, variants } from '../builder/model.js';
+import { miniProfile, fmtTime, fmtDur, ZONES } from '../render.js';
+import { pills } from '../components/forms.js';
+import { fromWorkout, stats, weeklyHours, halfHours, variants } from '../builder/model.js';
 import { editWorkout } from '../builder/editor.js';
 import { detachDraft, loadDraft, storeDraft } from '../builder/drafts.js';
 import { engineData } from '../builder/engine/data.js';
@@ -17,18 +18,19 @@ import { buildSingle, GOALS, RIDER_TYPES, WEAKNESSES } from '../builder/engine/s
 
 const label = (v) => t(`builder.${v}`);
 
-function options(values, selected) {
-  return values.map((v) => html`<option value="${v}" ${v === selected && 'selected'}>${label(v)}</option>`);
+/** Pills for one of the generator's choices; an unknown stored value selects the first. */
+function choice(name, key, values, current) {
+  return pills(name, tHtml(key), values.map((v) => [v, label(v)]), values.includes(current) ? current : values[0]);
 }
 
 function generator() {
   const p = state.settings.builder || {};
   const category = Object.hasOwn(categories, p.category) ? p.category : 'auto';
   const duration = html`value="${p.durMin ?? 60}" min="30" max="180" step="5" aria-labelledby="b-minutes"`;
-  const hours = weeklyHours(state.history || []);
+  const usual = weeklyHours(state.history || []);
+  const hours = halfHours(usual ?? p.hours);
   const bests = [['s5', '5 s'], ['m1', '1 min'], ['m5', '5 min'], ['m20', '20 min']]
     .filter(([k]) => state.settings.bests?.[k]).map(([k, time]) => time + ' · ' + state.settings.bests[k] + ' W');
-  const select = (name, key, values, current) => html`<label>${tHtml(key)}<select name="${name}">${options(values, current)}</select></label>`;
   return html`<form class="card b-generator">
     <div class="b-row"><h2>${tHtml('bGenerate')}</h2><span class="grow"></span>
       <span class="meta">${state.name} · ${ftp()} W FTP${weight() && html` · ${weight()} kg`}</span></div>
@@ -44,12 +46,15 @@ function generator() {
     </div>
     ${intensityChoices(p.intensity)}
     <details><summary>${tHtml('advanced')}</summary>
-      <div class="b-fields">
-        ${select('goal', 'bGoal', Object.keys(GOALS), p.goal)}
-        ${select('riderType', 'bRider', Object.keys(RIDER_TYPES), p.riderType)}
-        ${select('years', 'bExperience', ['new','one','two','many'], p.years || 'one')}
-        <label>${tHtml('bHours')}<input type="number" name="hours" value="${hours ?? p.hours ?? 4}" min="0" max="168" step="0.1" required>
-          <small class="muted">${tHtml(hours == null ? 'bNoHistory' : 'bHistory')}</small></label>
+      ${choice('goal', 'bGoal', Object.keys(GOALS), p.goal)}
+      ${choice('riderType', 'bRider', Object.keys(RIDER_TYPES), p.riderType)}
+      ${choice('years', 'bExperience', ['new', 'one', 'two', 'many'], p.years || 'one')}
+      <div class="b-duration b-slider">
+        <label for="b-hours">${tHtml('bHours')}</label>
+        0 <input id="b-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${hours}"
+          aria-valuetext="${fmtDur(hours * 3600)}" aria-describedby="b-hours-hint"> 20 h
+        <output for="b-hours">${fmtDur(hours * 3600)}</output>
+        <small id="b-hours-hint" class="muted">${tHtml(usual == null ? 'bNoHistory' : 'bHistory')}</small>
       </div>
       ${bests.length > 0 && html`<p class="meta">${tHtml('personalBests')} · ${bests.join(' / ')}</p>`}
       ${focusChoices(WEAKNESSES, Array.isArray(p.weaknesses) ? p.weaknesses : [])}
@@ -206,10 +211,14 @@ export function renderBuilder(host, file) {
       changed = true;
       $('.b-results', host).replaceChildren();
       button.textContent = t('bSuggest');
-      $('details fieldset', form).hidden = form.elements.category.value !== 'auto';
+      $('.b-focus', form).hidden = form.elements.category.value !== 'auto';
     };
-    const slider = $('input[type=range]', form), minutes = form.elements.durMin;
+    const slider = $('input[type=range]:not([name])', form), minutes = form.elements.durMin;
     form.oninput = ({ target }) => {
+      if (target.name === 'hours') {
+        target.setAttribute('aria-valuetext', fmtDur(+target.value * 3600));
+        $('output', target.parentElement).textContent = fmtDur(+target.value * 3600);
+      }
       if (target === slider) minutes.value = slider.value;
       if (target === minutes && minutes.validity.valid) slider.value = minutes.value;
       update();

@@ -8,12 +8,7 @@
   & details .pl-four { margin-top: 14px; }
   & .pl-goals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   & .pl-goals small { display: block; margin-top: 3px; font-size: var(--fs-xs); font-weight: 400; color: var(--text-2); }
-  /* slider rows (hours, weeks): label · min · range · max · value; a hint spans the row below */
-  & .pl-slider {
-    grid-template-columns: auto auto 1fr auto minmax(90px, auto);
-    & output { color: var(--text); font-weight: 600; font-size: var(--fs-md); }
-    & small { grid-column: 1 / -1; margin-top: -6px; font-size: var(--fs-xs); }
-  }
+  & .pl-tests { display: grid; gap: 16px; }
   & .pl-length {
     display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0;
     & legend { float: left; width: 100%; margin: 0; }
