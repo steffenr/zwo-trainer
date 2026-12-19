@@ -54,6 +54,16 @@ export default [
       await s.wait('[data-act=save-plan]');
     },
   },
+  {
+    name: 'planner-week', about: 'Plan setup: training week with rest and ride days, indoor/outdoor and time per day',
+    async run(s) {
+      await s.open('#/planner');
+      await s.click('[data-act=next]');
+      await s.click('[data-act=next]');
+      await s.page.getByRole('radio', { name: 'Saturday · Outdoor' }).check();
+      return '.pl-setup';
+    },
+  },
   { name: 'plan', about: 'Plan page of Base Builder 6wk with weeks, progress and description', async run(s) { await s.open('#/plan/base-builder-6wk'); } },
   {
     name: 'builder', about: 'Create workout with type, duration, intensity and three suggestions', rider: mode('workouts'),
