@@ -60,6 +60,24 @@ jobs:
       - name: Markup writes go through html`` / mount()
         run: node scripts/check-html.mjs
 
+  # The docs site (VitePress, docs-site/). The build fails on dead links, so a broken link fails
+  # the pull request instead of the release's Pages deploy.
+  docs:
+    name: docs build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+      - name: Build (fails on dead links)
+        working-directory: docs-site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
   check:
     name: check (${{ matrix.os }})
     strategy:
