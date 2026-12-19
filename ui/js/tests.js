@@ -40,11 +40,20 @@ export const COMPLETE = 0.95;
 const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
 
 /** Power of one tagged effort: { power, ridden, dur, done }. power is only set when the effort was
- *  completed — an abandoned effort must never turn into a (too low) FTP. */
+ *  completed — an abandoned effort must never turn into a (too low) FTP. Only the longest contiguous
+ *  run of the tag counts: a rider can jump back into a finished measured block and ride it again
+ *  (`go()` in ride/ride.js only blocks skips inside the block being ridden), and that second pass
+ *  must neither complete the effort nor mix into its average. */
 export function effort(samples, tag, dur) {
-  const ridden = samples.filter((s) => s.measure === tag).length;
+  let run = [], longest = [];
+  for (const s of samples) {
+    if (s.measure === tag) run.push(s);
+    else { if (run.length > longest.length) longest = run; run = []; }
+  }
+  if (run.length > longest.length) longest = run;
+  const ridden = longest.length;
   const done = ridden >= dur * COMPLETE;
-  return { ridden, dur, done, power: done ? bestAvg(samples, Math.min(dur, ridden), (s) => s.measure === tag) : null };
+  return { ridden, dur, done, power: done ? bestAvg(longest, Math.min(dur, ridden)) : null };
 }
 
 /** Result for a test whose FTP effort was not completed: no FTP, an explanation, bests kept. */

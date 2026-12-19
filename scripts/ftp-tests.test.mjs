@@ -65,6 +65,18 @@ test('effort: stops inside the effort count as 0 W', () => {
   assert.equal(effort(s, 'e', 100).power, 270);
 });
 
+test('effort: the same effort ridden twice counts once, as its longest run', () => {
+  // Jump back into a finished measured block and ride it again: two 10-minute blocks of tag '20'.
+  const halves = effort(samples([600, 300, '20'], [300, 120], [600, 300, '20']), '20', 1200);
+  assert.equal(halves.ridden, 600);
+  assert.equal(halves.done, false);
+  assert.equal(halves.power, null);
+  // A complete effort followed by a harder second pass keeps the first run's average.
+  const again = effort(samples([1200, 300, '20'], [300, 120], [600, 400, '20']), '20', 1200);
+  assert.equal(again.done, true);
+  assert.equal(again.power, 300);
+});
+
 // ------------------------------------------------------------------ built-in protocols
 
 test('every protocol, ridden at its targets, gives an FTP from its own tagged efforts', () => {
