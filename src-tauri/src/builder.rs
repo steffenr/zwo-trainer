@@ -145,7 +145,8 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                 "maxeffort" => "MaxEffort",
                 _ => return Err(INVALID.into()),
             };
-            write!(group, "    <{tag} Duration=\"{}\"", step.duration).unwrap();
+            write!(group, "    <{tag} Duration=\"{}\"", step.duration)
+                .expect("writing to a String cannot fail");
             match (tag, step.p0, step.p1) {
                 ("FreeRide" | "MaxEffort", None, None) => (),
                 ("FreeRide" | "MaxEffort", _, _) => return Err(INVALID.into()),
@@ -154,18 +155,22 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                         if a != b {
                             return Err(INVALID.into());
                         }
-                        write!(group, " Power=\"{a}\"").unwrap();
+                        write!(group, " Power=\"{a}\"")
+                            .expect("writing to a String cannot fail");
                     } else {
-                        write!(group, " PowerLow=\"{a}\" PowerHigh=\"{b}\"").unwrap();
+                        write!(group, " PowerLow=\"{a}\" PowerHigh=\"{b}\"")
+                            .expect("writing to a String cannot fail");
                     }
                 }
                 _ => return Err(INVALID.into()),
             }
             match (step.cadence_low, step.cadence_high, step.cadence) {
                 (Some(l), Some(h), _) if l > 0 && l <= h && h <= 300 => {
-                    write!(group, " CadenceLow=\"{l}\" CadenceHigh=\"{h}\"").unwrap()
+                    write!(group, " CadenceLow=\"{l}\" CadenceHigh=\"{h}\"")
+                        .expect("writing to a String cannot fail")
                 }
-                (None, None, Some(c @ 1..=300)) => write!(group, " Cadence=\"{c}\"").unwrap(),
+                (None, None, Some(c @ 1..=300)) => write!(group, " Cadence=\"{c}\"")
+                    .expect("writing to a String cannot fail"),
                 (None, None, None) => (),
                 _ => return Err(INVALID.into()),
             }
@@ -191,9 +196,9 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                         cue.t,
                         escape(&cue.msg)
                     )
-                    .unwrap();
+                    .expect("writing to a String cannot fail");
                 }
-                writeln!(group, "    </{tag}>").unwrap();
+                writeln!(group, "    </{tag}>").expect("writing to a String cannot fail");
             }
         }
         if group.len() > (limit - xml.len().min(limit)) / block.repeat as usize {
@@ -345,7 +350,7 @@ pub(crate) fn filename(name: &str) -> String {
     stem
 }
 
-pub fn save(root: &Path, doc: Document, source: Option<Source>) -> Result<Saved, String> {
+pub fn save(root: &Path, doc: &Document, source: Option<Source>) -> Result<Saved, String> {
     save_with(
         root,
         doc,
@@ -356,8 +361,8 @@ pub fn save(root: &Path, doc: Document, source: Option<Source>) -> Result<Saved,
     )
 }
 
-fn publish_error(e: io::Error) -> String {
-    if unsupported(&e) {
+fn publish_error(e: &io::Error) -> String {
+    if unsupported(e) {
         "Cannot publish workout safely.".into()
     } else {
         e.to_string()
@@ -380,13 +385,13 @@ fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn save_with(
     root: &Path,
-    doc: Document,
+    doc: &Document,
     source: Option<Source>,
     write: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<Saved, String> {
-    let xml = encode(&doc)?;
+    let xml = encode(doc)?;
     roxmltree::Document::parse(&xml).map_err(|_| INVALID)?;
     let workout = zwo::parse(&xml)?;
     let _lock = WRITER.lock().map_err(|_| "Cannot save workout.")?;
@@ -433,7 +438,7 @@ fn save_with(
             }
             .map_err(|e| match e.kind() {
                 io::ErrorKind::NotFound => CHANGED.into(),
-                _ => publish_error(e),
+                _ => publish_error(&e),
             })?;
             // Check what we actually moved. Neither publication nor rollback may replace a newcomer.
             let regular = || recovery.symlink_metadata().is_ok_and(|m| m.is_file());
@@ -444,7 +449,7 @@ fn save_with(
             let unchanged =
                 || regular() && library::read_workout(&recovery).is_ok_and(|xml| xml == current);
             let result = if unchanged() {
-                publish_file(&tmp, &path).map_err(publish_error)
+                publish_file(&tmp, &path).map_err(|e| publish_error(&e))
             } else {
                 Err(CHANGED.into())
             };
@@ -483,7 +488,7 @@ fn save_with(
             match published {
                 Ok(()) => return Ok(format!("{folder}/{leaf}")),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(publish_error(e)),
+                Err(e) => return Err(publish_error(&e)),
             }
         }
         unreachable!()
@@ -514,7 +519,7 @@ mod tests {
 
     fn save_with_link(
         root: &Path,
-        doc: Document,
+        doc: &Document,
         source: Option<Source>,
         link: impl Fn(&Path, &Path) -> io::Result<()>,
     ) -> Result<Saved, String> {
@@ -530,11 +535,11 @@ mod tests {
     #[test]
     fn update_without_hard_links_keeps_the_path_and_checks_the_revision() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
         let stale = library::load(&root, &file).unwrap().editor.unwrap().source;
         edit.document.name = "Renamed".into();
-        let saved = save_with_link(&root, edit.document, Some(edit.source), no_links).unwrap();
+        let saved = save_with_link(&root, &edit.document, Some(edit.source), no_links).unwrap();
         assert_eq!(saved.file, file);
         let loaded = library::load(&root, &file).unwrap();
         assert_eq!(loaded.workout.name, "Renamed");
@@ -542,7 +547,7 @@ mod tests {
         assert_eq!(loaded.editor.unwrap().source.file, file);
         let bytes = fs::read(root.join(&file)).unwrap();
         assert_eq!(
-            save_with_link(&root, sample(), Some(stale), no_links).unwrap_err(),
+            save_with_link(&root, &sample(), Some(stale), no_links).unwrap_err(),
             CHANGED
         );
         assert_eq!(fs::read(root.join(&file)).unwrap(), bytes);
@@ -553,7 +558,7 @@ mod tests {
     /// The state a crash during an update leaves behind: the original was moved aside to
     /// `.{uuid}.recovery`, and the new file was never published under the original name.
     fn orphaned_update(root: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
-        let path = root.join(save(root, sample(), None).unwrap().file);
+        let path = root.join(save(root, &sample(), None).unwrap().file);
         let bytes = fs::read(&path).unwrap();
         let recovery = root
             .join(FOLDER)
@@ -610,10 +615,10 @@ mod tests {
     #[test]
     fn update_offers_a_copy_when_the_source_disappears_during_publication() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let path = root.join(&file);
         let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-        let error = save_with_link(&root, sample(), Some(source), |_, _| {
+        let error = save_with_link(&root, &sample(), Some(source), |_, _| {
             fs::remove_file(&path)?;
             Err(io::ErrorKind::Unsupported.into())
         })
@@ -627,11 +632,11 @@ mod tests {
     fn update_does_not_report_a_recovery_file_removed_during_publication() {
         for succeeds in [true, false] {
             let root = temp_root();
-            let file = save(&root, sample(), None).unwrap().file;
+            let file = save(&root, &sample(), None).unwrap().file;
             let path = root.join(&file);
             let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
             edit.document.name = "Revised".into();
-            let result = save_with_link(&root, edit.document, Some(edit.source), |from, to| {
+            let result = save_with_link(&root, &edit.document, Some(edit.source), |from, to| {
                 if to == path {
                     fs::remove_file(from.with_extension("recovery"))?;
                     if !succeeds {
@@ -656,13 +661,13 @@ mod tests {
     fn update_reports_the_original_when_cleanup_is_blocked() {
         use std::os::windows::fs::OpenOptionsExt;
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let path = root.join(&file);
         let original = fs::read(&path).unwrap();
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
         edit.document.name = "Revised".into();
         let lock = std::cell::OnceCell::new();
-        let saved = save_with_link(&root, edit.document, Some(edit.source), |from, to| {
+        let saved = save_with_link(&root, &edit.document, Some(edit.source), |from, to| {
             if to == path {
                 let handle = fs::OpenOptions::new()
                     .read(true)
@@ -682,12 +687,12 @@ mod tests {
     #[test]
     fn update_keeps_changes_written_through_an_open_handle_during_replacement() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let path = root.join(&file);
         let handle = fs::OpenOptions::new().write(true).open(&path).unwrap();
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
         edit.document.name = "Revised".into();
-        let saved = save_with_link(&root, edit.document, Some(edit.source), |_, to| {
+        let saved = save_with_link(&root, &edit.document, Some(edit.source), |_, to| {
             if to == path {
                 handle.set_len(0)?;
                 (&handle).write_all(b"Another app")?;
@@ -711,14 +716,14 @@ mod tests {
             ("rollback", None),
         ] {
             let root = temp_root();
-            let file = save(&root, sample(), None).unwrap().file;
+            let file = save(&root, &sample(), None).unwrap().file;
             let path = root.join(&file);
             let original = fs::read(&path).unwrap();
             let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
             edit.document.name = "Revised".into();
             let error = save_with(
                 &root,
-                edit.document,
+                &edit.document,
                 Some(edit.source),
                 Write::write_all,
                 no_links,
@@ -749,11 +754,11 @@ mod tests {
     fn update_never_overwrites_a_concurrent_creation() {
         for link in [hard_link, no_links] {
             let root = temp_root();
-            let file = save(&root, sample(), None).unwrap().file;
+            let file = save(&root, &sample(), None).unwrap().file;
             let path = root.join(&file);
             let original = fs::read(&path).unwrap();
             let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-            let error = save_with_link(&root, sample(), Some(source), |from, to| {
+            let error = save_with_link(&root, &sample(), Some(source), |from, to| {
                 if to == path && from.extension().unwrap() == "tmp" {
                     fs::File::create_new(to)?.write_all(b"Another app")?;
                 }
@@ -778,10 +783,10 @@ mod tests {
     fn update_restores_a_file_changed_just_before_publication() {
         for link in [hard_link, no_links] {
             let root = temp_root();
-            let file = save(&root, sample(), None).unwrap().file;
+            let file = save(&root, &sample(), None).unwrap().file;
             let path = root.join(&file);
             let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-            let error = save_with_link(&root, sample(), Some(source), |from, to| {
+            let error = save_with_link(&root, &sample(), Some(source), |from, to| {
                 if to != path {
                     fs::write(&path, b"Another app")?;
                 }
@@ -798,10 +803,10 @@ mod tests {
     #[test]
     fn new_workouts_and_copies_publish_exclusively_without_hard_links() {
         let root = temp_root();
-        let saved = save_with_link(&root, sample(), None, no_links).unwrap();
+        let saved = save_with_link(&root, &sample(), None, no_links).unwrap();
         let original = fs::read(root.join(&saved.file)).unwrap();
         let competitor = root.join("My Workouts/A -- _B_ & C (2).zwo");
-        let copy = save_with_link(&root, sample(), None, |from, to| {
+        let copy = save_with_link(&root, &sample(), None, |from, to| {
             if to == competitor {
                 fs::File::create_new(to)?.write_all(b"Another app")?;
             }
@@ -828,7 +833,7 @@ mod tests {
         let root = temp_root();
         save_with(
             &root,
-            sample(),
+            &sample(),
             None,
             Write::write_all,
             no_links,
@@ -849,7 +854,7 @@ mod tests {
         let root = temp_root();
         let unavailable = "Cannot publish workout safely.";
         let check = |failure: fn() -> io::Error, expected: &str| {
-            let result = save_with(&root, sample(), None, Write::write_all, no_links, |_, _| {
+            let result = save_with(&root, &sample(), None, Write::write_all, no_links, |_, _| {
                 Err(failure())
             });
             assert_eq!(result.unwrap_err(), expected);
@@ -868,7 +873,7 @@ mod tests {
         for failure in unsupported {
             let kind = failure.kind();
             let raw = failure.raw_os_error();
-            let saved = save_with(&root, sample(), None, Write::write_all, no_links, |_, _| {
+            let saved = save_with(&root, &sample(), None, Write::write_all, no_links, |_, _| {
                 Err(raw.map_or(kind.into(), io::Error::from_raw_os_error))
             })
             .unwrap();
@@ -884,12 +889,12 @@ mod tests {
             fs::remove_file(root.join(&saved.file)).unwrap();
         }
         // ... but never replaces a workout in place: updates still refuse.
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let original = fs::read(root.join(&file)).unwrap();
         let edit = library::load(&root, &file).unwrap().editor.unwrap();
         let result = save_with(
             &root,
-            edit.document,
+            &edit.document,
             Some(edit.source),
             Write::write_all,
             no_links,
@@ -921,7 +926,7 @@ mod tests {
         let root = temp_root();
         let error = save_with(
             &root,
-            sample(),
+            &sample(),
             None,
             |file, bytes| {
                 file.write_all(&bytes[..8])?;
@@ -936,7 +941,7 @@ mod tests {
             io::Error::from(io::ErrorKind::StorageFull).to_string()
         );
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
-        let saved = save(&root, sample(), None).unwrap();
+        let saved = save(&root, &sample(), None).unwrap();
         let loaded = library::load(&root, &saved.file).unwrap();
         assert_eq!(json!(loaded.workout), json!(saved.workout));
         fs::remove_dir_all(root).unwrap();
@@ -945,12 +950,12 @@ mod tests {
     #[test]
     fn failed_links_preserve_the_original_and_clean_up_staging_files() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let path = root.join(&file);
         let original = fs::read(&path).unwrap();
         for update in [false, true] {
             let source = library::load(&root, &file).unwrap().editor.unwrap().source;
-            let error = save_with_link(&root, sample(), update.then_some(source), |from, to| {
+            let error = save_with_link(&root, &sample(), update.then_some(source), |from, to| {
                 if update && (to != path || from.extension().unwrap() == "recovery") {
                     return fs::hard_link(from, to);
                 }
@@ -979,7 +984,7 @@ mod tests {
             let mut doc = sample();
             doc.name.push(ch);
             assert_eq!(
-                save(&root, doc, None).unwrap_err(),
+                save(&root, &doc, None).unwrap_err(),
                 "Remove unsupported characters from the workout title."
             );
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
@@ -1000,7 +1005,7 @@ mod tests {
             seed: 7,
         });
         let expected = json!(doc);
-        let file = save(&root, doc, None).unwrap().file;
+        let file = save(&root, &doc, None).unwrap().file;
         let xml = fs::read_to_string(root.join(&file)).unwrap();
         assert!(roxmltree::Document::parse(&xml).is_ok());
         assert!(!xml.contains(['\u{fffe}', '\u{ffff}']));
@@ -1012,7 +1017,7 @@ mod tests {
     #[test]
     fn forbidden_message_keeps_original_until_corrected() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let original = fs::read(root.join(&file)).unwrap();
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
         edit.document.blocks[0].steps[1].texts.push(Cue {
@@ -1020,7 +1025,7 @@ mod tests {
             msg: "\u{b}Go!".into(),
         });
         assert_eq!(
-            save(&root, edit.document, Some(edit.source)).unwrap_err(),
+            save(&root, &edit.document, Some(edit.source)).unwrap_err(),
             "Remove unsupported characters from message 1 in block 1, step 2."
         );
         assert_eq!(fs::read(root.join(&file)).unwrap(), original);
@@ -1034,7 +1039,7 @@ mod tests {
             msg: text.into(),
         });
         let expected = json!(edit.document);
-        save(&root, edit.document, Some(edit.source)).unwrap();
+        save(&root, &edit.document, Some(edit.source)).unwrap();
         let loaded = library::load(&root, &file).unwrap();
         assert_eq!(json!(loaded.editor.unwrap().document), expected);
         assert_eq!(loaded.workout.name, text);
@@ -1053,7 +1058,7 @@ mod tests {
         }))
         .unwrap();
         let expected = json!(doc);
-        let saved = save(&root, doc, None).unwrap();
+        let saved = save(&root, &doc, None).unwrap();
         let xml = fs::read_to_string(root.join(&saved.file)).unwrap();
         assert_eq!(xml.matches("<Ramp ").count(), 3);
         let loaded = library::load(&root, &saved.file).unwrap();
@@ -1078,7 +1083,7 @@ mod tests {
             let destination = if shared { variant } else { FOLDER };
             let mut doc = sample();
             doc.name = "Original".into();
-            let file = save(&root, doc, None).unwrap().file;
+            let file = save(&root, &doc, None).unwrap().file;
             assert_eq!(file, format!("{destination}/Original.zwo"));
             if !shared {
                 let other = format!("{variant}/Original.zwo");
@@ -1086,7 +1091,7 @@ mod tests {
                 assert!(library::load(&root, &other).unwrap().editor.is_none());
                 let mut source = library::load(&root, &file).unwrap().editor.unwrap().source;
                 source.file = other;
-                assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
+                assert_eq!(save(&root, &sample(), Some(source)).unwrap_err(), CHANGED);
             }
             let cache = library::Cache::default();
             let scan = cache.scan(&root);
@@ -1107,7 +1112,7 @@ mod tests {
             assert_eq!(edit.source.file, file);
             edit.document.name = "Revised".into();
             assert_eq!(
-                save(&root, edit.document, Some(edit.source)).unwrap().file,
+                save(&root, &edit.document, Some(edit.source)).unwrap().file,
                 file
             );
             cache.invalidate(&root.join(&file));
@@ -1125,7 +1130,7 @@ mod tests {
     #[test]
     fn changing_library_root_reclassifies_the_same_workout() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let cache = library::Cache::default();
         let folder = root.join(FOLDER);
         assert!(!cache.scan(&folder).singles[0].built);
@@ -1142,9 +1147,9 @@ mod tests {
     #[test]
     fn roundtrip_copy_and_conflict() {
         let root = temp_root();
-        let saved = save(&root, sample(), None).unwrap();
+        let saved = save(&root, &sample(), None).unwrap();
         let file = saved.file;
-        assert_ne!(file, save(&root, sample(), None).unwrap().file);
+        assert_ne!(file, save(&root, &sample(), None).unwrap().file);
         let w = library::load(&root, &file).unwrap();
         assert_eq!(json!(saved.workout), json!(w.workout));
         assert_eq!(w.workout.name, "A -- <B> & C");
@@ -1158,7 +1163,7 @@ mod tests {
         assert_eq!(json!(edit.document), json!(sample()));
         let mut d = edit.document;
         d.name = "Updated".into();
-        assert_eq!(save(&root, d, Some(edit.source)).unwrap().file, file);
+        assert_eq!(save(&root, &d, Some(edit.source)).unwrap().file, file);
         let old = library::load(&root, &file).unwrap().editor.unwrap();
         assert_eq!(old.document.name, "Updated");
         let path = root.join(&file);
@@ -1168,7 +1173,7 @@ mod tests {
         fs::write(&path, &modified).unwrap();
         assert!(library::load(&root, &file).unwrap().editor.is_none());
         assert_eq!(
-            save(&root, sample(), Some(old.source)).unwrap_err(),
+            save(&root, &sample(), Some(old.source)).unwrap_err(),
             CHANGED
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), modified);
@@ -1186,7 +1191,7 @@ mod tests {
         let mut doc = sample();
         let title = format!("Café:{} / <fast> & \"slow\"", "🚲".repeat(50));
         doc.name = title.clone();
-        let saved = save(&root, doc, None).unwrap();
+        let saved = save(&root, &doc, None).unwrap();
         assert_eq!(saved.file, format!("My Workouts/{stem} (2).zwo"));
         assert_eq!(
             library::load(&root, &saved.file).unwrap().workout.name,
@@ -1202,7 +1207,7 @@ mod tests {
         let root = temp_root();
         let mut doc = sample();
         doc.blocks[0].steps[0].p0 = Some(5.0 / 265.0);
-        let saved = save(&root, doc, None).unwrap();
+        let saved = save(&root, &doc, None).unwrap();
         let edit = library::load(&root, &saved.file).unwrap().editor.unwrap();
         assert_eq!(edit.document.blocks[0].steps[0].p0, Some(5.0 / 265.0));
         fs::remove_dir_all(root).unwrap();
@@ -1222,7 +1227,7 @@ mod tests {
     #[test]
     fn only_a_current_builder_file_can_be_replaced() {
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let mut source = library::load(&root, &file).unwrap().editor.unwrap().source;
         let xml = fs::read_to_string(root.join(&file)).unwrap();
         fs::write(root.join("original.zwo"), &xml).unwrap();
@@ -1231,13 +1236,13 @@ mod tests {
         fs::write(root.join(nested), &xml).unwrap();
         assert!(library::load(&root, nested).unwrap().editor.is_none());
         source.file = "My Workouts/../original.zwo".into();
-        assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
+        assert_eq!(save(&root, &sample(), Some(source)).unwrap_err(), CHANGED);
         let source = library::load(&root, &file).unwrap().editor.unwrap().source;
         let mut changed = sample();
         changed.name = "Another rider".into();
         let updated = encode(&changed).unwrap();
         fs::write(root.join(&file), &updated).unwrap();
-        assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
+        assert_eq!(save(&root, &sample(), Some(source)).unwrap_err(), CHANGED);
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), updated);
         fs::remove_dir_all(root).unwrap();
     }
@@ -1250,7 +1255,7 @@ mod tests {
         use std::os::windows::fs::symlink_file as symlink;
 
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let source = library::load(&root, &file).unwrap().editor.unwrap().source;
         let original = root.join("original.zwo");
         fs::rename(root.join(&file), &original).unwrap();
@@ -1266,7 +1271,7 @@ mod tests {
         let workout = &scan.plans[0].workouts[0];
         assert!(workout.built && workout.linked);
         assert!(library::load(&root, &file).unwrap().editor.is_none());
-        assert_eq!(save(&root, sample(), Some(source)).unwrap_err(), CHANGED);
+        assert_eq!(save(&root, &sample(), Some(source)).unwrap_err(), CHANGED);
         assert!(root.join(&file).is_symlink());
         assert_eq!(fs::read(original).unwrap(), xml);
         fs::remove_dir_all(root).unwrap();
@@ -1280,7 +1285,7 @@ mod tests {
         use std::os::windows::fs::symlink_dir as symlink;
 
         let root = temp_root();
-        let file = save(&root, sample(), None).unwrap().file;
+        let file = save(&root, &sample(), None).unwrap().file;
         let original = root.join(".original");
         fs::rename(root.join(FOLDER), &original).unwrap();
         let link = symlink(&original, root.join(FOLDER));
@@ -1295,7 +1300,7 @@ mod tests {
         assert!(workout.built && workout.linked);
         assert_eq!(workout.title, sample().name);
         assert!(library::load(&root, &file).unwrap().editor.is_none());
-        assert!(save(&root, sample(), None).is_err());
+        assert!(save(&root, &sample(), None).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

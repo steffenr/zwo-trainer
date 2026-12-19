@@ -342,18 +342,18 @@ pub(crate) struct Claim<'a> {
 impl Claims {
     /// `None` while another claim holds `id`.
     pub(crate) fn claim(&self, id: &str) -> Option<Claim<'_>> {
-        let fresh = self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string());
+        let fresh = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.to_string());
         fresh.then(|| Claim { set: self, id: id.to_string() })
     }
 
     pub(crate) fn contains(&self, id: &str) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(id)
     }
 }
 
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        self.set.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+        self.set.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.id);
     }
 }
 

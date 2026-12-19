@@ -37,6 +37,10 @@ percent-encoding = "2"
 trash = "5"
 dirs = "7"
 
+[lints.clippy]
+unwrap_used = "warn"
+needless_pass_by_value = "warn"
+
 [profile.release]
 codegen-units = 1
 lto = true

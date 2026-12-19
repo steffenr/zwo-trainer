@@ -69,7 +69,7 @@ pub const MAX_REPS: u32 = 1000;
 pub const MAX_WORKOUT_SECS: u32 = 2 * 86_400;
 
 fn dur(n: &roxmltree::Node, name: &str) -> u32 {
-    num(n, name).map(|v| v.round().clamp(0.0, MAX_ELEMENT_SECS as f64) as u32).unwrap_or(0)
+    num(n, name).map_or(0, |v| v.round().clamp(0.0, MAX_ELEMENT_SECS as f64) as u32)
 }
 
 struct Cad {
@@ -105,11 +105,11 @@ fn sanitize(xml: &str) -> String {
     while i < b.len() {
         if b[i] == b'&' {
             let rest = &xml[i + 1..];
-            let ok = rest.find(';').map(|e| e <= 8 && rest[..e].chars().all(|c| c.is_ascii_alphanumeric() || c == '#')).unwrap_or(false);
+            let ok = rest.find(';').is_some_and(|e| e <= 8 && rest[..e].chars().all(|c| c.is_ascii_alphanumeric() || c == '#'));
             out.push_str(if ok { "&" } else { "&amp;" });
             i += 1;
         } else {
-            let ch = xml[i..].chars().next().unwrap();
+            let ch = xml[i..].chars().next().expect("i sits on a char boundary");
             out.push(ch);
             i += ch.len_utf8();
         }
@@ -163,7 +163,7 @@ fn parse_doc(doc: &roxmltree::Document) -> Result<Workout, String> {
     };
 
     let mut segments = vec![];
-    for el in body.children().filter(|c| c.is_element()) {
+    for el in body.children().filter(roxmltree::Node::is_element) {
         let tag = el.tag_name().name().to_ascii_lowercase();
         let texts: Vec<TextEvent> = el
             .children()
@@ -200,7 +200,7 @@ fn parse_doc(doc: &roxmltree::Document) -> Result<Workout, String> {
             }
             "intervalst" => {
                 block += 1;
-                let reps = num(&el, "Repeat").map(|v| v.round().clamp(1.0, MAX_REPS as f64) as u32).unwrap_or(1);
+                let reps = num(&el, "Repeat").map_or(1, |v| v.round().clamp(1.0, MAX_REPS as f64) as u32);
                 let on_d = dur(&el, "OnDuration");
                 let off_d = dur(&el, "OffDuration");
                 let on_p = frac(&el, &["OnPower", "PowerOnHigh", "PowerOnLow"]);

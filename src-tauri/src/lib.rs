@@ -1,3 +1,6 @@
+// Tests may unwrap; production code may not (Cargo.toml enables the lint).
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 mod battery;
 mod ble;
 mod builder;
@@ -36,29 +39,34 @@ type Res<T> = Result<T, String>;
 // ---------------------------------------------------------------- profiles & state
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn app_state(app: State<'_, App>) -> Value {
     app.store.app_state()
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn save_profile(app: State<'_, App>, profile: Value) -> Res<()> {
     app.store.save_profile(profile)
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn create_profile(app: State<'_, App>, name: String) -> Res<Value> {
     app.store.create_profile(&name)
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn rename_profile(app: State<'_, App>, id: String, name: String) -> Res<Value> {
     app.store.rename_profile(&id, &name)
 }
 
 /// Name and/or avatar ({ color, emoji }) of a rider.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn edit_profile(app: State<'_, App>, id: String, name: Option<String>, avatar: Option<Value>) -> Res<Value> {
-    app.store.edit_profile(&id, name.as_deref(), avatar)
+    app.store.edit_profile(&id, name.as_deref(), avatar.as_ref())
 }
 
 // ---------------------------------------------------------------- app updates
@@ -77,6 +85,7 @@ async fn update_install(handle: tauri::AppHandle) -> Res<()> {
 
 /// Machine-local update preferences ({ auto }); stays out of profile sync.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn update_prefs(handle: tauri::AppHandle, app: State<'_, App>, auto: bool) -> Res<Value> {
     let configured = updater::configured(&handle);
     app.store.update(|doc| {
@@ -89,6 +98,7 @@ fn update_prefs(handle: tauri::AppHandle, app: State<'_, App>, auto: bool) -> Re
 
 /// Update preferences plus whether this build can update itself at all.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn update_status(handle: tauri::AppHandle, app: State<'_, App>) -> Value {
     json!({ "auto": app.store.auto_update(), "available": updater::configured(&handle) })
 }
@@ -102,6 +112,7 @@ fn sync_targets() -> Vec<Value> {
 
 /// Choose the sync folder ({ provider, dir, auto }) or switch sync off (provider "off").
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn sync_config(app: State<'_, App>, provider: String, dir: Option<String>, auto: Option<bool>) -> Res<Value> {
     app.store.update(|doc| {
         if provider == "off" {
@@ -136,11 +147,13 @@ async fn pick_sync_dir(handle: tauri::AppHandle) -> Res<Option<String>> {
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn delete_profile(app: State<'_, App>, id: String) -> Res<Value> {
     app.store.delete_profile(&id)
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn switch_profile(app: State<'_, App>, id: String) -> Res<Value> {
     app.store.switch_profile(&id)
 }
@@ -169,7 +182,7 @@ async fn save_workout(app: State<'_, App>, root: String, document: builder::Docu
     }
     let cache = app.cache.clone();
     tokio::task::spawn_blocking(move || {
-        let saved = builder::save(&dir, document, source)?;
+        let saved = builder::save(&dir, &document, source)?;
         cache.invalidate(&dir.join(&saved.file));
         Ok(saved)
     }).await.map_err(|e| e.to_string())?
@@ -178,7 +191,7 @@ async fn save_workout(app: State<'_, App>, root: String, document: builder::Docu
 #[tauri::command]
 async fn save_plan(app: State<'_, App>, root: String, name: String, overview: String, weeks: Vec<Vec<plan::Session>>) -> Res<Value> {
     let store = app.store.clone();
-    tokio::task::spawn_blocking(move || plan::save_selected(&store, &root, &name, &overview, weeks)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || plan::save_selected(&store, &root, &name, &overview, &weeks)).await.map_err(|e| e.to_string())?
 }
 
 /// Native folder picker; stores the choice in the active profile (None if cancelled).
@@ -203,6 +216,7 @@ async fn pick_zwo_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Opti
 
 /// Show a workout file or plan folder (library-relative path, "" = root) in Finder.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn reveal_in_library(handle: tauri::AppHandle, app: State<'_, App>, rel: String) -> Res<()> {
     let root = app.store.zwo_dir();
     let abs = if rel.is_empty() { root } else { library::inside_root(&root, &rel)? };
@@ -214,6 +228,7 @@ fn reveal_in_library(handle: tauri::AppHandle, app: State<'_, App>, rel: String)
 
 /// Move a workout file or a whole plan folder to the macOS Trash (recoverable).
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn trash_in_library(app: State<'_, App>, rel: String) -> Res<()> {
     if rel.trim().is_empty() {
         return Err("Refusing to delete the whole library".into());
@@ -337,6 +352,7 @@ async fn export_activity(handle: tauri::AppHandle, app: State<'_, App>, path: St
 /// the rider's Garmin folder
 /// (default: Downloads), reveal it in Finder and open Garmin Connect's import page.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn garmin_import(handle: tauri::AppHandle, app: State<'_, App>, path: String) -> Res<String> {
     let src = ride_file(&app, &path)?;
     let gsrc = src.with_extension("garmin.fit");
@@ -381,6 +397,7 @@ async fn pick_garmin_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn open_url(handle: tauri::AppHandle, url: String) -> Res<()> {
     const ALLOWED: &[&str] = &["https://connect.garmin.com/", "https://intervals.icu/", "https://t.coros.com/"];
     if !ALLOWED.iter().any(|p| url.starts_with(p)) {
@@ -393,6 +410,7 @@ fn open_url(handle: tauri::AppHandle, url: String) -> Res<()> {
 /// descriptions come from downloaded workout folders, and a ride app has no reason to start a
 /// plaintext web session.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn open_link(handle: tauri::AppHandle, url: String) -> Res<()> {
     if !url.starts_with("https://") {
         return Err("Only https links can be opened".into());
@@ -439,6 +457,7 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
 // ---------------------------------------------------------------- other platforms
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn services_status(app: State<'_, App>) -> Vec<Value> {
     let profile = app.store.active_id();
     services::status(|k| app.store.secret(&profile, k))
@@ -458,6 +477,7 @@ async fn service_connect(app: State<'_, App>, id: String, api_key: Option<String
 }
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn service_disconnect(app: State<'_, App>, id: String) -> Res<Vec<Value>> {
     services::get(&id)?;
     app.store.set_secret(&app.store.active_id(), &services::secret_key(&id), json!({}))?;
@@ -477,6 +497,7 @@ async fn service_upload(app: State<'_, App>, id: String, path: String, name: Str
 /// Manual route: put the FIT (COROS: a ZIP) into the export folder, show it in Finder and open
 /// the platform's upload page for drag & drop.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn service_manual(handle: tauri::AppHandle, app: State<'_, App>, id: String, path: String) -> Res<String> {
     let s = services::get(&id)?;
     let url = s.manual_url.ok_or_else(|| format!("{} has no manual upload page", s.name))?;
@@ -496,6 +517,7 @@ fn service_manual(handle: tauri::AppHandle, app: State<'_, App>, id: String, pat
 // ---------------------------------------------------------------- garmin
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn garmin_status(app: State<'_, App>) -> Value {
     let s = app.store.secret(&app.store.active_id(), "garmin");
     json!({ "connected": s["oauth1"]["token"].is_string(), "name": s["displayName"] })
@@ -539,7 +561,7 @@ async fn garmin_connect(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Va
         .initialization_script(garmin::TICKET_SCRIPT)
         .on_navigation(move |u| {
             if let Some(t) = garmin::ticket_from_url(u.as_str()) {
-                if let Some(s) = tx_nav.lock().unwrap().take() {
+                if let Some(s) = tx_nav.lock().expect("navigation lock is never poisoned").take() {
                     let _ = s.send(Some(t));
                 }
                 return false;
@@ -551,7 +573,7 @@ async fn garmin_connect(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Va
     let tx_close = tx.clone();
     win.on_window_event(move |e| {
         if matches!(e, tauri::WindowEvent::Destroyed) {
-            if let Some(s) = tx_close.lock().unwrap().take() {
+            if let Some(s) = tx_close.lock().expect("close lock is never poisoned").take() {
                 let _ = s.send(None);
             }
         }
@@ -597,7 +619,7 @@ async fn garmin_upload(app: State<'_, App>, path: String, name: Option<String>, 
             renamed = garmin::rename(&token, i, name, description.as_deref().unwrap_or("")).await.is_ok();
         }
     }
-    Ok(json!({ "activityId": id, "renamed": renamed, "url": id.map(|i| format!("https://connect.garmin.com/modern/activity/{i}")).unwrap_or_else(|| "https://connect.garmin.com/modern/activities".into()) }))
+    Ok(json!({ "activityId": id, "renamed": renamed, "url": id.map_or_else(|| "https://connect.garmin.com/modern/activities".into(), |i| format!("https://connect.garmin.com/modern/activity/{i}")) }))
 }
 
 // ---------------------------------------------------------------- system
@@ -605,8 +627,9 @@ async fn garmin_upload(app: State<'_, App>, path: String, name: Option<String>, 
 /// Keep the display awake during a ride, released on stop or exit: `caffeinate` on macOS,
 /// `systemd-inhibit` on Linux. (Windows uses the web Screen Wake Lock API in the UI.)
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn keep_awake(app: State<'_, App>, on: bool) {
-    let mut g = app.awake.lock().unwrap();
+    let mut g = app.awake.lock().expect("wake lock is never poisoned");
     if let Some(mut c) = g.take() {
         let _ = c.kill();
         let _ = c.wait();
@@ -671,6 +694,7 @@ async fn trainer_resume(app: State<'_, App>) -> Res<()> {
 // ---------------------------------------------------------------- compact ride window
 
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn ride_window(window: tauri::WebviewWindow, app: State<'_, App>, pending: State<'_, ride_window::Pending>, compact: bool, leave: Option<bool>) -> Res<()> {
     let remembered = if compact {
         app.store.read(|doc| doc["compact"].clone()).ok().and_then(|v| ride_window::Bounds::from_json(&v))
@@ -686,6 +710,7 @@ fn ride_window(window: tauri::WebviewWindow, app: State<'_, App>, pending: State
 /// The compact view's two layouts have their own window size limits: the wide bar (`bar`) is one fixed
 /// height, the tall column 240–320 px wide. Entering or leaving the compact view resets this (`ride_window`).
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn ride_window_bar(window: tauri::WebviewWindow, bar: bool) -> Res<()> {
     let (min, max) = ride_window::bar_sizes(bar);
     window.set_min_size(Some(min)).and_then(|()| window.set_max_size(Some(max))).map_err(|_| "Cannot limit the window size.".to_string())
@@ -693,6 +718,7 @@ fn ride_window_bar(window: tauri::WebviewWindow, bar: bool) -> Res<()> {
 
 /// Resize the compact window (logical px), e.g. when the rider switches between the bar and the column.
 #[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
 fn ride_window_size(window: tauri::WebviewWindow, width: f64, height: f64) -> Res<()> {
     if !(width.is_finite() && height.is_finite() && width >= 1.0 && height >= 1.0) {
         return Err("Cannot resize the window.".into());
@@ -846,7 +872,7 @@ pub fn run() {
         .run(|handle, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(app) = handle.try_state::<App>() {
-                    if let Some(mut c) = app.awake.lock().unwrap().take() {
+                    if let Some(mut c) = app.awake.lock().expect("wake lock is never poisoned").take() {
                         let _ = c.kill();
                     }
                 }

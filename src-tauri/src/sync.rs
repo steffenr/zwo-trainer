@@ -180,7 +180,7 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
                 if !k.ends_with("Path") {
                     continue;
                 }
-                if let Some(name) = v.as_str().and_then(|s| Path::new(s).file_name()).map(|n| n.to_owned()) {
+                if let Some(name) = v.as_str().and_then(|s| Path::new(s).file_name()).map(std::borrow::ToOwned::to_owned) {
                     *v = json!(act_dir.join(name).display().to_string());
                 }
             }
@@ -291,7 +291,7 @@ static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// `settings` that isn't an object, or a non-object entry in `tests` / `history`, would
 /// panic there (A3-1). `updatedAt` decides which side is newer, so it must be a string.
 fn usable_profile(v: &Value) -> bool {
-    let log_ok = |x: &Value| x.as_array().is_none_or(|a| a.iter().all(|e| e.is_object()));
+    let log_ok = |x: &Value| x.as_array().is_none_or(|a| a.iter().all(serde_json::Value::is_object));
     v.get("updatedAt").is_none_or(Value::is_string)
         && v["profile"].get("settings").is_none_or(Value::is_object)
         && log_ok(&v["profile"]["tests"])
@@ -339,7 +339,7 @@ fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>
 /// merge itself, never during cloud-folder I/O: read the folder, merge into state.json under
 /// the lock, then write the profile files and copy FIT files.
 pub fn run(store: &Store) -> Result<Value, String> {
-    let _one = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = RUNNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = store.read(|doc| doc["sync"]["dir"].as_str().filter(|s| !s.is_empty()).map(state::expand))?.ok_or("No sync folder chosen")?;
     if !dir.is_dir() {
         return Err(format!("Sync folder not found: {}", dir.display()));
@@ -358,16 +358,16 @@ pub fn run(store: &Store) -> Result<Value, String> {
         // dropped; the next sync (still a "first" one) decides once the files are here.
         let hold_pristine = first_sync && (pending > 0 || !blocked.is_empty());
         if first_sync && has_remote {
-            let pristine: Vec<String> = doc["profiles"].as_object().unwrap().iter()
+            let pristine: Vec<String> = doc["profiles"].as_object().expect("profiles is an object").iter()
                 .filter(|(id, p)| !remote.contains_key(*id) && is_pristine(p))
                 .map(|(id, _)| id.clone()).collect();
             for id in pristine {
-                doc["profiles"].as_object_mut().unwrap().remove(&id);
+                doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id);
             }
         }
         let tomb = doc["tombstones"].clone();
         let mut ids: Vec<String> = remote.keys().cloned().collect();
-        ids.extend(doc["profiles"].as_object().unwrap().keys().cloned());
+        ids.extend(doc["profiles"].as_object().expect("profiles is an object").keys().cloned());
         ids.extend(tomb.as_object().into_iter().flat_map(|o| o.keys().cloned()));
         ids.sort();
         ids.dedup();
@@ -392,16 +392,22 @@ pub fn run(store: &Store) -> Result<Value, String> {
                 continue;
             }
             if r_deleted {
-                let del_at = r.unwrap()["updatedAt"].as_str().unwrap_or("");
+                let del_at = r.expect("r_deleted implies a remote profile")["updatedAt"].as_str().unwrap_or("");
                 if let Some(l) = &local {
-                    if ts(l) <= del_at && doc["profiles"].as_object().unwrap().len() > 1 {
-                        doc["profiles"].as_object_mut().unwrap().remove(&id);
+                    if ts(l) <= del_at && doc["profiles"].as_object().expect("profiles is an object").len() > 1 {
+                        doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id);
                         if !doc["tombstones"].is_object() {
                             doc["tombstones"] = json!({});
                         }
                         doc["tombstones"][&id] = json!(del_at);
                         if doc["activeProfile"].as_str() == Some(id.as_str()) {
-                            let first = doc["profiles"].as_object().unwrap().keys().next().cloned().unwrap();
+                            let first = doc["profiles"]
+                                .as_object()
+                                .expect("profiles is an object")
+                                .keys()
+                                .next()
+                                .cloned()
+                                .expect("profiles is not empty");
                             doc["activeProfile"] = json!(first);
                         }
                         changed = true;
@@ -446,7 +452,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
 
         let active_ok = doc["activeProfile"].as_str().is_some_and(|a| doc["profiles"].get(a).is_some());
         if !active_ok {
-            let first = doc["profiles"].as_object().unwrap().keys().next().cloned().ok_or("no profiles")?;
+            let first = doc["profiles"].as_object().expect("profiles is an object").keys().next().cloned().ok_or("no profiles")?;
             doc["activeProfile"] = json!(first);
             changed = true;
         }
@@ -458,7 +464,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
             doc["sync"]["lastSync"] = json!(at);
         }
         doc["sync"]["lastError"] = Value::Null;
-        let ids: Vec<String> = doc["profiles"].as_object().unwrap().keys().cloned().collect();
+        let ids: Vec<String> = doc["profiles"].as_object().expect("profiles is an object").keys().cloned().collect();
         let out = json!({ "changed": changed, "pulled": pulled, "pending": pending, "skipped": blocked.len(), "at": at, "app": Store::summary(doc) });
         Ok((writes, ids, out))
     })?;
@@ -484,7 +490,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
 
 /// A profile nobody has used yet (fresh install).
 fn is_pristine(p: &Value) -> bool {
-    let empty = |k: &str| p[k].as_array().is_none_or(|a| a.is_empty()) && p[k].as_object().is_none_or(|o| o.is_empty());
+    let empty = |k: &str| p[k].as_array().is_none_or(std::vec::Vec::is_empty) && p[k].as_object().is_none_or(serde_json::Map::is_empty);
     empty("history") && empty("tests") && empty("plans") && empty("favorites") && p["settings"]["ftp"] == json!(250)
 }
 
