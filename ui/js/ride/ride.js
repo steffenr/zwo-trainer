@@ -22,7 +22,7 @@ import { badge } from '../components/indicators.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import {
   OS, $, $$, setText, setAttr, setHtml, SPEED, state, fresh, trainer, ctrls,
-  shifting, bounds, ftp, maxHr, weight, planById, workoutInfo, setRide, pointerFocused, restartAnim,
+  shifting, bounds, ftp, maxHr, weight, planById, workoutInfo, ride, setRide, pointerFocused, restartAnim,
   modal, confirmDialog, choiceDialog, announce, toast, rovingKey,
 } from '../core.js';
 import { api, route } from '../app.js';
@@ -36,29 +36,45 @@ export { startRide, startTest };
 
 // ------------------------------------------------------------------ ride
 
+// A start is in flight while its workout loads (ride is still null then): a second Start
+// (double click, held Enter) must be ignored too, or both build a Ride and the first one's
+// loop keeps running after close(), sending its ERG target forever.
+let starting = false;
+
 /** Load a workout (and test preparation if it is an FTP test) and open the ride screen. */
 async function startRide(file, planId, savedWorkout) {
-  // Save and ride uses the parsed bytes just published, even if the file changed during the scan.
-  const workout = savedWorkout ?? (await api.workout(file)).workout;
-  if (!workout.segments.length) return toast(t('noSegments'));
-  const protocol = plannedProtocol(workout);
-  if (protocol) return startTest(protocol.id, file, planId);
-  const info = savedWorkout ? null : workoutInfo(file);
-  if (info && isTestWorkout(info)) {
-    const kind = classifyTest(info.profile, info.title);
-    if (kind.kind === 'broken-ramp') {
-      const p = protocolById(kind.lite ? 'ramp-lite' : 'ramp');
-      if (!await confirmDialog(t('builtinRampQ'), `${t('builtinRampText', { title: info.title, name: p.name })}${planId ? ` ${t('countsForPlan')}` : ''}`, t('startName', { name: p.name }))) return;
-      return startTest(p.id, file, planId);
+  if (ride || starting) return;
+  starting = true;
+  try {
+    // Save and ride uses the parsed bytes just published, even if the file changed during the scan.
+    const workout = savedWorkout ?? (await api.workout(file)).workout;
+    if (!workout.segments.length) return toast(t('noSegments'));
+    const protocol = plannedProtocol(workout);
+    if (protocol) return openTest(protocolById(protocol.id), file, planId);
+    const info = savedWorkout ? null : workoutInfo(file);
+    if (info && isTestWorkout(info)) {
+      const kind = classifyTest(info.profile, info.title);
+      if (kind.kind === 'broken-ramp') {
+        const p = protocolById(kind.lite ? 'ramp-lite' : 'ramp');
+        if (!await confirmDialog(t('builtinRampQ'), `${t('builtinRampText', { title: info.title, name: p.name })}${planId ? ` ${t('countsForPlan')}` : ''}`, t('startName', { name: p.name }))) return;
+        return openTest(p, file, planId);
+      }
+      setRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
+      return;
     }
-    setRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
-    return;
+    setRide(new Ride(workout, file, planId, null, info));
+  } finally {
+    starting = false;
   }
-  setRide(new Ride(workout, file, planId, null, info));
 }
 
 function startTest(id, file = `test:${id}`, planId = null) {
-  const p = protocolById(id);
+  if (ride || starting) return;
+  openTest(protocolById(id), file, planId);
+}
+
+/** Open a test ride; the callers have already checked that none is open or loading. */
+function openTest(p, file, planId) {
   setRide(new Ride(p.build(ftp()), file, planId, { protocol: p }));
 }
 
