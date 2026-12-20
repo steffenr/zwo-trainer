@@ -223,6 +223,12 @@ export function renderBuilder(host, similar) {
     Object.assign(draft.input, preferences(draft.input));
     draft.input.hours = halfHours(draft.input.hours);
     if (draft.generated) draft.generated.hours = halfHours(draft.generated.hours);
+    // An event plan's weeks depend on today's date, and a resumed draft may be weeks old.
+    const inp = draft.input;
+    if (inp.lengthBy === 'event' && inp.eventDate) {
+      if (inp.eventDate < isoDate(new Date())) inp.eventDate = '';
+      else inp.weeks = eventWeeks(inp.eventDate).weeks;
+    }
   }
   const persist = () => writePlanDraft(id, draft);
   const stale = () => draft.plan && comparisonKey(draft.input) !== comparisonKey(draft.generated);
