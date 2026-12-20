@@ -15,6 +15,7 @@ import { gearTable, virtualSpeed, targetWatts } from '../vshift.js';
 import { protocolById, plannedProtocol, isTestWorkout, classifyTest, prepareTestWorkout } from '../tests.js';
 import { t, pct } from '../i18n/index.js';
 import { endChoices } from './end.js';
+import { recordingFill } from './recording.js';
 import { loadSounds, countdown } from '../sound.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { IC } from '../components/icons.js';
@@ -584,19 +585,16 @@ class Ride {
     if (this.running) {
       this.t += dt;
       this.ridden += dt;
-      const sec = Math.floor(this.t);
-      if (sec !== this.lastSec) {
-        // Fill every second since the last sample so recordings stay 1 Hz: a late tick (the webview
-        // throttles timers in a hidden or minimised window, or dev fast-forward with ?speed) must not
-        // leave gaps in the FIT file or make test efforts look short. seek() moves lastSec to the
-        // second before the new position, so a jump never records fake seconds in between.
-        const from = sec > this.lastSec ? this.lastSec + 1 : sec;
-        this.lastSec = sec;
-        // wall time per sample: one second apart, ending at now (real time; fast-forward spaces them 1 s)
-        const nowWall = SPEED > 1 ? this.startedAt.getTime() + (this.samples.length + sec - from) * 1000 : Date.now();
-        for (let ts = from; ts <= sec; ts++) {
+      // Fill every second since the last sample so recordings stay 1 Hz: a late tick (the webview
+      // throttles timers in a hidden or minimised window, or dev fast-forward with ?speed) must not
+      // leave gaps in the FIT file or make test efforts look short. seek() moves lastSec to the
+      // second before the new position, so a jump never records fake seconds in between.
+      const fill = recordingFill({ t: this.t, lastSec: this.lastSec, sampleCount: this.samples.length, startedAt: this.startedAt.getTime(), speed: SPEED });
+      if (fill) {
+        this.lastSec = fill.sec;
+        for (let ts = fill.from; ts <= fill.sec; ts++) {
           const i = Math.max(0, segmentAt(this.w.segments, Math.min(ts, this.w.duration - 0.01)));
-          const wall = nowWall - (sec - ts) * 1000;
+          const wall = fill.nowWall - (fill.sec - ts) * 1000;
           this.samples.push({ t: ts, p: fresh('power'), c: fresh('cadence'), hr: fresh('hr'), v: this.vsSpeed ?? fresh('speed'), tp: this.targetW, seg: i, measure: this.w.segments[i]?.measure, wall });
           const tag = this.w.segments[i]?.measure;
           if (tag) { const acc = ((this.effAcc ||= {})[tag] ||= { sum: 0, n: 0 }); acc.sum += this.samples[this.samples.length - 1].p || 0; acc.n++; }
