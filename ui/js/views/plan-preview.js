@@ -21,7 +21,7 @@ const totals = (sessions) => `${t('nSessions', { n: sessions.length })} · ${met
 const phase = (week) => t({ base: 'plBase', build: 'plBuild', peak: 'plPeak' }[week.phase]) +
   (week.kind === 'recovery' ? ' · ' + t('bRecovery') : '');
 // The bar shows the number only; its accessible name reads "213 TSS · Week 1 · Base", visible text first (WCAG 2.5.3).
-const weekWord = (i) => t('weekN', { n: i + 1 }).replace(String(i + 1), '').trim();
+const weekWord = () => t('weekN', { n: '' }).trim();
 const heading = (week, i) => t('weekN', { n: i + 1 }) + ' · ' + phase(week);
 const short = (input, sessions) => input.days.some((d) => d.minutes > (sessions.find((s) => s.day === d.day)?.minutes || 0));
 
@@ -65,7 +65,8 @@ export function inspect(s, ftp, trigger, swap) {
   const run = async (button, undo) => {
     if (button.disabled) return;
     for (const b of modal.querySelectorAll('.modal-actions .btn')) b.disabled = true;
-    const done = await swap.run(undo);
+    let done = false;
+    try { done = await swap.run(undo); } catch { /* re-enable the buttons below and report that nothing fits */ }
     // A swap reopens this dialog with the new session: keep the keyboard on Swap for another.
     if (done) return modal.querySelector('[data-act=dlg-swap]')?.focus();
     if (button.isConnected) {
@@ -115,7 +116,7 @@ export function preview({ plan, input, undo }, open) {
       ${total('plEstimate', sessions.filter((s) => s.outdoor))}${total('plTotal', sessions)}</div>
     <h2>${tHtml('plLoad')}</h2>
     <div class="pl-bars">${plan.weeks.map((w, i) => html`<button data-act="week" aria-controls="week-${i}" class="${w.kind}">
-      <b>${loads[i]}</b><span class="sr-only"> TSS · ${weekWord(i)}</span>
+      <b>${loads[i]}</b><span class="sr-only"> TSS · ${weekWord()}</span>
       <span class="pl-bar" style="height:${Math.round(72 * loads[i] / max)}px"></span>
       ${i + 1}<span class="sr-only"> · ${phase(w)}</span></button>`)}</div>
   </section>
