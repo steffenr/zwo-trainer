@@ -86,31 +86,43 @@ function weekDay(w) {
   return w.week ? wdTag(tHtml('weekDayShort', { w: w.week, d: w.day })) : '';
 }
 
-/** One workout row (.wrow): status, title, mini profile, duration, zone/TSS and actions. Used by plans, Workouts, Favorites and FTP Tests. */
-function workoutRow(w, { status, isNext, locked, free, showFolder, note, favTools } = {}) {
-  // status column: done (pops once right after the ride) · skipped · next · locked · ridden before · empty
+/** Status column of a workout row: done (pops once right after the ride) · skipped · next · locked · ridden before · empty. */
+function rowStatus(w, { status, isNext, locked } = {}) {
   const st = (cls, titleKey, mark) => html`<span class="st ${cls}" title="${tText(titleKey)}">${mark}</span>`;
-  const icon = status === 'done' ? st(`done${justDone === w.file && !document.body.classList.contains('riding') ? ' just-done' : ''}`, 'stDone', '✓')
+  return status === 'done' ? st(`done${justDone === w.file && !document.body.classList.contains('riding') ? ' just-done' : ''}`, 'stDone', '✓')
     : status === 'skipped' ? st('skipped', 'stSkipped', '↷')
       : isNext ? st('next', 'upNext', '●')
         : locked ? st('locked', 'stLocked', '🔒')
           : lastRidden.has(w.file) ? st('ridden', 'stRidden', '✓') : html`<span class="st"></span>`;
+}
+
+/** Sub-line under a workout row's title (note · folder · week-day · last ridden), only when it adds something. */
+function rowSub(w, { showFolder, note } = {}) {
   const folder = showFolder ? (planById(folderOf(w.file))?.name || '') : '';
   const wd = w.week && showWeekDay(w);
   const sub = [note, folder, wd ? t('weekDayShort', { w: w.week, d: w.day }) : '', lastRiddenText(w.file)].filter(Boolean).join(' · ');
-  const subLine = sub && (showFolder || note || lastRidden.has(w.file)) && html`<small>${showFolder || note ? sub : lastRiddenText(w.file)}</small>`;
-  const favMove = favTools && html`<span class="favtools"><button class="btn ghost sm" data-act="fav-up" data-file="${w.file}" title="${tText('moveUp')}">↑</button><button class="btn ghost sm" data-act="fav-down" data-file="${w.file}" title="${tText('moveDown')}">↓</button></span>`;
-  // the last button depends on the row's role: next plan workout · skipped · free ride
-  const main = isNext ? html`<button class="btn primary sm" data-act="start-next">${tHtml('start')}</button><button class="btn ghost sm" data-act="skip-next">${tHtml('skip')}</button>`
+  return sub && (showFolder || note || lastRidden.has(w.file)) && html`<small>${showFolder || note ? sub : lastRiddenText(w.file)}</small>`;
+}
+
+/** Main action of a workout row: start / skip the next plan workout, undo a skip, or ride free. */
+function rowMain(w, { isNext, status, free } = {}) {
+  return isNext ? html`<button class="btn primary sm" data-act="start-next">${tHtml('start')}</button><button class="btn ghost sm" data-act="skip-next">${tHtml('skip')}</button>`
     : status === 'skipped' ? html`<button class="btn ghost sm" data-act="unskip" data-file="${w.file}">${tHtml('undoSkip')}</button>`
       : free && html`<button class="btn ghost sm" data-act="ride-free" data-file="${w.file}">${tHtml('ride')}</button>`;
-  return html`<div class="wrow ${isNext ? 'is-next' : ''} ${status || ''}" data-act="preview" data-file="${w.file}" tabindex="0">
-    ${icon}
-    <div class="wtitle">${!showFolder && wd && wdTag(tHtml('dayShort', { d: w.day }))}<div class="wt"><span>${w.title}</span>${subLine}</div></div>
+}
+
+/** One workout row (.wrow): status, title, mini profile, duration, zone/TSS and actions. Used by plans, Workouts, Favorites and FTP Tests. */
+function workoutRow(w, o = {}) {
+  const { showFolder, favTools } = o;
+  const wd = w.week && showWeekDay(w);
+  const favMove = favTools && html`<span class="favtools"><button class="btn ghost sm" data-act="fav-up" data-file="${w.file}" title="${tText('moveUp')}">↑</button><button class="btn ghost sm" data-act="fav-down" data-file="${w.file}" title="${tText('moveDown')}">↓</button></span>`;
+  return html`<div class="wrow ${o.isNext ? 'is-next' : ''} ${o.status || ''}" data-act="preview" data-file="${w.file}" tabindex="0">
+    ${rowStatus(w, o)}
+    <div class="wtitle">${!showFolder && wd && wdTag(tHtml('dayShort', { d: w.day }))}<div class="wt"><span>${w.title}</span>${rowSub(w, o)}</div></div>
     <div class="wprof">${raw(miniProfile(w.profile, bounds(), { width: 200, height: 28 }))}</div>
     <div class="wdur">${fmtDur(w.duration)}</div>
     <div class="wtss">${zoneTag(w.zone)}<span title="${tText('tssTitle')}">${w.tss ?? '–'}<small> TSS</small></span></div>
-    <div class="wact">${favMove}${starBtn(w.file)}<button class="more" data-act="more" data-file="${w.file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>${main}</div>
+    <div class="wact">${favMove}${starBtn(w.file)}<button class="more" data-act="more" data-file="${w.file}" title="${tText('more')}" aria-label="${tText('moreActions')}">⋯</button>${rowMain(w, o)}</div>
   </div>`;
 }
 
