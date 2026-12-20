@@ -24,46 +24,28 @@ fn save_error(e: &io::Error) -> String {
             format!("plDenied Check folder permissions and try again. {e}")
         }
         StorageFull | QuotaExceeded => format!("plFull Free up space and try again. {e}"),
-        _ => format!(
-            "plUnsafe Try again. If saving still fails, choose a local workouts folder. {e}"
-        ),
+        _ => format!("plUnsafe Try again. If saving still fails, choose a local workouts folder. {e}"),
     }
 }
 
 fn write(path: &Path, data: &str) -> Res<()> {
     let mut file = fs::File::create_new(path).map_err(|e| save_error(&e))?;
-    file.write_all(data.as_bytes())
-        .and_then(|_| file.sync_all())
-        .map_err(|e| save_error(&e))
+    file.write_all(data.as_bytes()).and_then(|_| file.sync_all()).map_err(|e| save_error(&e))
 }
 
 fn suggestion(root: &Path, name: &str, reserved: &HashSet<String>) -> Res<Value> {
     for n in 2..=9999 {
         let suffix = format!(" ({n})");
-        let base: String = name
-            .chars()
-            .take(builder::MAX_STEM - suffix.len())
-            .collect();
+        let base: String = name.chars().take(builder::MAX_STEM - suffix.len()).collect();
         let candidate = format!("{}{suffix}", base.trim_end());
-        if !reserved.contains(&candidate)
-            && root
-                .join(&candidate)
-                .symlink_metadata()
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-        {
+        if !reserved.contains(&candidate) && root.join(&candidate).symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
             return Ok(json!({"suggestion":candidate}));
         }
     }
     Err("Choose another plan name.".into())
 }
 
-pub fn save_selected(
-    store: &crate::state::Store,
-    selected: &str,
-    name: &str,
-    overview: &str,
-    weeks: &[Vec<Session>],
-) -> Res<Value> {
+pub fn save_selected(store: &crate::state::Store, selected: &str, name: &str, overview: &str, weeks: &[Vec<Session>]) -> Res<Value> {
     let (dir, reserved) = store.plan_target()?;
     let changed = "Workouts folder changed. Choose a local folder again.";
     if dir.display().to_string() != selected || !dir.is_absolute() {
@@ -181,10 +163,7 @@ fn complete_test(id: &str, segments: &[zwo::Segment]) -> bool {
     if id == "20min" {
         return warm.duration == 1200
             && cool.duration == 600
-            && steps
-                .iter()
-                .map(|s| s.duration)
-                .eq([60, 60, 60, 60, 60, 300, 300, 600, 1200])
+            && steps.iter().map(|s| s.duration).eq([60, 60, 60, 60, 60, 300, 300, 600, 1200])
             && steps.iter().enumerate().all(|(i, s)| match i {
                 6 | 8 => s.kind == "maxeffort",
                 _ => s.kind == "steady",
@@ -202,9 +181,7 @@ fn complete_test(id: &str, segments: &[zwo::Segment]) -> bool {
         && warm.p0 == Some(easy)
         && steps.iter().enumerate().all(|(i, s)| {
             let expected = easy + (top - easy) * ((i + 1) as f64 / steps.len() as f64);
-            s.kind == "steady"
-                && s.duration == 60
-                && s.p0.is_some_and(|p| (p - expected).abs() <= 1e-6)
+            s.kind == "steady" && s.duration == 60 && s.p0.is_some_and(|p| (p - expected).abs() <= 1e-6)
         })
 }
 
@@ -254,10 +231,7 @@ mod tests {
         }
         #[cfg(not(any(windows, unix)))]
         fs::hard_link(&untouched, root.join("Taken (2)")).unwrap();
-        assert_eq!(
-            publish(&root, "Taken", sample()).unwrap(),
-            json!({"suggestion":"Taken (3)"})
-        );
+        assert_eq!(publish(&root, "Taken", sample()).unwrap(), json!({"suggestion":"Taken (3)"}));
         assert!(library::Cache::default().scan(&root).plans.is_empty());
         assert_eq!(fs::read_to_string(untouched).unwrap(), "original");
         assert_eq!(fs::read_dir(outside.as_path()).unwrap().count(), 1);
@@ -314,10 +288,7 @@ mod tests {
         let file = library::load(&root, "Assess/Week01_Day02_Ramp Test.zwo").unwrap();
         assert_eq!(file.workout.tags, ["zwoTrainer:test:ramp"]);
         assert_eq!(file.workout.duration, 1800);
-        weeks[0][0]["blocks"][0]["steps"]
-            .as_array_mut()
-            .unwrap()
-            .pop();
+        weeks[0][0]["blocks"][0]["steps"].as_array_mut().unwrap().pop();
         assert!(publish(&root, "Truncated", weeks).is_err());
         fs::remove_dir_all(root).unwrap();
     }
@@ -325,33 +296,22 @@ mod tests {
     #[test]
     fn refuses_swapped_and_incomplete_shared_ramps() {
         let root = temp_root();
-        for (id, other, easy, top) in [
-            ("ramp", "ramp-lite", 0.4, 2.0),
-            ("ramp-lite", "ramp", 0.32, 1.8),
-        ] {
+        for (id, other, easy, top) in [("ramp", "ramp-lite", 0.4, 2.0), ("ramp-lite", "ramp", 0.32, 1.8)] {
             let mut weeks = sample();
-            let mut steps =
-                vec![json!({"type":"warmup","duration":300,"p0":easy,"p1":easy,"texts":[]})];
+            let mut steps = vec![json!({"type":"warmup","duration":300,"p0":easy,"p1":easy,"texts":[]})];
             for i in 1..=25 {
                 let p = easy + (top - easy) * (f64::from(i) / 25.);
                 steps.push(json!({"type":"steady","duration":60,"p0":p,"p1":p,"texts":[]}));
             }
-            steps
-                .push(json!({"type":"cooldown","duration":300,"p0":easy,"p1":easy*0.8,"texts":[]}));
+            steps.push(json!({"type":"cooldown","duration":300,"p0":easy,"p1":easy*0.8,"texts":[]}));
             weeks[0][0]["blocks"] = json!([{"repeat":1,"steps":steps}]);
             weeks[0][0]["protocol"] = json!(id);
             publish(&root, id, weeks.clone()).unwrap();
             weeks[0][0]["protocol"] = json!(other);
             assert!(publish(&root, "Swapped", weeks.clone()).is_err());
             weeks[0][0]["protocol"] = json!(id);
-            weeks[0][0]["blocks"][0]["steps"]
-                .as_array_mut()
-                .unwrap()
-                .remove(5);
-            assert_eq!(
-                publish(&root, "Missing", weeks).unwrap_err(),
-                "Regenerate the incomplete FTP test."
-            );
+            weeks[0][0]["blocks"][0]["steps"].as_array_mut().unwrap().remove(5);
+            assert_eq!(publish(&root, "Missing", weeks).unwrap_err(), "Regenerate the incomplete FTP test.");
             assert!(!root.join("Missing").exists());
         }
         fs::remove_dir_all(root).unwrap();
@@ -361,8 +321,7 @@ mod tests {
     fn scheduled_twenty_minutes_requires_steady_recovery_between_efforts() {
         let root = temp_root();
         let mut weeks = sample();
-        let steady =
-            |duration| json!({"type":"steady","duration":duration,"p0":0.65,"p1":0.65,"texts":[]});
+        let steady = |duration| json!({"type":"steady","duration":duration,"p0":0.65,"p1":0.65,"texts":[]});
         let effort = |duration| json!({"type":"maxeffort","duration":duration,"texts":[]});
         weeks[0][0]["protocol"] = json!("20min");
         weeks[0][0]["blocks"] = json!([{"repeat":1,"steps":[
@@ -399,11 +358,7 @@ mod tests {
         let mut bad = sample();
         bad[0][1]["day"] = json!(2);
         assert!(publish(&root, "Duplicate", bad).is_err());
-        for (key, value) in [
-            ("day", json!(0)),
-            ("day", json!(8)),
-            ("protocol", json!("unknown")),
-        ] {
+        for (key, value) in [("day", json!(0)), ("day", json!(8)), ("protocol", json!("unknown"))] {
             let mut bad = sample();
             bad[0][0][key] = value;
             assert!(publish(&root, "Invalid", bad).is_err());
@@ -430,18 +385,8 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn publish_club(
-        root: &Path,
-        publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
-    ) -> Res<Value> {
-        save(
-            root,
-            "Club",
-            OVERVIEW,
-            &serde_json::from_value::<Vec<Vec<Session>>>(sample()).unwrap(),
-            &HashSet::new(),
-            publish,
-        )
+    fn publish_club(root: &Path, publish: impl FnOnce(&Path, &Path) -> io::Result<()>) -> Res<Value> {
+        save(root, "Club", OVERVIEW, &serde_json::from_value::<Vec<Vec<Session>>>(sample()).unwrap(), &HashSet::new(), publish)
     }
 
     #[test]
@@ -463,10 +408,7 @@ mod tests {
             assert_eq!(error.split_once(' ').unwrap().0, code);
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         }
-        assert_eq!(
-            publish_club(&root, publish_new).unwrap(),
-            json!({"id":"Club"})
-        );
+        assert_eq!(publish_club(&root, publish_new).unwrap(), json!({"id":"Club"}));
         assert_eq!(library::Cache::default().scan(&root).plans[0].count, 5);
         fs::remove_dir_all(root).unwrap();
     }
@@ -486,10 +428,7 @@ mod tests {
             .unwrap();
             assert_eq!(result, json!({"suggestion":"Club (2)"}));
             assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
-            assert_eq!(
-                publish(&root, "Club (2)", sample()).unwrap(),
-                json!({"id":"Club (2)"})
-            );
+            assert_eq!(publish(&root, "Club (2)", sample()).unwrap(), json!({"id":"Club (2)"}));
             let original = root.join("Club");
             if directory {
                 assert_eq!(fs::read_dir(original).unwrap().count(), 0);
@@ -516,14 +455,8 @@ mod tests {
         });
         assert!(results.contains(&json!({"id":"Club"})));
         assert!(results.contains(&json!({"suggestion":"Club (4)"})));
-        assert_eq!(
-            fs::read_to_string(root.join("Club (2)")).unwrap(),
-            "another app"
-        );
-        assert!(publish(&root, "Club (3)", sample())
-            .unwrap()
-            .get("suggestion")
-            .is_some());
+        assert_eq!(fs::read_to_string(root.join("Club (2)")).unwrap(), "another app");
+        assert!(publish(&root, "Club (3)", sample()).unwrap().get("suggestion").is_some());
         assert_eq!(fs::read_dir(root.join("Club (3)")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
         fs::remove_dir_all(root).unwrap();
@@ -537,31 +470,21 @@ mod tests {
         assert!(publish(&root, "Retry", bad).is_err());
         assert!(library::Cache::default().scan(&root).plans.is_empty());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-        assert_eq!(
-            publish(&root, "Retry", sample()).unwrap(),
-            json!({"id":"Retry"})
-        );
+        assert_eq!(publish(&root, "Retry", sample()).unwrap(), json!({"id":"Retry"}));
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn plan_round_trips_as_ordered_copy_only_workouts_and_one_overview() {
         let root = temp_root();
-        assert_eq!(
-            publish(&root, "Climbing", sample()).unwrap(),
-            json!({"id":"Climbing"})
-        );
+        assert_eq!(publish(&root, "Climbing", sample()).unwrap(), json!({"id":"Climbing"}));
         let library = library::Cache::default().scan(&root);
         let plan = &library.plans[0];
         assert_eq!(plan.id, "Climbing");
         assert_eq!((plan.kind, plan.weeks, plan.count), ("plan", Some(4), 5));
         assert_eq!(plan.description.as_deref(), Some(OVERVIEW));
         assert_eq!(fs::read_dir(root.join(&plan.id)).unwrap().count(), 6);
-        let order: Vec<_> = plan
-            .workouts
-            .iter()
-            .map(|w| (w.week.unwrap(), w.day.unwrap()))
-            .collect();
+        let order: Vec<_> = plan.workouts.iter().map(|w| (w.week.unwrap(), w.day.unwrap())).collect();
         assert_eq!(order, [(1, 2), (1, 7), (2, 2), (3, 2), (4, 2)]);
         let file = &plan.workouts[0].file;
         assert_eq!(file, "Climbing/Week01_Day02_Hills & flats.zwo");

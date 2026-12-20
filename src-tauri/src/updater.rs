@@ -35,15 +35,8 @@ pub async fn check(app: &AppHandle) -> Result<Value, String> {
     if !configured(app) {
         return Err("Updates aren't set up for this build".into());
     }
-    let update = app
-        .updater()
-        .map_err(|e| format!("Could not check for updates: {e}"))?
-        .check()
-        .await
-        .map_err(friendly)?;
-    let info = update.as_ref().map_or(Value::Null, |u| {
-        json!({ "version": u.version, "current": u.current_version, "notes": u.body })
-    });
+    let update = app.updater().map_err(|e| format!("Could not check for updates: {e}"))?.check().await.map_err(friendly)?;
+    let info = update.as_ref().map_or(Value::Null, |u| json!({ "version": u.version, "current": u.current_version, "notes": u.body }));
     *app.state::<Pending>().0.lock().expect("pending lock is never poisoned") = update;
     Ok(info)
 }

@@ -7,7 +7,9 @@
 //!   "device-status" { kind, connected, name, erg, reconnecting }
 //!   "battery"       { kind, id, level }   (see battery.rs)
 
-use btleplug::api::{bleuuid::uuid_from_u16, Central, CentralEvent, CharPropFlags, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType};
+use btleplug::api::{
+    bleuuid::uuid_from_u16, Central, CentralEvent, CharPropFlags, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType,
+};
 use btleplug::platform::{Adapter, Manager, Peripheral};
 use futures::StreamExt;
 use serde::Serialize;
@@ -102,7 +104,11 @@ impl PowerRange {
         let w = watts.clamp(self.min, self.max);
         let snapped = self.min + ((w - self.min) as f64 / self.step as f64).round() as i32 * self.step;
         // rounding up may pass a max that isn't on the grid: take the last step below it
-        if snapped > self.max { snapped - self.step } else { snapped }
+        if snapped > self.max {
+            snapped - self.step
+        } else {
+            snapped
+        }
     }
 }
 
@@ -250,7 +256,7 @@ impl Conn {
     /// Write a control point command and, when `wait` is set, wait for the trainer's reply to it.
     async fn command(&mut self, cp: &Characteristic, bytes: &[u8], wait: Option<Duration>) -> Result<Reply, String> {
         while self.replies.try_recv().is_ok() {} // drop stale replies
-        // a write that doesn't complete counts as failed (it may not have reached the trainer)
+                                                 // a write that doesn't complete counts as failed (it may not have reached the trainer)
         tokio::time::timeout(WRITE_TIMEOUT, self.periph.write(cp, bytes, WriteType::WithResponse))
             .await
             .map_err(|_| "Trainer didn't confirm the write".to_string())?
@@ -464,9 +470,7 @@ impl Ble {
 
     async fn find(self: &Arc<Self>, kind: Kind, id: &str, wait: Duration) -> Result<Peripheral, String> {
         let adapter = self.adapter().await?;
-        let lookup = || async {
-            adapter.peripherals().await.ok().and_then(|ps| ps.into_iter().find(|p| p.id().to_string() == id))
-        };
+        let lookup = || async { adapter.peripherals().await.ok().and_then(|ps| ps.into_iter().find(|p| p.id().to_string() == id)) };
         if let Some(p) = lookup().await {
             return Ok(p);
         }
@@ -528,13 +532,13 @@ impl Ble {
                 .map_err(|e| e.to_string())?;
         }
         periph.discover_services().await.map_err(|e| e.to_string())?;
-        let name = periph
-            .properties()
-            .await
-            .ok()
-            .flatten()
-            .and_then(|p| p.local_name.or(p.advertisement_name))
-            .unwrap_or_else(|| if kind == Kind::Trainer { "Trainer".into() } else { "Heart rate".into() });
+        let name = periph.properties().await.ok().flatten().and_then(|p| p.local_name.or(p.advertisement_name)).unwrap_or_else(|| {
+            if kind == Kind::Trainer {
+                "Trainer".into()
+            } else {
+                "Heart rate".into()
+            }
+        });
 
         let chars = periph.characteristics();
         let ch = |u: Uuid| chars.iter().find(|c| c.uuid == u).cloned();
@@ -787,20 +791,32 @@ pub fn parse_bike_data(v: &[u8]) -> Option<Map<String, Value>> {
         out.insert("speed".into(), json!((u16le(v, o)? as f64) / 100.0));
         o += 2;
     }
-    if flags & 0x0002 != 0 { o += 2; }
+    if flags & 0x0002 != 0 {
+        o += 2;
+    }
     if flags & 0x0004 != 0 {
         out.insert("cadence".into(), json!((u16le(v, o)? as f64) / 2.0));
         o += 2;
     }
-    if flags & 0x0008 != 0 { o += 2; }
-    if flags & 0x0010 != 0 { o += 3; }
-    if flags & 0x0020 != 0 { o += 2; }
+    if flags & 0x0008 != 0 {
+        o += 2;
+    }
+    if flags & 0x0010 != 0 {
+        o += 3;
+    }
+    if flags & 0x0020 != 0 {
+        o += 2;
+    }
     if flags & 0x0040 != 0 {
         out.insert("power".into(), json!(i16le(v, o)?));
         o += 2;
     }
-    if flags & 0x0080 != 0 { o += 2; }
-    if flags & 0x0100 != 0 { o += 5; }
+    if flags & 0x0080 != 0 {
+        o += 2;
+    }
+    if flags & 0x0100 != 0 {
+        o += 5;
+    }
     if flags & 0x0200 != 0 {
         if let Some(hr) = v.get(o) {
             if *hr > 0 {
@@ -828,9 +844,15 @@ fn parse_power_at(v: &[u8], crank: &mut Option<CrankState>, now: std::time::Inst
     let mut out = Map::new();
     out.insert("power".into(), json!(i16le(v, 2)?));
     let mut o = 4;
-    if flags & 0x01 != 0 { o += 1; }
-    if flags & 0x04 != 0 { o += 2; }
-    if flags & 0x10 != 0 { o += 6; }
+    if flags & 0x01 != 0 {
+        o += 1;
+    }
+    if flags & 0x04 != 0 {
+        o += 2;
+    }
+    if flags & 0x10 != 0 {
+        o += 6;
+    }
     if flags & 0x20 != 0 {
         let (revs, time) = (u16le(v, o)?, u16le(v, o + 2)?);
         match crank {
@@ -971,7 +993,10 @@ mod tests {
 
         let (tx2, mut rx2) = broadcast::channel(16);
         tx2.send("other".to_string()).unwrap();
-        assert!(tokio::time::timeout(Duration::from_millis(100), wait_dropped(&mut rx2, "mine", up)).await.is_err(), "other ids don't end the watch");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), wait_dropped(&mut rx2, "mine", up)).await.is_err(),
+            "other ids don't end the watch"
+        );
     }
 
     #[tokio::test]
@@ -987,7 +1012,10 @@ mod tests {
         let (_tx, mut rx) = lagged();
         tokio::time::timeout(Duration::from_secs(1), wait_dropped(&mut rx, "mine", || async { false })).await.expect("link down → returns");
         let (_tx, mut rx) = lagged();
-        assert!(tokio::time::timeout(Duration::from_millis(100), wait_dropped(&mut rx, "mine", || async { true })).await.is_err(), "link up → keeps watching");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), wait_dropped(&mut rx, "mine", || async { true })).await.is_err(),
+            "link up → keeps watching"
+        );
     }
 
     #[test]
@@ -1008,19 +1036,23 @@ mod tests {
     /// Speed is present when bit 0 ("more data") is *clear*.
     const BIKE_FIELDS: [(u16, usize, Option<&str>); 10] = [
         (0x0001, 2, Some("speed")),
-        (0x0002, 2, None),         // average speed
+        (0x0002, 2, None), // average speed
         (0x0004, 2, Some("cadence")),
-        (0x0008, 2, None),         // average cadence
-        (0x0010, 3, None),         // total distance (uint24)
-        (0x0020, 2, None),         // resistance level
+        (0x0008, 2, None), // average cadence
+        (0x0010, 3, None), // total distance (uint24)
+        (0x0020, 2, None), // resistance level
         (0x0040, 2, Some("power")),
-        (0x0080, 2, None),         // average power
-        (0x0100, 5, None),         // expended energy: total (2), per hour (2), per minute (1)
+        (0x0080, 2, None), // average power
+        (0x0100, 5, None), // expended energy: total (2), per hour (2), per minute (1)
         (0x0200, 1, Some("hr")),
     ];
 
     fn bike_field_present(flags: u16, bit: u16) -> bool {
-        if bit == 0x0001 { flags & bit == 0 } else { flags & bit != 0 }
+        if bit == 0x0001 {
+            flags & bit == 0
+        } else {
+            flags & bit != 0
+        }
     }
 
     /// A packet for `flags` with distinct values in the fields we read and 0xEE filler in the
@@ -1033,10 +1065,22 @@ mod tests {
                 continue;
             }
             match key {
-                Some("speed") => { v.extend(2850u16.to_le_bytes()); want.insert("speed".into(), json!(28.5)); }
-                Some("cadence") => { v.extend(181u16.to_le_bytes()); want.insert("cadence".into(), json!(90.5)); }
-                Some("power") => { v.extend(215i16.to_le_bytes()); want.insert("power".into(), json!(215)); }
-                Some("hr") => { v.push(142); want.insert("hr".into(), json!(142)); }
+                Some("speed") => {
+                    v.extend(2850u16.to_le_bytes());
+                    want.insert("speed".into(), json!(28.5));
+                }
+                Some("cadence") => {
+                    v.extend(181u16.to_le_bytes());
+                    want.insert("cadence".into(), json!(90.5));
+                }
+                Some("power") => {
+                    v.extend(215i16.to_le_bytes());
+                    want.insert("power".into(), json!(215));
+                }
+                Some("hr") => {
+                    v.push(142);
+                    want.insert("hr".into(), json!(142));
+                }
                 _ => v.extend(std::iter::repeat_n(0xEE, size)),
             }
         }

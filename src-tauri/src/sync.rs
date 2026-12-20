@@ -219,7 +219,10 @@ struct FileSync {
 /// halfway never leaves a truncated FIT file behind (its 12-byte header would pass `is_fit_file`
 /// next time and the ride would never be copied again).
 fn copy_atomic(src: &Path, dst: &Path) -> std::io::Result<()> {
-    let name = dst.file_name().and_then(|n| n.to_str()).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid file name"))?;
+    let name = dst
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid file name"))?;
     let tmp = dst.with_file_name(format!(".{name}.tmp"));
     let res = (|| -> std::io::Result<()> {
         let mut from = std::fs::File::open(src)?;
@@ -487,7 +490,6 @@ pub fn run(store: &Store) -> Result<Value, String> {
     Ok(out)
 }
 
-
 /// A profile nobody has used yet (fresh install).
 fn is_pristine(p: &Value) -> bool {
     let empty = |k: &str| p[k].as_array().is_none_or(std::vec::Vec::is_empty) && p[k].as_object().is_none_or(serde_json::Map::is_empty);
@@ -536,8 +538,10 @@ mod tests {
         let at = |i: usize| format!("2020-01-01T00:{:02}:{:02}Z", i / 60, i % 60);
         let side = |r: std::ops::Range<usize>| r.map(at).collect::<Vec<_>>();
         let (a, b) = (side(0..900), side(900..1800));
-        let m = merge(&prof("Me", "2026-01-02T00:00:00Z", &a.iter().map(String::as_str).collect::<Vec<_>>()),
-                      &prof("Me", "2026-01-01T00:00:00Z", &b.iter().map(String::as_str).collect::<Vec<_>>()));
+        let m = merge(
+            &prof("Me", "2026-01-02T00:00:00Z", &a.iter().map(String::as_str).collect::<Vec<_>>()),
+            &prof("Me", "2026-01-01T00:00:00Z", &b.iter().map(String::as_str).collect::<Vec<_>>()),
+        );
         assert_eq!(m["history"].as_array().unwrap().len(), 1800, "no ride dropped above 1000");
     }
 
@@ -563,7 +567,8 @@ mod tests {
         for m in [merge(&a, &b), merge(&b, &a)] {
             assert_eq!(m["settings"]["theme"], "dark", "the newer save still wins");
             assert_eq!(m["settings"]["ftp"], 262, "FTP of the newer applied test");
-            let applied: Vec<_> = m["tests"].as_array().unwrap().iter().filter(|t| t["accepted"] == true).map(|t| t["at"].clone()).collect();
+            let applied: Vec<_> =
+                m["tests"].as_array().unwrap().iter().filter(|t| t["accepted"] == true).map(|t| t["at"].clone()).collect();
             assert_eq!(applied, vec![json!("2026-11-01T09:00:00Z")], "one applied test");
             assert_eq!(m["settings"]["bests"], json!({ "m20": 275, "s5": 950 }), "higher best per duration");
             assert_eq!(m["plans"]["base"]["entries"]["d2.zwo"]["status"], "done", "day 2 kept");
@@ -592,7 +597,11 @@ mod tests {
         let a = Store::new(&base.join("a"));
         let b = Store::new(&base.join("b"));
         for s in [&a, &b] {
-            s.update(|d| { d["sync"] = json!({ "dir": cloud.display().to_string() }); Ok(()) }).unwrap();
+            s.update(|d| {
+                d["sync"] = json!({ "dir": cloud.display().to_string() });
+                Ok(())
+            })
+            .unwrap();
         }
         // A: set FTP, create Anna; sync up
         let mut p = a.active_profile();
@@ -624,7 +633,11 @@ mod tests {
         let a = Store::new(&base.join("a"));
         let b = Store::new(&base.join("b"));
         for s in [&a, &b] {
-            s.update(|d| { d["sync"] = json!({ "dir": cloud.display().to_string() }); Ok(()) }).unwrap();
+            s.update(|d| {
+                d["sync"] = json!({ "dir": cloud.display().to_string() });
+                Ok(())
+            })
+            .unwrap();
         }
         let mut p = a.active_profile();
         p["settings"]["ftp"] = json!(301);
@@ -637,7 +650,8 @@ mod tests {
             std::fs::copy(&real, pdir.join(name)).unwrap();
         }
         run(&b).unwrap();
-        let ids: Vec<String> = b.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
+        let ids: Vec<String> =
+            b.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec![a.active_id()]);
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -659,7 +673,11 @@ mod tests {
         let a = Store::new(&base.join("a"));
         let b = Store::new(&base.join("b"));
         for s in [&a, &b] {
-            s.update(|d| { d["sync"] = json!({ "dir": cloud.display().to_string() }); Ok(()) }).unwrap();
+            s.update(|d| {
+                d["sync"] = json!({ "dir": cloud.display().to_string() });
+                Ok(())
+            })
+            .unwrap();
         }
         let mut p = a.active_profile();
         p["settings"]["ftp"] = json!(301);
@@ -693,9 +711,15 @@ mod tests {
         a.delete_profile(&ben).unwrap();
         run(&a).unwrap();
         // B edits Ben after the deletion (later updatedAt): Ben is kept; Anna (untouched) goes
-        b.update(|d| { d["profiles"][&ben]["updatedAt"] = json!("2999-01-01T00:00:00Z"); Ok(()) }).unwrap();
+        b.update(|d| {
+            d["profiles"][&ben]["updatedAt"] = json!("2999-01-01T00:00:00Z");
+            Ok(())
+        })
+        .unwrap();
         run(&b).unwrap();
-        let ids = |s: &Store| s.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let ids = |s: &Store| {
+            s.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
         assert!(!ids(&b).contains(&anna));
         assert!(ids(&b).contains(&ben), "edited after the deletion");
         // the tombstone keeps Anna gone in later rounds on both sides, and her file says deleted
@@ -708,7 +732,12 @@ mod tests {
     }
 
     fn profile_files(pdir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(pdir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".json")).collect();
+        let mut v: Vec<String> = std::fs::read_dir(pdir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.ends_with(".json"))
+            .collect();
         v.sort();
         v
     }
@@ -809,7 +838,8 @@ mod tests {
         std::fs::rename(&ph, &real).unwrap();
         let r = run(&b).unwrap();
         assert_eq!(r["pulled"], 1);
-        let ids: Vec<String> = b.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
+        let ids: Vec<String> =
+            b.app_state()["profiles"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec![id.clone()]);
         assert_eq!(profile_files(&pdir), vec![format!("{id}.json")]);
         let _ = std::fs::remove_dir_all(&base);

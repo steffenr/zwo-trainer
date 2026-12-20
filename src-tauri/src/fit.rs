@@ -149,9 +149,8 @@ impl Writer {
 }
 
 pub fn crc16(bytes: &[u8]) -> u16 {
-    const T: [u16; 16] = [
-        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
-    ];
+    const T: [u16; 16] =
+        [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
     let mut crc: u16 = 0;
     for &b in bytes {
         let mut tmp = T[(crc & 0xF) as usize];
@@ -275,27 +274,35 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
         Flavor::Generic => (255u16, 1u16), // development
         Flavor::Garmin => (1, 1036),       // garmin, edge500
     };
-    w.msg(0, 0, &[
-        (0, V::Enum(Some(4))),          // type = activity
-        (1, V::U16(Some(manufacturer))),
-        (2, V::U16(Some(product))),
-        (3, V::U32z(Some(3_920_261_017))), // serial number
-        (4, V::U32(Some(start))),       // time_created
-    ]);
+    w.msg(
+        0,
+        0,
+        &[
+            (0, V::Enum(Some(4))), // type = activity
+            (1, V::U16(Some(manufacturer))),
+            (2, V::U16(Some(product))),
+            (3, V::U32z(Some(3_920_261_017))), // serial number
+            (4, V::U32(Some(start))),          // time_created
+        ],
+    );
     // workout + steps: Garmin Connect names the activity after the workout when the file
     // carries one (like a structured workout ridden on an Edge), before it syncs to Strava
     if !ride.name.trim().is_empty() {
         let steps: &[Step] = if ride.steps.len() <= MAX_STEPS { &ride.steps } else { &[] };
-        w.msg(6, 26, &[
-            (4, V::Enum(Some(2))),  // sport = cycling
-            (11, V::Enum(Some(6))), // sub_sport = indoor_cycling
-            (6, V::U16(Some(steps.len() as u16))),
-            (8, V::text(&ride.name, MAX_NAME)),
-        ]);
+        w.msg(
+            6,
+            26,
+            &[
+                (4, V::Enum(Some(2))),  // sport = cycling
+                (11, V::Enum(Some(6))), // sub_sport = indoor_cycling
+                (6, V::U16(Some(steps.len() as u16))),
+                (8, V::text(&ride.name, MAX_NAME)),
+            ],
+        );
         for (i, st) in steps.iter().enumerate() {
             let (target, lo, hi) = match (st.lo, st.hi) {
                 (Some(a), Some(b)) => (4u8, Some(a.min(b) + 1000), Some(a.max(b) + 1000)), // power, custom range (watts + 1000)
-                _ => (2u8, None, None),                                                       // open
+                _ => (2u8, None, None),                                                    // open
             };
             let intensity = match st.kind.as_deref() {
                 Some("warmup") => 2,
@@ -303,16 +310,20 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
                 Some("rest") => 1,
                 _ => 0,
             };
-            w.msg(7, 27, &[
-                (254, V::U16(Some(i as u16))), // message_index
-                (1, V::Enum(Some(0))),         // duration_type = time
-                (2, V::U32(Some(st.duration.saturating_mul(1000)))),
-                (3, V::Enum(Some(target))),
-                (4, V::U32(Some(0))),          // target_value 0 → custom range
-                (5, V::U32(lo)),
-                (6, V::U32(hi)),
-                (7, V::Enum(Some(intensity))),
-            ]);
+            w.msg(
+                7,
+                27,
+                &[
+                    (254, V::U16(Some(i as u16))), // message_index
+                    (1, V::Enum(Some(0))),         // duration_type = time
+                    (2, V::U32(Some(st.duration.saturating_mul(1000)))),
+                    (3, V::Enum(Some(target))),
+                    (4, V::U32(Some(0))), // target_value 0 → custom range
+                    (5, V::U32(lo)),
+                    (6, V::U32(hi)),
+                    (7, V::Enum(Some(intensity))),
+                ],
+            );
         }
     }
     // timer start
@@ -338,14 +349,18 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
         dist += inc;
         total.add(smp, inc);
         lap.add(smp, inc);
-        w.msg(1, 20, &[
-            (253, V::U32(Some(t))),
-            (3, V::U8(u8o(smp.hr.filter(|h| *h > 0.0)))),
-            (4, V::U8(u8o(smp.c))),
-            (5, V::U32(Some((dist * 100.0).round() as u32))),
-            (6, V::U16(smp.v.map(|v| (v / 3.6 * 1000.0).round().clamp(0.0, 65534.0) as u16))),
-            (7, V::U16(u16o(smp.p.filter(|p| *p >= 0.0)))),
-        ]);
+        w.msg(
+            1,
+            20,
+            &[
+                (253, V::U32(Some(t))),
+                (3, V::U8(u8o(smp.hr.filter(|h| *h > 0.0)))),
+                (4, V::U8(u8o(smp.c))),
+                (5, V::U32(Some((dist * 100.0).round() as u32))),
+                (6, V::U16(smp.v.map(|v| (v / 3.6 * 1000.0).round().clamp(0.0, 65534.0) as u16))),
+                (7, V::U16(u16o(smp.p.filter(|p| *p >= 0.0)))),
+            ],
+        );
         prev_wall = smp.wall;
         prev_seg = smp.seg;
     }
@@ -356,27 +371,31 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
 
     for (ls, le, a) in &laps {
         let secs = a.n as f64;
-        w.msg(3, 19, &[
-            (253, V::U32(Some(*le))),
-            (0, V::Enum(Some(9))),  // event = lap
-            (1, V::Enum(Some(1))),  // stop
-            (2, V::U32(Some(*ls))),
-            // saturating: the wall clock may step backwards mid-ride (NTP, time zone change)
-            (7, V::U32(Some(((le.saturating_sub(*ls) + 1) as f64 * 1000.0) as u32))),
-            (8, V::U32(Some((secs * 1000.0) as u32))),
-            (9, V::U32(Some((a.dist * 100.0).round() as u32))),
-            (11, V::U16(Some(a.kj().round() as u16))),
-            (13, V::U16(nz(a.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
-            (14, V::U16(nz(a.v_max).map(|v| (v * 1000.0).round() as u16))),
-            (15, V::U8(u8o(Agg::avg(a.hr_sum, a.hr_n)))),
-            (16, V::U8(u8o(nz(a.hr_max)))),
-            (17, V::U8(u8o(Agg::avg(a.c_sum, a.c_n)))),
-            (18, V::U8(u8o(nz(a.c_max)))),
-            (19, V::U16(u16o(Agg::avg(a.p_sum, a.p_n)))),
-            (20, V::U16(u16o(nz(a.p_max)))),
-            (25, V::Enum(Some(2))), // sport = cycling
-            (39, V::Enum(Some(6))), // sub_sport = indoor_cycling
-        ]);
+        w.msg(
+            3,
+            19,
+            &[
+                (253, V::U32(Some(*le))),
+                (0, V::Enum(Some(9))), // event = lap
+                (1, V::Enum(Some(1))), // stop
+                (2, V::U32(Some(*ls))),
+                // saturating: the wall clock may step backwards mid-ride (NTP, time zone change)
+                (7, V::U32(Some(((le.saturating_sub(*ls) + 1) as f64 * 1000.0) as u32))),
+                (8, V::U32(Some((secs * 1000.0) as u32))),
+                (9, V::U32(Some((a.dist * 100.0).round() as u32))),
+                (11, V::U16(Some(a.kj().round() as u16))),
+                (13, V::U16(nz(a.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
+                (14, V::U16(nz(a.v_max).map(|v| (v * 1000.0).round() as u16))),
+                (15, V::U8(u8o(Agg::avg(a.hr_sum, a.hr_n)))),
+                (16, V::U8(u8o(nz(a.hr_max)))),
+                (17, V::U8(u8o(Agg::avg(a.c_sum, a.c_n)))),
+                (18, V::U8(u8o(nz(a.c_max)))),
+                (19, V::U16(u16o(Agg::avg(a.p_sum, a.p_n)))),
+                (20, V::U16(u16o(nz(a.p_max)))),
+                (25, V::Enum(Some(2))), // sport = cycling
+                (39, V::Enum(Some(6))), // sub_sport = indoor_cycling
+            ],
+        );
     }
 
     let np = normalized_power(s);
@@ -384,40 +403,48 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
     let ftp = ride.ftp.filter(|f| *f > 0).map(|f| f as f64);
     let intensity = np.zip(ftp).map(|(np, f)| np / f);
     let tss = intensity.zip(np).zip(ftp).map(|((i, np), f)| (secs * np * i) / (f * 3600.0) * 100.0);
-    w.msg(4, 18, &[
-        (253, V::U32(Some(end))),
-        (0, V::Enum(Some(8))), // event = session
-        (1, V::Enum(Some(1))),
-        (2, V::U32(Some(start))),
-        (5, V::Enum(Some(2))),
-        (6, V::Enum(Some(6))),
-        (7, V::U32(Some(((end.saturating_sub(start) + 1) as f64 * 1000.0) as u32))),
-        (8, V::U32(Some((secs * 1000.0) as u32))),
-        (9, V::U32(Some((total.dist * 100.0).round() as u32))),
-        (11, V::U16(Some(total.kj().round() as u16))),
-        (14, V::U16(nz(total.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
-        (15, V::U16(nz(total.v_max).map(|v| (v * 1000.0).round() as u16))),
-        (16, V::U8(u8o(Agg::avg(total.hr_sum, total.hr_n)))),
-        (17, V::U8(u8o(nz(total.hr_max)))),
-        (18, V::U8(u8o(Agg::avg(total.c_sum, total.c_n)))),
-        (19, V::U8(u8o(nz(total.c_max)))),
-        (20, V::U16(u16o(Agg::avg(total.p_sum, total.p_n)))),
-        (21, V::U16(u16o(nz(total.p_max)))),
-        (25, V::U16(Some(0))),
-        (26, V::U16(Some(laps.len() as u16))),
-        (34, V::U16(u16o(np))),
-        (35, V::U16(tss.map(|t| (t * 10.0).round().clamp(0.0, 65534.0) as u16))),
-        (36, V::U16(intensity.map(|i| (i * 1000.0).round().clamp(0.0, 65534.0) as u16))),
-        (45, V::U16(ride.ftp.map(|f| f as u16))),
-    ]);
-    w.msg(5, 34, &[
-        (253, V::U32(Some(end))),
-        (0, V::U32(Some((secs * 1000.0) as u32))),
-        (1, V::U16(Some(1))),
-        (2, V::Enum(Some(0))),  // manual
-        (3, V::Enum(Some(26))), // event = activity
-        (4, V::Enum(Some(1))),  // stop
-    ]);
+    w.msg(
+        4,
+        18,
+        &[
+            (253, V::U32(Some(end))),
+            (0, V::Enum(Some(8))), // event = session
+            (1, V::Enum(Some(1))),
+            (2, V::U32(Some(start))),
+            (5, V::Enum(Some(2))),
+            (6, V::Enum(Some(6))),
+            (7, V::U32(Some(((end.saturating_sub(start) + 1) as f64 * 1000.0) as u32))),
+            (8, V::U32(Some((secs * 1000.0) as u32))),
+            (9, V::U32(Some((total.dist * 100.0).round() as u32))),
+            (11, V::U16(Some(total.kj().round() as u16))),
+            (14, V::U16(nz(total.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
+            (15, V::U16(nz(total.v_max).map(|v| (v * 1000.0).round() as u16))),
+            (16, V::U8(u8o(Agg::avg(total.hr_sum, total.hr_n)))),
+            (17, V::U8(u8o(nz(total.hr_max)))),
+            (18, V::U8(u8o(Agg::avg(total.c_sum, total.c_n)))),
+            (19, V::U8(u8o(nz(total.c_max)))),
+            (20, V::U16(u16o(Agg::avg(total.p_sum, total.p_n)))),
+            (21, V::U16(u16o(nz(total.p_max)))),
+            (25, V::U16(Some(0))),
+            (26, V::U16(Some(laps.len() as u16))),
+            (34, V::U16(u16o(np))),
+            (35, V::U16(tss.map(|t| (t * 10.0).round().clamp(0.0, 65534.0) as u16))),
+            (36, V::U16(intensity.map(|i| (i * 1000.0).round().clamp(0.0, 65534.0) as u16))),
+            (45, V::U16(ride.ftp.map(|f| f as u16))),
+        ],
+    );
+    w.msg(
+        5,
+        34,
+        &[
+            (253, V::U32(Some(end))),
+            (0, V::U32(Some((secs * 1000.0) as u32))),
+            (1, V::U16(Some(1))),
+            (2, V::Enum(Some(0))),  // manual
+            (3, V::Enum(Some(26))), // event = activity
+            (4, V::Enum(Some(1))),  // stop
+        ],
+    );
 
     let summary = Summary {
         duration: total.n,
@@ -446,7 +473,12 @@ mod tests {
             })
             .collect();
         let steps = (0..5)
-            .map(|i| Step { duration: 120, lo: Some(if i % 2 == 0 { 250 } else { 150 }), hi: Some(if i % 2 == 0 { 250 } else { 150 }), kind: None })
+            .map(|i| Step {
+                duration: 120,
+                lo: Some(if i % 2 == 0 { 250 } else { 150 }),
+                hi: Some(if i % 2 == 0 { 250 } else { 150 }),
+                kind: None,
+            })
             .collect();
         Ride { name: "Test".into(), ftp: Some(250), samples, steps }
     }
@@ -522,7 +554,7 @@ mod tests {
         name.push(0);
         assert!(g.windows(name.len()).any(|w| w == name.as_slice()));
         assert!(!g.windows(5).any(|w| w == [0x47, 0, 0, 27, 0])); // > 100 steps: name only
-        // no name → no workout message at all
+                                                                  // no name → no workout message at all
         r.name = "  ".into();
         let (g, _) = encode(&r, Flavor::Garmin).unwrap();
         assert!(!g.windows(5).any(|w| w == [0x46, 0, 0, 26, 0]));

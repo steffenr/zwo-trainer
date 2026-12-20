@@ -51,7 +51,11 @@ pub struct Plan {
 /// Plan vs. collection: a schedule needs at least two different weeks.
 pub fn folder_kind(workouts: &[WorkoutInfo]) -> &'static str {
     let weeks: BTreeSet<u32> = workouts.iter().filter_map(|w| w.week).collect();
-    if weeks.len() >= 2 { "plan" } else { "collection" }
+    if weeks.len() >= 2 {
+        "plan"
+    } else {
+        "collection"
+    }
 }
 
 /// Pick the folder's description file: `<folder>.md`, else README.md, else the only .md.
@@ -90,9 +94,7 @@ fn read_xml(path: &Path, len: u64) -> Result<String, String> {
     use std::io::Read;
     // The file may grow between directory enumeration and opening it.
     let mut xml = String::with_capacity(len as usize);
-    std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_ZWO_BYTES + 1).read_to_string(&mut xml))
-        .map_err(|e| e.to_string())?;
+    std::fs::File::open(path).and_then(|f| f.take(MAX_ZWO_BYTES + 1).read_to_string(&mut xml)).map_err(|e| e.to_string())?;
     check_size(xml.len() as u64)?;
     Ok(xml)
 }
@@ -148,16 +150,26 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
             (_, None) => return Ordering::Greater,
             (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
                 let mut na = String::new();
-                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) { na.push(c); ai.next(); }
+                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) {
+                    na.push(c);
+                    ai.next();
+                }
                 let mut nb = String::new();
-                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) { nb.push(c); bi.next(); }
+                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) {
+                    nb.push(c);
+                    bi.next();
+                }
                 let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
                 let o = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if o != Ordering::Equal { return o; }
+                if o != Ordering::Equal {
+                    return o;
+                }
             }
             (Some(x), Some(y)) => {
                 let o = x.to_lowercase().cmp(y.to_lowercase());
-                if o != Ordering::Equal { return o; }
+                if o != Ordering::Equal {
+                    return o;
+                }
                 ai.next();
                 bi.next();
             }
@@ -282,7 +294,15 @@ impl Cache {
     }
 
     /// `seen`: folders already walked (resolved), so a symlink back up the tree can't loop.
-    fn walk(&self, abs: &Path, rel: &Path, custom: bool, plans: &mut Vec<Plan>, singles: &mut Vec<WorkoutInfo>, seen: &mut HashSet<PathBuf>) {
+    fn walk(
+        &self,
+        abs: &Path,
+        rel: &Path,
+        custom: bool,
+        plans: &mut Vec<Plan>,
+        singles: &mut Vec<WorkoutInfo>,
+        seen: &mut HashSet<PathBuf>,
+    ) {
         if !seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf())) {
             return;
         }
@@ -301,7 +321,9 @@ impl Cache {
             let target = if linked {
                 let Ok(meta) = std::fs::metadata(e.path()) else { continue };
                 Some(meta)
-            } else { None };
+            } else {
+                None
+            };
             let ft = target.as_ref().map_or(ft, std::fs::Metadata::file_type);
             if ft.is_dir() {
                 dirs.push(name);
@@ -355,8 +377,8 @@ impl Cache {
         // Scans follow links. Prefer the exact entry when multiple spellings coexist.
         let exact = at_root && dirs.iter().any(|d| d == builder::FOLDER);
         for d in dirs {
-            let custom = at_root && (d == builder::FOLDER
-                || (!exact && d.eq_ignore_ascii_case(builder::FOLDER) && abs.join(builder::FOLDER).is_dir()));
+            let custom = at_root
+                && (d == builder::FOLDER || (!exact && d.eq_ignore_ascii_case(builder::FOLDER) && abs.join(builder::FOLDER).is_dir()));
             self.walk(&abs.join(&d), &rel.join(&d), custom, plans, singles, seen);
         }
     }
@@ -377,7 +399,20 @@ mod tests {
     use super::*;
 
     fn wi(week: Option<u32>) -> WorkoutInfo {
-        WorkoutInfo { built: false, linked: false, file: String::new(), week, day: Some(1), title: String::new(), name: String::new(), duration: 60, tss: 1, zone: 2, zone_time: [0; 5], profile: vec![] }
+        WorkoutInfo {
+            built: false,
+            linked: false,
+            file: String::new(),
+            week,
+            day: Some(1),
+            title: String::new(),
+            name: String::new(),
+            duration: 60,
+            tss: 1,
+            zone: 2,
+            zone_time: [0; 5],
+            profile: vec![],
+        }
     }
 
     /// Screenshot fixture (scripts/shots/fixture/make.mjs): scan FIXTURE_DIR with the real code and
@@ -389,7 +424,8 @@ mod tests {
         let root = Path::new(&dir);
         let lib = Cache::default().scan(root);
         let files = lib.plans.iter().flat_map(|p| p.workouts.iter()).chain(lib.singles.iter()).map(|w| w.file.clone());
-        let loaded: serde_json::Map<String, serde_json::Value> = files.map(|f| (f.clone(), serde_json::to_value(load(root, &f).unwrap()).unwrap())).collect();
+        let loaded: serde_json::Map<String, serde_json::Value> =
+            files.map(|f| (f.clone(), serde_json::to_value(load(root, &f).unwrap()).unwrap())).collect();
         let out = Path::new(&out);
         std::fs::write(out.join("library.json"), serde_json::to_string(&lib).unwrap()).unwrap();
         std::fs::write(out.join("workouts.json"), serde_json::to_string(&loaded).unwrap()).unwrap();

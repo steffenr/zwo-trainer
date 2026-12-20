@@ -215,8 +215,10 @@ async fn display_name(rec: &Value) -> Result<String, String> {
 pub async fn upload(token: &str, path: &Path) -> Result<Option<i64>, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("ride.fit").replace(".garmin.fit", ".fit");
-    let form = reqwest::multipart::Form::new()
-        .part("file", reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("application/octet-stream").expect("a fixed MIME type is valid"));
+    let form = reqwest::multipart::Form::new().part(
+        "file",
+        reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("application/octet-stream").expect("a fixed MIME type is valid"),
+    );
     let r = http()
         .post(format!("{CONNECT_API}/upload-service/upload"))
         .bearer_auth(token)
@@ -233,9 +235,7 @@ pub async fn upload(token: &str, path: &Path) -> Result<Option<i64>, String> {
     match status {
         200..=202 => match (id, failure) {
             (Some(i), _) => Ok(Some(i)),
-            (None, Some(msg)) if msg.to_lowercase().contains("duplicate") => {
-                Ok(res["failures"][0]["internalId"].as_i64())
-            }
+            (None, Some(msg)) if msg.to_lowercase().contains("duplicate") => Ok(res["failures"][0]["internalId"].as_i64()),
             (None, Some(msg)) => Err(format!("Garmin: {msg}")),
             (None, None) => Ok(None), // accepted, still processing
         },
@@ -284,9 +284,11 @@ pub async fn find_by_start(token: &str, start_unix: i64) -> Option<i64> {
             continue;
         };
         let list: Value = r.json().await.unwrap_or(Value::Null);
-        let hit = list.as_array().into_iter().flatten().find(|a| {
-            a["startTimeGMT"].as_str().and_then(gmt_to_unix).is_some_and(|t| (t - start_unix).abs() <= 180)
-        });
+        let hit = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| a["startTimeGMT"].as_str().and_then(gmt_to_unix).is_some_and(|t| (t - start_unix).abs() <= 180));
         if let Some(id) = hit.and_then(|a| a["activityId"].as_i64()) {
             return Some(id);
         }
@@ -329,7 +331,15 @@ mod tests {
             .map(|p| (p[0].as_str().unwrap().to_string(), p[1].as_str().unwrap().to_string()))
             .collect();
         let (ck, cs, t, ts) = (s("consumer_key"), s("consumer_secret"), s("token"), s("token_secret"));
-        let h = oauth1_header(&s("method"), &s("url"), &params, (&ck, &cs), Some((&t, &ts)), &s("nonce"), v["timestamp"].as_i64().expect("timestamp"));
+        let h = oauth1_header(
+            &s("method"),
+            &s("url"),
+            &params,
+            (&ck, &cs),
+            Some((&t, &ts)),
+            &s("nonce"),
+            v["timestamp"].as_i64().expect("timestamp"),
+        );
         let expected = format!("oauth_signature=\"{}\"", s("expected_signature"));
         assert!(h.contains(&expected), "OAuth1 signature does not match the reference vector");
     }

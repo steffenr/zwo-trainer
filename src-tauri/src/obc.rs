@@ -29,17 +29,17 @@ pub const APP_ID: &str = "zwotrainer";
 /// OpenBikeControl button id → semantic button (B_* flags, see BUTTON_ACTIONS in app.js).
 /// Difficulty ± is ▲ / ▼ (intensity ±1 %), interval skips are ▶ / ◀, select is A (start / pause).
 const BUTTONS: [(u8, u32); 11] = [
-    (0x01, B_SHIFT_UP),  // Shift Up
-    (0x02, B_SHIFT_DN),  // Shift Down
-    (0x30, B_UP),        // Increase Difficulty
-    (0x31, B_DOWN),      // Decrease Difficulty
-    (0x32, B_RIGHT),     // Skip Interval
-    (0x36, B_LEFT),      // Previous Interval
-    (0x10, B_UP),        // Up
-    (0x11, B_DOWN),      // Down
-    (0x12, B_LEFT),      // Left
-    (0x13, B_RIGHT),     // Right
-    (0x14, B_A),         // Select/Confirm
+    (0x01, B_SHIFT_UP), // Shift Up
+    (0x02, B_SHIFT_DN), // Shift Down
+    (0x30, B_UP),       // Increase Difficulty
+    (0x31, B_DOWN),     // Decrease Difficulty
+    (0x32, B_RIGHT),    // Skip Interval
+    (0x36, B_LEFT),     // Previous Interval
+    (0x10, B_UP),       // Up
+    (0x11, B_DOWN),     // Down
+    (0x12, B_LEFT),     // Left
+    (0x13, B_RIGHT),    // Right
+    (0x14, B_A),        // Select/Confirm
 ];
 
 /// Which of several ids sent for one press wins, first one first.

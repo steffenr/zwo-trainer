@@ -13,7 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn default_zwo_dir() -> String {
     dirs::download_dir()
-        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads"))).map_or_else(|| "zwo".into(), |d| d.join("zwo").display().to_string())
+        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+        .map_or_else(|| "zwo".into(), |d| d.join("zwo").display().to_string())
 }
 
 fn default_settings() -> Value {
@@ -177,13 +178,7 @@ impl Store {
         }
         let active_ok = doc["activeProfile"].as_str().is_some_and(|a| doc["profiles"].get(a).is_some());
         if !active_ok {
-            let first = doc["profiles"]
-                .as_object()
-                .expect("profiles is an object")
-                .keys()
-                .next()
-                .cloned()
-                .expect("profiles is not empty");
+            let first = doc["profiles"].as_object().expect("profiles is an object").keys().next().cloned().expect("profiles is not empty");
             doc["activeProfile"] = json!(first);
         }
         doc["version"] = json!(2);
@@ -318,13 +313,8 @@ impl Store {
             }
             doc["tombstones"][id] = json!(now_iso());
             if doc["activeProfile"].as_str() == Some(id) {
-                let first = doc["profiles"]
-                    .as_object()
-                    .expect("profiles is an object")
-                    .keys()
-                    .next()
-                    .cloned()
-                    .expect("profiles is not empty");
+                let first =
+                    doc["profiles"].as_object().expect("profiles is an object").keys().next().cloned().expect("profiles is not empty");
                 doc["activeProfile"] = json!(first);
             }
             Ok(Self::summary(doc))
@@ -448,16 +438,16 @@ fn clean_name(name: &str) -> Result<String, String> {
 #[cfg(windows)]
 fn owner_only(path: &Path) {
     use std::process::{Command, Stdio};
-    let Some(mut args) = owner_only_args(path, std::env::var("SystemRoot").ok().as_deref(), std::env::var("USERDOMAIN").ok().as_deref(), std::env::var("USERNAME").ok().as_deref()) else {
+    let Some(mut args) = owner_only_args(
+        path,
+        std::env::var("SystemRoot").ok().as_deref(),
+        std::env::var("USERDOMAIN").ok().as_deref(),
+        std::env::var("USERNAME").ok().as_deref(),
+    ) else {
         return;
     };
     let exe = args.remove(0);
-    let _ = Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let _ = Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// The `icacls` command line that grants `account` full access to `path` and drops inherited
@@ -539,9 +529,7 @@ fn read_json_object(path: &Path) -> Result<Value, String> {
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state.json");
     let aside = path.with_file_name(format!("{name}.corrupt-{}", unix_now()));
-    std::fs::rename(path, &aside)
-        .map(|_| json!({}))
-        .map_err(|e| format!("{} is damaged and couldn't be moved aside: {e}", path.display()))
+    std::fs::rename(path, &aside).map(|_| json!({})).map_err(|e| format!("{} is damaged and couldn't be moved aside: {e}", path.display()))
 }
 
 pub fn expand(p: &str) -> PathBuf {
@@ -804,7 +792,11 @@ mod tests {
     fn median_ms(mut times: Vec<f64>) -> f64 {
         times.sort_by(f64::total_cmp);
         let mid = times.len() / 2;
-        if times.len().is_multiple_of(2) { (times[mid - 1] + times[mid]) / 2.0 } else { times[mid] }
+        if times.len().is_multiple_of(2) {
+            (times[mid - 1] + times[mid]) / 2.0
+        } else {
+            times[mid]
+        }
     }
 
     /// Per-call times in milliseconds of 100 calls.
