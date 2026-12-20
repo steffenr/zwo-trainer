@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Enforces the commit subject rules of AGENTS.md ("Commit & PR hygiene"): `type(scope): imperative summary`,
+# no wip/more/"fix review". Enable once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+subject="$(grep -v '^#' "$1" | sed -n '/./{p;q;}')"
+
+# Merges, reverts and fixup/squash commits made by git itself are not ours to judge.
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+fail() {
+  echo "commit-msg: $1" >&2
+  echo "  subject: $subject" >&2
+  echo "  expected: type(scope): imperative summary   (types: feat fix docs test i18n chore refactor perf style build ci)" >&2
+  exit 1
+}
+
+types='feat|fix|docs|test|i18n|chore|refactor|perf|style|build|ci'
+printf '%s' "$subject" | grep -Eq "^($types)(\([a-z0-9._/,-]+\))?!?: [^ ]" \
+  || fail "the subject does not start with type(scope): summary."
+
+summary="${subject#*: }"
+lower="$(printf '%s' "$summary" | tr '[:upper:]' '[:lower:]')"
+case "${lower%.}" in
+  wip|more|fix|fixes|"fix review"|update|updates|change|changes|stuff)
+    fail "the summary says nothing; name the change." ;;
+esac
+
+# AGENTS.md says "about 72": hard limit 100 (issue references push it over), warning from 73.
+len=${#subject}
+if [ "$len" -gt 100 ]; then
+  fail "the subject is $len characters; keep it to about 72 (hard limit 100)."
+fi
+if [ "$len" -gt 72 ]; then
+  echo "commit-msg: note: the subject is $len characters; about 72 is the target." >&2
+fi
+
+exit 0

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Keeps live data and secrets out of commits (AGENTS.md: "Real data", "Secrets").
+# Enable once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+blocked="$(git diff --cached --name-only --diff-filter=AM | grep -E \
+  '(^|/)(data/|secret\.key$|\.env$|\.env\.[^/]*$|settings\.local\.json$)|\.(db|db-wal|db-shm|sqlite3?)$|\.pem$' || true)"
+
+if [ -n "$blocked" ]; then
+  echo "pre-commit: refusing to commit live data or secrets:" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  echo "Unstage them: git restore --staged <path>" >&2
+  exit 1
+fi
+exit 0
