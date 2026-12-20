@@ -1,6 +1,6 @@
 # zwoTrainer Deep Review and Optimization Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Complete the deep review that a first pass only started, then land the resulting fixes and Rust optimizations in small, tested commits.
 
@@ -133,20 +133,20 @@ Only record a finding you reproduced or can trace line by line. Put anything wea
 **Interfaces:**
 - Produces: findings with IDs `A1-1`, `A1-2` and so on, in the format above.
 
-- [ ] **Step 1: Run the scripted checks for this area and record the results**
+- [x] **Step 1: Run the scripted checks for this area and record the results**
 
 Run: `node --test scripts/plan.test.mjs scripts/builder.test.mjs` and `npx -y -p playwright node scripts/shots/planner.mjs`, `builder.mjs`, `builder-chart.mjs`, `builder-reorder.mjs`, `builder-layout.mjs`, `builder-library.mjs`, `plan-ride.mjs`.
 Expected: all pass. Any failure becomes a must-fix finding.
 
-- [ ] **Step 2: Check each rule in the "Things that are easy to get wrong" section of `AGENTS.md` that mentions Builder, Planner, Drafts, Sawtooth or Ramps against the code**
+- [x] **Step 2: Check each rule in the "Things that are easy to get wrong" section of `AGENTS.md` that mentions Builder, Planner, Drafts, Sawtooth or Ramps against the code**
 
 Examples to verify: planner drafts keep editable `input` separate from `generated`; `invalidXml` in `model.js` matches `valid_xml_text` in `builder.rs`; `MAX_STEP_SECS` and the repeat limits match `zwo.rs`; Rust writer targets only direct children of My Workouts.
 
-- [ ] **Step 3: Review `builder.rs` publication and rollback paths for data loss**
+- [x] **Step 3: Review `builder.rs` publication and rollback paths for data loss**
 
 Look for: a state where the original file is gone and no recovery path is shown, a late external edit being overwritten, and the temporary-file cleanup on error.
 
-- [ ] **Step 4: Write the findings into section "A1" and commit**
+- [x] **Step 4: Write the findings into section "A1" and commit**
 
 ```bash
 git add docs/superpowers/reviews/2026-12-19-deep-review.md
@@ -162,19 +162,19 @@ git commit -m "Record deep review findings for the builder and planner"
 **Interfaces:**
 - Produces: findings `A2-n`, including a one-paragraph description of what `tick`, `renderCompact` and `workoutRow` do, as input for Task 8.
 
-- [ ] **Step 1: Run `node --test scripts/compact-ride.test.mjs scripts/ftp-tests.test.mjs scripts/ride-end.test.mjs scripts/vshift.test.mjs scripts/sound.test.mjs`**
+- [x] **Step 1: Run `node --test scripts/compact-ride.test.mjs scripts/ftp-tests.test.mjs scripts/ride-end.test.mjs scripts/vshift.test.mjs scripts/sound.test.mjs`**
 
 Expected: all pass.
 
-- [ ] **Step 2: Verify the invariants listed under "Ride loop", "Recording", "Ending a ride" and "Test ride rules" in `AGENTS.md`**
+- [x] **Step 2: Verify the invariants listed under "Ride loop", "Recording", "Ending a ride" and "Test ride rules" in `AGENTS.md`**
 
 Check that `drive()` is the only sender of trainer targets, that `render()` never queries the DOM directly, that `ending` blocks input, and that `lastSec` fill leaves no gaps.
 
-- [ ] **Step 3: Decide for `tick`, `renderCompact` and `workoutRow` whether splitting is safe**
+- [x] **Step 3: Decide for `tick`, `renderCompact` and `workoutRow` whether splitting is safe**
 
 Record for each the natural seams (named blocks) and the existing test or script that would catch a regression.
 
-- [ ] **Step 4: Write findings into section "A2" and commit**
+- [x] **Step 4: Write findings into section "A2" and commit**
 
 ```bash
 git add docs/superpowers/reviews/2026-12-19-deep-review.md
@@ -190,19 +190,19 @@ git commit -m "Record deep review findings for the ride loop and compact view"
 **Interfaces:**
 - Produces: findings `A3-n`. Findings about `sync.rs` must say whether malformed remote profile JSON can reach a panic (feeds Task 7).
 
-- [ ] **Step 1: Apply the `rust-review` priority order**
+- [x] **Step 1: Apply the `rust-review` priority order**
 
 Order: soundness and reachable panics, then error handling (`map_err(|_| ..)` that loses information, `String` errors at module level), then API and ownership (`&String` / `&Vec` parameters, avoidable clones), then idiom. Use `cargo clippy --all-targets -- -W clippy::pedantic` as input and group repeats. The `lib.rs` by-value hits are mostly command signatures: skip those that Tauri requires.
 
-- [ ] **Step 2: Check async hygiene in `ble.rs`**
+- [x] **Step 2: Check async hygiene in `ble.rs`**
 
 Look for blocking calls on the async runtime that are not in `spawn_blocking`, locks held across `.await` where it matters, and writes without the 2 s timeout described in `AGENTS.md`.
 
-- [ ] **Step 3: Run `cargo audit` and `cargo tree --duplicates`; record advisories and duplicate crates**
+- [x] **Step 3: Run `cargo audit` and `cargo tree --duplicates`; record advisories and duplicate crates**
 
 No new crates are to be added as part of this plan. Only record.
 
-- [ ] **Step 4: Write findings into section "A3" and commit**
+- [x] **Step 4: Write findings into section "A3" and commit**
 
 ```bash
 git add docs/superpowers/reviews/2026-12-19-deep-review.md
@@ -218,19 +218,19 @@ git commit -m "Record deep review findings for Rust modules"
 **Interfaces:**
 - Produces: findings `A4-n`.
 
-- [ ] **Step 1: Re-verify the security rules in `AGENTS.md`**
+- [x] **Step 1: Re-verify the security rules in `AGENTS.md`**
 
 Check: CSP unchanged, only `main` has IPC, `open_url` / `open_link` allowlists are https-only, markdown renders escaped text with placeholders before emphasis, and `check-html.mjs` baseline of "1 direct markup write" is still the justified one.
 
-- [ ] **Step 2: Check each `#[cfg(target_os = ..)]` block has a fallback**
+- [x] **Step 2: Check each `#[cfg(target_os = ..)]` block has a fallback**
 
 Run: `cd src-tauri && rustup target add x86_64-pc-windows-msvc && cargo clippy --target x86_64-pc-windows-msvc` if the toolchain allows it. Otherwise record "not run" and rely on CI.
 
-- [ ] **Step 3: Compare the docs with the UI for the #74 changes**
+- [x] **Step 3: Compare the docs with the UI for the #74 changes**
 
 Specifically `docs-site/guide/*`, `docs-site/development/workout-builder.md`, `plan-builder.md`, and whether `AGENTS.md` lists every new module (for example `plan-preview.js`, `builder/plans.js`).
 
-- [ ] **Step 4: Write findings into section "A4" and commit**
+- [x] **Step 4: Write findings into section "A4" and commit**
 
 ```bash
 git add docs/superpowers/reviews/2026-12-19-deep-review.md
@@ -247,11 +247,11 @@ git commit -m "Record deep review findings for security, platforms and docs"
 - Consumes: the findings of A1 to A4.
 - Produces: one Phase B task per must-fix and per should-fix finding, in the task template of this plan (Files, Interfaces, failing test first, implement, verify, commit). "Consider" findings are listed, not scheduled.
 
-- [ ] **Step 1: Deduplicate and rank findings; mark each with the Phase B task that fixes it**
+- [x] **Step 1: Deduplicate and rank findings; mark each with the Phase B task that fixes it**
 
-- [ ] **Step 2: Append Phase B tasks for must-fix and should-fix findings, each with its failing test written out**
+- [x] **Step 2: Append Phase B tasks for must-fix and should-fix findings, each with its failing test written out**
 
-- [ ] **Step 3: Stop and ask the owner to review the triage before any Phase B task is started**
+- [x] **Step 3: Stop and ask the owner to review the triage before any Phase B task is started**
 
 ---
 
@@ -268,19 +268,19 @@ Tasks 1 to 4 are known now and independent of Phase A, except Task 1, which shou
 - Consumes: `Store::active_id(&self) -> String`, `Store::switch_profile`, `Store::create_profile`, the existing test helper that builds a `Store` in a temp dir (see tests around `state.rs:565`).
 - Produces: nothing new. This task adds tests only.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Tests, with the assertions they need:
 - `active_id_follows_the_active_profile`: create a store, create a second profile (it becomes active), assert `active_id()` equals the second profile's `["id"]`. Then switch back and assert the first.
 - `active_id_falls_back_when_active_profile_is_missing`: write a `state.json` where `activeProfile` is `"p_missing"`; assert `active_id()` is a non-empty id that exists in `profiles` (`Store::build` repairs the pointer to the first profile).
 - `active_id_is_empty_when_the_state_file_is_unreadable`: make `state.json` a directory or unreadable the way the existing "unreadable data" test at `state.rs:652` does; assert `active_id()` returns a string that is not an existing profile id and the call does not panic.
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd src-tauri && cargo test state::tests::active_id -- --nocapture`
 Expected: the first two pass already because the code is correct. If either fails, that is a bug to fix before moving on. Note the result in the commit message.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add src-tauri/src/state.rs
@@ -296,7 +296,7 @@ git commit -m "Test that the active rider id follows switches and survives damag
 **Interfaces:**
 - Produces: a `[lints]` table that later tasks must keep warning-free.
 
-- [ ] **Step 1: Add the table**
+- [x] **Step 1: Add the table**
 
 Add to `src-tauri/Cargo.toml`:
 
@@ -308,21 +308,21 @@ needless_pass_by_value = "warn"
 
 Do not enable `pedantic` as a group.
 
-- [ ] **Step 2: Run `cargo clippy --all-targets` and sort the output**
+- [x] **Step 2: Run `cargo clippy --all-targets` and sort the output**
 
 For `unwrap_used` outside tests: replace with `expect("reason")` where the invariant is real (see F4), or `?` / `ok_or` where it is reachable. Put `#![cfg_attr(test, allow(clippy::unwrap_used))]` at the crate root so tests stay as they are. For `needless_pass_by_value` on Tauri command signatures: add `#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]` once on each such function, or `#![allow]` the lint only in `lib.rs` with the same reason in a comment if there are more than ten. Fix the hits that are not command signatures (`builder.rs`, `state.rs`, `plan.rs` and any helper in `lib.rs`) by taking a reference.
 
-- [ ] **Step 3: Apply the mechanical pedantic fixes that clippy can do safely**
+- [x] **Step 3: Apply the mechanical pedantic fixes that clippy can do safely**
 
 Run: `cargo clippy --fix --allow-dirty --all-targets -- -W clippy::redundant_closure_for_method_calls -W clippy::map_unwrap_or`
 Review the diff by hand. Revert any change that touches the casts in `fit.rs`, `render`-like code or BLE decoding.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cd src-tauri && cargo test && cargo clippy --all-targets`
 Expected: 152 or more passed, no warnings.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri
@@ -339,20 +339,20 @@ git commit -m "Add a clippy lints table and fix the lints it enables"
 - Consumes: `Store::save_profile`, `Store::active_id`, `Store::read`.
 - Produces: measured timings. A cache is added only if the gate in Step 3 is met.
 
-- [ ] **Step 1: Write the timing test, `#[ignore]`d so it stays out of normal runs**
+- [x] **Step 1: Write the timing test, `#[ignore]`d so it stays out of normal runs**
 
 Build a profile with 5,000 history entries of realistic size (the keys listed under `history` in `AGENTS.md`), save it, then time 100 calls each of `active_id()`, `read(|d| d["activeProfile"].clone())` and `save_profile(profile.clone())`. Print the per-call median with `--nocapture`. No assertion on speed.
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd src-tauri && cargo test --release store_calls_stay_fast -- --ignored --nocapture`
 Record the three medians in the review file.
 
-- [ ] **Step 3: Gate**
+- [x] **Step 3: Gate**
 
 If `save_profile` is under 50 ms and the reads are under 10 ms with 5,000 entries: stop, record "no change needed" and move on. If not: write a design note (a cached, mutex-guarded `Value` that is invalidated when the file's mtime or length changes, with write-through on update) in the review file and ask the owner before implementing. Do not implement it unprompted: it touches the sync merge and corrupt-file quarantine paths.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src-tauri/src/state.rs docs/superpowers/reviews/2026-12-19-deep-review.md
@@ -367,23 +367,23 @@ git commit -m "Measure Store call cost with a long ride history"
 **Interfaces:**
 - Consumes: `read_remote(&Path) -> Result<(BTreeMap-like remote, blocked), String>` as it exists in `sync.rs`.
 
-- [ ] **Step 1: Write the failing test `malformed_remote_profile_files_do_not_panic`**
+- [x] **Step 1: Write the failing test `malformed_remote_profile_files_do_not_panic`**
 
 Put in a sync folder, via the existing test helpers in `sync.rs`, a file `p_<hex>.json` containing: `{"format":1,"profile":"not an object"}`, `{"format":1,"deleted":true}` with no `updatedAt`, and `{"format":1,"profile":{"settings":5}}`. Assert `sync::run` returns `Ok` or `Err(String)` without panicking, and that the local profile list is unchanged.
 
-- [ ] **Step 2: Run it and confirm it fails or passes**
+- [x] **Step 2: Run it and confirm it fails or passes**
 
 Run: `cd src-tauri && cargo test sync::tests::malformed_remote`
 If it passes, A3 found no reachable panic: keep the test, skip Step 3 and commit the test alone.
 
-- [ ] **Step 3: Replace the offending `unwrap()` with a `blocked` entry** (the existing mechanism for unreadable remote files), so the id is skipped and reported, never pushed or tombstoned.
+- [x] **Step 3: Replace the offending `unwrap()` with a `blocked` entry** (the existing mechanism for unreadable remote files), so the id is skipped and reported, never pushed or tombstoned.
 
-- [ ] **Step 4: Verify**
+- [x] **Step 4: Verify**
 
 Run: `cd src-tauri && cargo test sync && cargo clippy --all-targets`
 Expected: pass, no warnings.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src-tauri/src/sync.rs
@@ -399,24 +399,24 @@ git commit -m "Skip malformed remote profile files during sync instead of panick
 - Consumes: the seams recorded in Task A2.
 - Produces: private helper methods or functions in the same module. No change to the exported API, to the order of painters in `render()`, or to when `drive()` is called.
 
-- [ ] **Step 1: Capture a baseline**
+- [x] **Step 1: Capture a baseline**
 
 Run: `node --test scripts/compact-ride.test.mjs` and `npx -y -p playwright node scripts/shots/compact-fit.mjs --lang en --theme dark --scenario <the scenario names the script lists>` (about 10 minutes for everything; run all languages and themes only at the end), and `npx -y -p playwright node scripts/shots/run.mjs --out $SCRATCH/before`. Save the output.
 
-- [ ] **Step 2: Extract one function per commit, no behaviour change**
+- [x] **Step 2: Extract one function per commit, no behaviour change**
 
 For each of `tick`, `renderCompact`, `workoutRow`: extract named helpers along the seams from A2 and keep the original function as the thin caller. Each helper keeps `this.q()` / `setText()` use as in `AGENTS.md` ("render() never queries the DOM directly").
 
-- [ ] **Step 3: Verify after each extraction**
+- [x] **Step 3: Verify after each extraction**
 
 Run: `node --check` on the file, `node --test scripts/*.test.mjs`, `node scripts/check-html.mjs`, `node scripts/check-i18n.mjs`, then `scripts/shots/run.mjs --out $SCRATCH/after`.
 Expected: every image reports `unchanged` against `before` (the shots are deterministic), tests pass. Any pixel change is a regression: revert that extraction.
 
-- [ ] **Step 4: Run the full `compact-fit.mjs` once at the end**
+- [x] **Step 4: Run the full `compact-fit.mjs` once at the end**
 
 Expected: no overflow at any size, language, theme or scenario.
 
-- [ ] **Step 5: Commit one extraction at a time**
+- [x] **Step 5: Commit one extraction at a time**
 
 ```bash
 git add ui/js/ride/ride.js
@@ -434,20 +434,20 @@ git commit -m "Split Ride.tick into named steps"
 **Interfaces:**
 - Produces: a stable formatting baseline that CI enforces.
 
-- [ ] **Step 1: Pick the config that changes the least**
+- [x] **Step 1: Pick the config that changes the least**
 
 Try `max_width` of 100 (default), 120 and 140 with `use_small_heuristics = "Max"` on a scratch copy, and count the diff lines with `cargo fmt --check | wc -l`. Pick the lowest. Write it to `src-tauri/rustfmt.toml`. Ask the owner before reformatting if the lowest still touches more than a third of the lines.
 
-- [ ] **Step 2: Reformat in one commit that changes nothing else**
+- [x] **Step 2: Reformat in one commit that changes nothing else**
 
 Run: `cd src-tauri && cargo fmt && cargo test && cargo clippy --all-targets`
 Expected: the test counts are identical to before (Review Focus item 5).
 
-- [ ] **Step 3: Enforce in CI and document**
+- [x] **Step 3: Enforce in CI and document**
 
 Add `cargo fmt --check` to the Linux job in `.github/workflows/ci.yml` before the clippy step, and add the command to the Commands block of `AGENTS.md`.
 
-- [ ] **Step 4: Commit in two commits**
+- [x] **Step 4: Commit in two commits**
 
 ```bash
 git add src-tauri
@@ -471,12 +471,12 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `read_remote` and `sync_files` in `sync.rs`, and `run`'s blocked / skipped reporting.
 - Produces: an 8 MB limit for remote profile files and an atomic FIT copy; copy failures show up in the sync summary.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
   - `remote_profile_over_the_size_cap_is_blocked`: a `p_<hex>.json` larger than the cap (write e.g. 9 MB of padding) is reported as blocked / skipped, not parsed.
   - `synced_fit_copy_is_all_or_nothing`: after a copy the destination equals the source and no `.*.tmp` is left behind (simulate a failure, e.g. a read-only destination dir where the platform allows it; otherwise assert the tmp+rename path and skip the failure case with a reason).
-- [ ] **Step 2: Implement.** Check `metadata().len()` before `read_to_string` (cap 8 MB) and treat an oversized file like an unreadable one (`blocked`). Copy FIT files through a dot-tmp file, fsync and rename; count `create_dir_all` / copy failures into the returned summary instead of `is_ok()`.
-- [ ] **Step 3: Verify.** `cd src-tauri && cargo test sync && cargo clippy --all-targets`
-- [ ] **Step 4: Commit.** `git commit -m "Cap remote profiles and copy synced FIT files atomically"`
+- [x] **Step 2: Implement.** Check `metadata().len()` before `read_to_string` (cap 8 MB) and treat an oversized file like an unreadable one (`blocked`). Copy FIT files through a dot-tmp file, fsync and rename; count `create_dir_all` / copy failures into the returned summary instead of `is_ok()`.
+- [x] **Step 3: Verify.** `cd src-tauri && cargo test sync && cargo clippy --all-targets`
+- [x] **Step 4: Commit.** `git commit -m "Cap remote profiles and copy synced FIT files atomically"`
 
 ### Task 10: Count a measured FTP effort only once (A2-5)
 
@@ -488,10 +488,10 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `effort()` and the `measure` tags in `ui/js/tests.js`, `go()` and the 1 Hz sample recording in `ui/js/ride/ride.js`.
 - Produces: no API change; one counted effort per tag.
 
-- [ ] **Step 1: Failing test.** Feed `effort()` two tagged blocks for the same tag (e.g. two 10-minute blocks of `20`) and assert the effort is not `done`; today the concatenation reaches `ridden >= 1140`.
-- [ ] **Step 2: Implement.** Refuse a jump back into a completed measured block (track entered measure tags on the Ride) or evaluate only the longest contiguous run per tag; keep forward seeks inside a measured block working as `go()` documents.
-- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs`
-- [ ] **Step 4: Commit.** `git commit -m "Count a measured FTP effort only once"`
+- [x] **Step 1: Failing test.** Feed `effort()` two tagged blocks for the same tag (e.g. two 10-minute blocks of `20`) and assert the effort is not `done`; today the concatenation reaches `ridden >= 1140`.
+- [x] **Step 2: Implement.** Refuse a jump back into a completed measured block (track entered measure tags on the Ride) or evaluate only the longest contiguous run per tag; keep forward seeks inside a measured block working as `go()` documents.
+- [x] **Step 3: Verify.** `node --test scripts/*.test.mjs`
+- [x] **Step 4: Commit.** `git commit -m "Count a measured FTP effort only once"`
 
 ### Task 11: Guard `startRide` against a second start (A2-6)
 
@@ -503,10 +503,10 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `startRide` / `startTest` and `setRide` in `core.js`.
 - Produces: no API change; a second start while one is pending or running is ignored.
 
-- [ ] **Step 1: Failing test.** In `scripts/shots/plan-ride.mjs`: set `window.__shots.loadDelay = 100`, fire Start twice in one task (two clicks before the first `load_workout` resolves), discard the ride, then assert that no `trainer_set_power` arrives in the next 500 ms (`window.__shots.calls` records every invoke). Today the first Ride's leaked 250 ms loop keeps sending its target.
-- [ ] **Step 2: Implement.** A module-level `starting` flag (set before `await api.workout`, cleared in `finally`) plus `if (ride || starting) return;`.
-- [ ] **Step 3: Verify.** The new `plan-ride.mjs` case plus `node --check ui/js/ride/ride.js`.
-- [ ] **Step 4: Commit.** `git commit -m "Guard startRide against a second start"`
+- [x] **Step 1: Failing test.** In `scripts/shots/plan-ride.mjs`: set `window.__shots.loadDelay = 100`, fire Start twice in one task (two clicks before the first `load_workout` resolves), discard the ride, then assert that no `trainer_set_power` arrives in the next 500 ms (`window.__shots.calls` records every invoke). Today the first Ride's leaked 250 ms loop keeps sending its target.
+- [x] **Step 2: Implement.** A module-level `starting` flag (set before `await api.workout`, cleared in `finally`) plus `if (ride || starting) return;`.
+- [x] **Step 3: Verify.** The new `plan-ride.mjs` case plus `node --check ui/js/ride/ride.js`.
+- [x] **Step 4: Commit.** `git commit -m "Guard startRide against a second start"`
 
 ### Task 12: Restore orphaned recovery files (A1-1)
 
@@ -517,10 +517,10 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: the `.{uuid}.recovery` naming and `recovery_path()` in `builder.rs`, and the library scan (`Cache::walk`).
 - Produces: `sweep_recovery(dir)` returning the paths it restored or left in place, called from the scan.
 
-- [ ] **Step 1: Failing test.** In a temp `My Workouts`, create `.{uuid}.recovery` with no target file and assert the sweep restores `<name>.zwo`; with the target present assert nothing is overwritten.
-- [ ] **Step 2: Implement.** A `sweep_recovery(dir)` that runs on the library scan (or at app start): parse the original name from the recovery file, restore it when the target is missing, otherwise leave it and report the path (do not delete user bytes).
-- [ ] **Step 3: Verify.** `cd src-tauri && cargo test builder && cargo clippy --all-targets`
-- [ ] **Step 4: Commit.** `git commit -m "Restore orphaned workout recovery files on scan"`
+- [x] **Step 1: Failing test.** In a temp `My Workouts`, create `.{uuid}.recovery` with no target file and assert the sweep restores `<name>.zwo`; with the target present assert nothing is overwritten.
+- [x] **Step 2: Implement.** A `sweep_recovery(dir)` that runs on the library scan (or at app start): parse the original name from the recovery file, restore it when the target is missing, otherwise leave it and report the path (do not delete user bytes).
+- [x] **Step 3: Verify.** `cd src-tauri && cargo test builder && cargo clippy --all-targets`
+- [x] **Step 4: Commit.** `git commit -m "Restore orphaned workout recovery files on scan"`
 
 ### Task 13: Never overwrite an export and close the Garmin window (A3-3, A3-4, A3-5)
 
@@ -531,13 +531,13 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `prepare_manual`, `garmin_copy_path` / `same_or_free`, and the sign-in loop in `lib.rs`.
 - Produces: unique manual export names, a length-first `same_or_free`, and a sign-in window that always closes.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `manual_prepare` (`services.rs` tests): with `<ride name>.fit` already in the export folder holding other bytes, `prepare_manual` writes a free name (`<ride name>-2.fit`) and the existing file keeps its bytes; today it is overwritten.
   - `same_or_free` (`lib.rs` tests): a same-named file of a different length is not accepted, so the next free name is chosen.
   - Garmin timeout: no automated test (it needs a real window); the timeout branch must close the window, checked by reading the final code.
-- [ ] **Step 2: Implement.** Reuse the free-name logic for the manual import (and replace only the extension, not `name.replace(".fit", ".zip")`); compare file lengths first in `same_or_free`; keep the timeout result, close the sign-in window, then return the error.
-- [ ] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
-- [ ] **Step 4: Commit.** `git commit -m "Never overwrite an export file and close the Garmin window on timeout"`
+- [x] **Step 2: Implement.** Reuse the free-name logic for the manual import (and replace only the extension, not `name.replace(".fit", ".zip")`); compare file lengths first in `same_or_free`; keep the timeout result, close the sign-in window, then return the error.
+- [x] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
+- [x] **Step 4: Commit.** `git commit -m "Never overwrite an export file and close the Garmin window on timeout"`
 
 ### Task 14: Report the saved auto-update preference (A3-7)
 
@@ -548,10 +548,10 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `Store::app_state()` (the summary) and the root `updates` key; `updPrefs` in `ui/js/updates.js`.
 - Produces: `update_status` reports the persisted `updates.auto`.
 
-- [ ] **Step 1: Failing test.** In `state.rs`: `auto_update_preference_is_read_back` - save the root `updates.auto = false` through `Store::update`, then the helper `update_status` uses returns `false`; a store without the key returns `true`.
-- [ ] **Step 2: Implement.** Read the root key under the lock (`doc["updates"]["auto"].as_bool()`), default `true`.
-- [ ] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
-- [ ] **Step 4: Commit.** `git commit -m "Report the saved auto-update preference"`
+- [x] **Step 1: Failing test.** In `state.rs`: `auto_update_preference_is_read_back` - save the root `updates.auto = false` through `Store::update`, then the helper `update_status` uses returns `false`; a store without the key returns `true`.
+- [x] **Step 2: Implement.** Read the root key under the lock (`doc["updates"]["auto"].as_bool()`), default `true`.
+- [x] **Step 3: Verify.** `cd src-tauri && cargo test && cargo clippy --all-targets`
+- [x] **Step 4: Commit.** `git commit -m "Report the saved auto-update preference"`
 
 ### Task 15: Block ride input behind the end dialog and cache per-tick DOM lookups (A2-1, A2-3)
 
@@ -563,13 +563,13 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `Ride.button()`, `modal.open`, `setBar`, `renderSegment`, `renderCompact` and `coach()`.
 - Produces: no API change.
 
-- [ ] **Step 1: Baseline and failing checks.**
+- [x] **Step 1: Baseline and failing checks.**
   - `node --test scripts/compact-ride.test.mjs` and `npx -y -p playwright node scripts/shots/run.mjs ride --out <scratch>` (deterministic shots).
   - Controller behind the dialog (`scripts/shots/plan-ride.mjs`): open the end-of-ride dialog, `window.__shots.emit('button', { button: 'a', device: 'c1' })`, then assert the elapsed clock (`#d-el`) does not advance over the next 500 ms. Today it resumes.
   - Per-tick lookups (same script): count `Element.prototype.querySelector` calls for `.fill`, `.mark`, `.band` and the coach `span` over 1 s of riding and assert 0 after the first paint. Today the bars alone do 48 a second.
-- [ ] **Step 2: Implement.** Return early in `Ride.button()` while `modal.open`; cache the `.fill` / `.mark` / `.band` children of each bar and the coach span; track the window size on resize instead of reading `innerWidth` / `innerHeight` per tick; use `setAttr` for the compact state attributes.
-- [ ] **Step 3: Verify.** The tests, the shots (`unchanged`), `node scripts/check-html.mjs`.
-- [ ] **Step 4: Commit.** `git commit -m "Block ride input behind the end dialog and cache per-tick DOM lookups"`
+- [x] **Step 2: Implement.** Return early in `Ride.button()` while `modal.open`; cache the `.fill` / `.mark` / `.band` children of each bar and the coach span; track the window size on resize instead of reading `innerWidth` / `innerHeight` per tick; use `setAttr` for the compact state attributes.
+- [x] **Step 3: Verify.** The tests, the shots (`unchanged`), `node scripts/check-html.mjs`.
+- [x] **Step 4: Commit.** `git commit -m "Block ride input behind the end dialog and cache per-tick DOM lookups"`
 
 ### Task 16: Show the cadence range and use `pct()` in the FTP note (A1-2, A2-2)
 
@@ -581,10 +581,10 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `cadenceField` in `ui/js/builder/editor.js`, `ftpCheck` in `ui/js/ride/summary.js`, `pct()` from `ui/js/i18n/index.js`.
 - Produces: no API change.
 
-- [ ] **Step 1: Failing tests.** In `scripts/shots/builder.mjs`: load a workout with `CadenceLow` / `CadenceHigh`, assert the cadence select shows the range, choose **No target**, save, and assert the saved ZWO has neither element. In `scripts/shots/plan-ride.mjs` with the French rider (`checkRide(..., 'light', 'fr')`): the FTP-check note after a test ride matches `/\d+\u202f%/` (U+202F), not a plain space.
-- [ ] **Step 2: Implement.** Derive the select's current option from `cadenceLow`/`cadenceHigh` when `cadence` is null, and clear both when "No target" is chosen; import `pct` from i18n in `summary.js` and drop the local shadowing constant.
-- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs && node scripts/check-i18n.mjs`
-- [ ] **Step 4: Commit.** `git commit -m "Show an imported cadence range and format the FTP note percentage"`
+- [x] **Step 1: Failing tests.** In `scripts/shots/builder.mjs`: load a workout with `CadenceLow` / `CadenceHigh`, assert the cadence select shows the range, choose **No target**, save, and assert the saved ZWO has neither element. In `scripts/shots/plan-ride.mjs` with the French rider (`checkRide(..., 'light', 'fr')`): the FTP-check note after a test ride matches `/\d+\u202f%/` (U+202F), not a plain space.
+- [x] **Step 2: Implement.** Derive the select's current option from `cadenceLow`/`cadenceHigh` when `cadence` is null, and clear both when "No target" is chosen; import `pct` from i18n in `summary.js` and drop the local shadowing constant.
+- [x] **Step 3: Verify.** `node --test scripts/*.test.mjs && node scripts/check-i18n.mjs`
+- [x] **Step 4: Commit.** `git commit -m "Show an imported cadence range and format the FTP note percentage"`
 
 ### Task 17: Docs truth pass and the event-week note (A4-1 to A4-4, docs leads)
 
@@ -596,21 +596,21 @@ Appended by Task A5 from the triage (see `docs/superpowers/reviews/2026-12-19-de
 - Consumes: `eventNote` in `ui/js/views/planner.js`, the docs pages, and the builder's block reorder action.
 - Produces: docs that match the app; a note that says "this week" instead of "0 weeks".
 
-- [ ] **Step 1: Failing checks.** In `scripts/shots/planner.mjs`: with an event date before next Monday, `#pl-event-note` must not contain `0 weeks` (it should say this week); with an event 2 weeks away, the note and the slider show the 4-week minimum. If ↑/↓ reordering is added, a `builder-reorder.mjs` step presses ArrowUp on a selected block and asserts the new order.
-- [ ] **Step 2: Implement.**
+- [x] **Step 1: Failing checks.** In `scripts/shots/planner.mjs`: with an event date before next Monday, `#pl-event-note` must not contain `0 weeks` (it should say this week); with an event 2 weeks away, the note and the slider show the 4-week minimum. If ↑/↓ reordering is added, a `builder-reorder.mjs` step presses ArrowUp on a selected block and asserts the new order.
+- [x] **Step 2: Implement.**
   - Keyboard: either add ↑/↓ reordering to the selected builder block (`editor.js`) or remove the promise from both pages; prefer adding it with a Playwright step in `builder-reorder.mjs`.
   - `AGENTS.md`: add `planner` to the `css/views/` list.
   - architecture.md: name `core:window:allow-start-dragging` and its reason; add `ctrl-raw` to the event list.
   - `plans.md` / `plan-builder.md`: where the Self-created badge is, "Rider" instead of "You".
   - Event note: use "this week" (or the days) instead of "0 weeks", and say in the guide that an event under 4 weeks away gets the minimum plan, which can end after it.
   - Remove the dead `strava.com` allowlist entry, or document the missing link.
-- [ ] **Step 3: Verify.** `node --test scripts/*.test.mjs`, the three `check-*.mjs`, and `cd docs-site && npm ci && npm run build` if dependencies can be installed.
-- [ ] **Step 4: Commit.** `git commit -m "Correct the docs and the event-week note"`
+- [x] **Step 3: Verify.** `node --test scripts/*.test.mjs`, the three `check-*.mjs`, and `cd docs-site && npm ci && npm run build` if dependencies can be installed.
+- [x] **Step 4: Commit.** `git commit -m "Correct the docs and the event-week note"`
 
 # Finish
 
-- [ ] Run the full verification from `AGENTS.md` ("Testing changes"): `cd src-tauri && cargo test && cargo clippy --all-targets`, all `node --test scripts/*.test.mjs`, the three `check-*.mjs` scripts, and `cd docs-site && npm run build` if docs changed.
-- [ ] Use superpowers:verification-before-completion, then superpowers:finishing-a-development-branch. Open the pull request against `develop`. Do not merge it and do not release.
+- [x] Run the full verification from `AGENTS.md` ("Testing changes"): `cd src-tauri && cargo test && cargo clippy --all-targets`, all `node --test scripts/*.test.mjs`, the three `check-*.mjs` scripts, and `cd docs-site && npm run build` if docs changed.
+- [x] Use superpowers:verification-before-completion, then superpowers:finishing-a-development-branch. Open the pull request against `develop`. Do not merge it and do not release.
 
 ## Self-review notes
 
