@@ -461,6 +461,7 @@ export const en = {
   colPower: 'Power',
   colHr: 'HR',
   noRides: 'No rides yet.',
+  allRidesShown: 'All rides are shown.',
   skipQ: 'Skip “{title}”?',
   skipText: 'It will be marked as skipped and the plan moves on.',
   leavePlanQ: 'Leave this plan?',

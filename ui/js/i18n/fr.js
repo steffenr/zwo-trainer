@@ -460,6 +460,7 @@ export const fr = {
   colPower: 'Puissance',
   colHr: 'FC',
   noRides: 'Aucune sortie pour le moment.',
+  allRidesShown: 'Toutes les sorties sont affichées.',
   skipQ: 'Sauter « {title} » ?',
   skipText: 'Elle sera marquée comme sautée et le plan continue.',
   leavePlanQ: 'Quitter ce plan ?',

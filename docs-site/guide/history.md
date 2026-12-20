@@ -8,6 +8,8 @@ Every finished ride is saved as a FIT file and listed under **Ride history** (th
 
 Date, workout and plan, duration, average power, NP and TSS. A ✓ marks each platform the ride went to; click it to open the activity there.
 
+The newest ride is at the top. Long histories are paged: the list starts with the newest 50 rides and **Show more** adds the next 50.
+
 ## What you can do
 
 | Action | Where |

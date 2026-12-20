@@ -30,7 +30,7 @@ ui/                         frontend — static files served by Tauri (frontendD
   js/devices.js             auto-connect (connectSaved, autoConnect), device / sensor / button / battery handlers, devices popover, trainer / HR / controller dialogs, BUTTON_ACTIONS
   js/connections.js         other platforms (svcCache, svcMode, uploadToService, manualImport), FIT export, Garmin import / upload, rideMeta
   js/views/                 one module per screen (mirrors css/views/), each exporting its render function(s) or dialog:
-                            home (renderHome, renderEmpty), plan (renderPlan), library (renderWorkouts, wf filters, openPreview), tests (renderTests, applyFtp), history (renderHistory), settings (below)
+                            home (renderHome, renderEmpty), plan (renderPlan), library (renderWorkouts, wf filters, openPreview), tests (renderTests, applyFtp), history (renderHistory; paging in history-page.js), settings (below)
   js/views/planner.js       lazy #/planner route, four steps and publication. Validate stored choices before rendering and compare only active answers. Preserve the selected week, expanded weeks and focus across swaps. plan-preview.js renders the review, targets and shared Markdown.
   js/builder/plans.js       device-local rider drafts and recipes keyed by rider, library root and folder
   js/views/builder.js       lazy #/builder route, preferences, local drafts, generation, save and ride
@@ -144,6 +144,7 @@ node --test scripts/ftp-tests.test.mjs                 # FTP test protocols: res
 node --test scripts/vshift.test.mjs                    # virtual shifting: gear table, virtual speed, flat-road power, target watts
 node --test scripts/i18n.test.mjs                      # t(): plurals (French 0 is singular), placeholders, English fallback; pct(), locales
 node --test scripts/ride-end.test.mjs                  # end-of-ride dialog choices per ride kind
+node --test scripts/history-page.test.mjs              # history paging: page size, append, global row indices, reset
 node --test scripts/sound.test.mjs                     # noteStarts(): countdown note starts after decoder delay and noise floor
 node --test scripts/updater-manifest.test.mjs            # latest.json: every platform signed, else the run fails
 node scripts/sync-version.mjs [x.y.z]                # print / set the app version
@@ -350,6 +351,12 @@ The whole GitHub Pages site (home, features, download and the documentation) is 
 
 ## Commit & PR hygiene
 
-- One logical change per commit with an imperative subject ("Add auto-pause", "Fix Zwift Ride handshake").
-- Update the docs in docs-site/ (user-visible behaviour; README.md only for its short pitch and links), DESIGN.md (visual rules, new components) and this file (architecture, commands, gotchas) in the same change.
+- **One logical change per commit.** Never land a whole feature as one big commit: split it into the pieces a reviewer reads separately - the Rust command and its plumbing, the core rule, the UI view, the CSS, the translations, the docs. A change that touches several of these is several commits, not one.
+- **Stage by path** (`git add <paths>`, then `git diff --staged`). Never `git add -A` or `git commit -a`: unrelated files, generated data and formatting-only edits must not ride along. A `cargo fmt` pass is its own commit.
+- **Subject:** `type(scope): imperative summary`, for example `feat(api): map setChargingCurrent to FTMS`. Types: `feat fix docs test i18n chore refactor perf style build ci`. Aim for about 72 characters, hard limit 100. The body says what changed and why, names the user-visible effect and mentions the issue, migration or API version when that matters.
+- **No `wip`, `more` or `fix review` commits.** Amend, rebase or split before pushing; keep a history a reader can follow.
+- **Tests belong with the change they prove** (or in a directly following commit named for them). Docs may be their own commit when they cover several changes. Run the gates at HEAD before pushing (`cargo test`, `cargo clippy --all-targets`, `cargo fmt --check`, the node tests, `check-i18n` / `check-css` / `check-html`, the docs build) and report the result in the PR.
+- **Docs stay part of the change:** user-visible behaviour updates docs-site/ (README.md only for its short pitch and links), DESIGN.md for visual rules and new components, and this file for architecture, commands and gotchas. That update may be its own commit.
+- **Hooks enforce the mechanical part.** Enable them once per clone: `git config core.hooksPath .githooks`. `commit-msg` rejects a subject that is not `type(scope): summary`, says nothing (`wip`, `more`, `fix`) or runs past 100 characters; `pre-commit` refuses staged live data and secrets (`data/`, databases, `secret.key`, `.env`, `settings.local.json`). Never bypass them with `--no-verify`.
+- If your agent has a commit-splitting command (for example `commit-split`), it groups the uncommitted changes into the commits above, shows the plan with subjects and paths, and commits only after approval. It never pushes or rewrites history.
 - Don't commit `src-tauri/target/`, `src-tauri/gen/`, user data or secrets.
