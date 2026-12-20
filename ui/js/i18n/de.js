@@ -460,6 +460,7 @@ export const de = {
   colPower: 'Leistung',
   colHr: 'Puls',
   noRides: 'Noch keine Fahrten.',
+  allRidesShown: 'Alle Fahrten werden angezeigt.',
   skipQ: '„{title}“ überspringen?',
   skipText: 'Das Workout wird als übersprungen markiert und der Plan geht weiter.',
   leavePlanQ: 'Diesen Plan verlassen?',

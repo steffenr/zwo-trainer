@@ -1,18 +1,23 @@
 // Ride history (#/history): one row per ride with date, workout and plan, time, power, heart rate, where it
 // was uploaded (Garmin Connect, other platforms) and its FIT and ⋯ actions (handled by the h-* actions).
+// The list is paged: the first page is drawn at once, "Show more" appends the next one.
 //
 // Import cycle with actions.js (bindActions here; the Garmin action redraws this view) and through app.js,
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
 import { fmtTime } from '../render.js';
-import { fmtLocale } from '../i18n/index.js';
+import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
-import { $, state, planById } from '../core.js';
+import { $, state, planById, announce } from '../core.js';
 import { bindActions } from '../actions.js';
 import { svcCache, svcRoute } from '../connections.js';
+import { HISTORY_PAGE, historyPage } from './history-page.js';
 
 export { renderHistory };
+
+// how many rides of state.history the list shows; renderHistory starts again at the first page
+let shown = HISTORY_PAGE;
 
 // ------------------------------------------------------------------ history
 /** ✓ badges for platforms a ride reached. */
@@ -47,13 +52,44 @@ function historyRow(h, i) {
     </div>`;
 }
 
-/** Ride history: one row per ride with stats, upload state per service and the ⋯ menu. */
+/** "Show more" with the rides left, or nothing once every ride is shown. */
+function moreRides() {
+  const rest = state.history.length - shown;
+  return rest > 0 && html`<button class="btn ghost" data-act="h-more">${tHtml('showMoreLeft', { n: rest })}</button>`;
+}
+
+/** Ride rows [from, from + count) with their index in the whole history (the h-* actions use it). */
+function historyRows(from, count) {
+  return historyPage(state.history, from, count).map(({ h, i }) => historyRow(h, i));
+}
+
+/** Append markup to an element: mount() is the only innerHTML writer, so it goes through a holder. */
+function append(el, fragment) {
+  const holder = document.createElement('div');
+  mount(holder, fragment);
+  el.append(...holder.children);
+}
+
+/** Load the next page: append its rows, then update the button (kept focused while there is more). */
+function moreHistory() {
+  const list = $('#h-list');
+  if (!list) return;
+  const from = shown;
+  shown = Math.min(shown + HISTORY_PAGE, state.history.length);
+  append(list, html`${historyRows(from, shown - from)}`);
+  mount($('#h-more'), moreRides());
+  const next = $('#h-more button');
+  if (next) next.focus(); else announce(t('allRidesShown'));
+}
+
+/** Ride history: the first page of rides with stats, upload state per service and the ⋯ menu. */
 function renderHistory() {
+  shown = HISTORY_PAGE;
   const v = $('#view');
   const head = html`<div class="hrow hhead"><div>${tHtml('colDate')}</div><div>${tHtml('colWorkout')}</div><div class="hstat">${tHtml('colTime')}</div><div class="hstat">${tHtml('colPower')}</div><div class="hstat">${tHtml('colHr')}</div><div></div></div>`;
   mount(v, html`
     <a class="back" href="#/">← ${tHtml('back')}</a>
     <section class="section-head"><h1>${tHtml('rideHistory')} <small class="muted">${state.name}</small></h1></section>
-    ${state.history.length ? html`<div class="hlist">${head}${state.history.map(historyRow)}</div>` : html`<p class="muted">${tHtml('noRides')}</p>`}`);
-  bindActions(v);
+    ${state.history.length ? html`<div class="hlist" id="h-list">${head}${historyRows(0, shown)}</div><div class="hmore" id="h-more">${moreRides()}</div>` : html`<p class="muted">${tHtml('noRides')}</p>`}`);
+  bindActions(v, { 'h-more': moreHistory });
 }

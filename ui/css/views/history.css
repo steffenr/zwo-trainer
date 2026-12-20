@@ -3,3 +3,9 @@
 
 /* uploaded to a service: "Garmin ✓", "Intervals.icu ✓" */
 .sync.gok { color: var(--text); font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
+
+/* paging under the ride list: "Show more (12 left)" */
+.hmore {
+  display: flex; justify-content: center; padding-top: 14px;
+  &:empty { display: none; }
+}
