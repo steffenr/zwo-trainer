@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { buildSingle } from '../ui/js/builder/engine/single.js';
-import { expand, fromWorkout, newBlock, stats, variants, weeklyHours } from '../ui/js/builder/model.js';
+import { expand, fromWorkout, halfHours, newBlock, stats, variants, weeklyHours } from '../ui/js/builder/model.js';
 import { isTestWorkout } from '../ui/js/tests.js';
 
 const data = JSON.parse(readFileSync(new URL('../ui/js/builder/engine/data.json', import.meta.url)));
@@ -142,4 +142,12 @@ test('power uses the current FTP and history counts actual seconds in six weeks'
   assert.equal(weeklyHours([], now), null);
   assert.equal(weeklyHours([{ at:'2026-02-25', doneDuration:21600, completed:false }, { at:'2025-03-01', doneDuration:36000 }], now), 1);
   assert.equal(isTestWorkout({ built: true, name: 'FTP Test', title: 'Ramp Test' }), false);
+});
+
+test('weekly hours keep half-hour steps and cap at 35 h', () => {
+  assert.equal(halfHours(4.3), 4.5);
+  assert.equal(halfHours(25), 25); // used to be clamped to 20
+  assert.equal(halfHours(35), 35);
+  assert.equal(halfHours(36), 35);
+  assert.equal(halfHours(-1), 0);
 });

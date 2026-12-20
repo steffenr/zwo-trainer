@@ -10,7 +10,7 @@ Open it with **Workouts → + Create workout**, or from an empty library. The te
 
 ### Generate
 
-Choose a **workout type** and one of **five intensity levels** (click, or use the arrow keys). Drag the slider or type a **duration from 30 to 180 minutes** in five-minute steps. Settings whose effect isn't obvious have an **ⓘ** button: select it to read what the setting changes. Under **Advanced**, pick a goal, rider type and structured-training experience, set your weekly hours (a 0–20 h slider in half-hour steps) and add cadence drills. Choose **Pick for me** as the type to set focus areas instead; each shows the zone colour of the work it adds. The weekly-hours estimate comes from your last six weeks; adjust it to include other riding.
+Choose a **workout type** and one of **five intensity levels** (click, or use the arrow keys). Drag the slider or type a **duration from 30 to 180 minutes** in five-minute steps. Settings whose effect isn't obvious have an **ⓘ** button: select it to read what the setting changes. Under **Advanced**, pick a goal, rider type and structured-training experience, set your weekly hours (a 0–35 h slider in half-hour steps) and add cadence drills. Choose **Pick for me** as the type to set focus areas instead; each shows the zone colour of the work it adds. The weekly-hours estimate comes from your last six weeks; adjust it to include other riding.
 
 **Show suggestions** compares up to three workouts: type, main set, profile, duration, TSS and intensity factor. **New suggestions** draws another set. Changing any setting clears the suggestions, even while they're loading. Select a card to edit it; from the keyboard, Tab from the generator button to the first card and press <kbd>Enter</kbd>.
 
