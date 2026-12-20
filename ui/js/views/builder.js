@@ -53,8 +53,8 @@ function generator() {
       ${choice('years', 'bExperience', ['new', 'one', 'two', 'many'], p.years || 'one', 'iYears')}
       <div class="b-duration b-slider">
         <span class="b-label"><label for="b-hours">${tHtml('bHours')}</label>${hoursTip.button}</span>
-        0 <input id="b-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${hours}"
-          aria-valuetext="${fmtDur(hours * 3600)}"> 20 h
+        0 <input id="b-hours" type="range" name="hours" min="0" max="35" step="0.5" value="${hours}"
+          aria-valuetext="${fmtDur(hours * 3600)}"> 35 h
         <output for="b-hours">${fmtDur(hours * 3600)}</output>
         ${hoursTip.panel}
       </div>

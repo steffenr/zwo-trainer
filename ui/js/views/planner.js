@@ -125,8 +125,8 @@ function rider(p) {
     </div>
     <div class="b-duration b-slider">
       <span class="b-label"><label for="pl-hours">${tHtml('bHours')}</label>${hoursTip.button}</span>
-      0 <input id="pl-hours" type="range" name="hours" min="0" max="20" step="0.5" value="${p.hours}"
-        aria-valuetext="${fmtDur(p.hours * 3600)}"> 20 h
+      0 <input id="pl-hours" type="range" name="hours" min="0" max="35" step="0.5" value="${p.hours}"
+        aria-valuetext="${fmtDur(p.hours * 3600)}"> 35 h
       <output for="pl-hours">${fmtDur(p.hours * 3600)}</output>
       ${hoursTip.panel}
     </div>
