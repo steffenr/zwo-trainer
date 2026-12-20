@@ -116,6 +116,7 @@ cargo install tauri-cli --version "^2" --locked     # once
 cargo tauri dev                                      # run (from repo root)
 cargo tauri build                                    # .app + .dmg
 cd src-tauri && cargo test                           # all Rust tests (must pass)
+cd src-tauri && cargo fmt --check                    # formatting (rustfmt.toml: max_width 140, Max heuristics)
 cd src-tauri && cargo clippy --all-targets           # keep warning-free
 cd src-tauri && cargo audit                          # dependency advisories (ci.yml runs it too; warnings don't fail; justified ignores in src-tauri/.cargo/audit.toml)
 ZWO_TEST_DIR=~/Downloads/zwo cargo test scan_real_library -- --nocapture   # parse a real library
