@@ -177,9 +177,20 @@ fn parse_doc(doc: &roxmltree::Document) -> Result<Workout, String> {
         }
 
         let base = |kind: &'static str, label: String, d: u32, p0: Option<f64>, p1: Option<f64>, cad: Cad| Segment {
-            idx: 0, label, kind, start: 0, duration: d, p0, p1,
-            cadence: cad.cadence, cadence_low: cad.low, cadence_high: cad.high,
-            free_ride: false, rep: None, reps: None, texts: vec![],
+            idx: 0,
+            label,
+            kind,
+            start: 0,
+            duration: d,
+            p0,
+            p1,
+            cadence: cad.cadence,
+            cadence_low: cad.low,
+            cadence_high: cad.high,
+            free_ride: false,
+            rep: None,
+            reps: None,
+            texts: vec![],
         };
 
         match tag.as_str() {
@@ -193,8 +204,19 @@ fn parse_doc(doc: &roxmltree::Document) -> Result<Workout, String> {
             "warmup" | "cooldown" | "ramp" => {
                 // Zwift semantics: PowerLow is the start value, PowerHigh the end value.
                 block += 1;
-                let kind = match tag.as_str() { "warmup" => "warmup", "cooldown" => "cooldown", _ => "ramp" };
-                let mut s = base(kind, block.to_string(), dur(&el, "Duration"), frac(&el, &["PowerLow"]), frac(&el, &["PowerHigh"]), cadence_of(&el));
+                let kind = match tag.as_str() {
+                    "warmup" => "warmup",
+                    "cooldown" => "cooldown",
+                    _ => "ramp",
+                };
+                let mut s = base(
+                    kind,
+                    block.to_string(),
+                    dur(&el, "Duration"),
+                    frac(&el, &["PowerLow"]),
+                    frac(&el, &["PowerHigh"]),
+                    cadence_of(&el),
+                );
                 s.idx = block;
                 push(&mut segments, s, texts, &mut t)?;
             }
@@ -210,16 +232,28 @@ fn parse_doc(doc: &roxmltree::Document) -> Result<Workout, String> {
                 for r in 0..reps {
                     let b = r as f64 * period;
                     // textevents inside IntervalsT are relative to the whole block
-                    let t_on = texts.iter().filter(|x| x.t >= b && x.t < b + on_d as f64).map(|x| TextEvent { t: x.t - b, msg: x.msg.clone() }).collect();
-                    let t_off = texts.iter().filter(|x| x.t >= b + on_d as f64 && x.t < b + period).map(|x| TextEvent { t: x.t - b - on_d as f64, msg: x.msg.clone() }).collect();
+                    let t_on = texts
+                        .iter()
+                        .filter(|x| x.t >= b && x.t < b + on_d as f64)
+                        .map(|x| TextEvent { t: x.t - b, msg: x.msg.clone() })
+                        .collect();
+                    let t_off = texts
+                        .iter()
+                        .filter(|x| x.t >= b + on_d as f64 && x.t < b + period)
+                        .map(|x| TextEvent { t: x.t - b - on_d as f64, msg: x.msg.clone() })
+                        .collect();
                     if on_d > 0 {
                         let mut s = base("on", format!("{block}.1"), on_d, on_p, on_p, cadence_of(&el));
-                        s.idx = block; s.rep = Some(r + 1); s.reps = Some(reps);
+                        s.idx = block;
+                        s.rep = Some(r + 1);
+                        s.reps = Some(reps);
                         push(&mut segments, s, t_on, &mut t)?;
                     }
                     if off_d > 0 {
                         let mut s = base("off", format!("{block}.2"), off_d, off_p, off_p, Cad { cadence: off_cad, low: None, high: None });
-                        s.idx = block; s.rep = Some(r + 1); s.reps = Some(reps);
+                        s.idx = block;
+                        s.rep = Some(r + 1);
+                        s.reps = Some(reps);
                         push(&mut segments, s, t_off, &mut t)?;
                     }
                 }
@@ -323,14 +357,32 @@ mod tests {
     use super::*;
 
     fn seg(d: u32, p0: f64, p1: f64) -> Segment {
-        Segment { idx: 0, label: String::new(), kind: "steady", start: 0, duration: d, p0: Some(p0), p1: Some(p1), cadence: None, cadence_low: None, cadence_high: None, free_ride: false, rep: None, reps: None, texts: vec![] }
+        Segment {
+            idx: 0,
+            label: String::new(),
+            kind: "steady",
+            start: 0,
+            duration: d,
+            p0: Some(p0),
+            p1: Some(p1),
+            cadence: None,
+            cadence_low: None,
+            cadence_high: None,
+            free_ride: false,
+            rep: None,
+            reps: None,
+            texts: vec![],
+        }
     }
 
     #[test]
     fn zones_and_main_zone() {
         // 10' warm-up 50→70 %, 5×3' @ 115 % with 3' @ 50 %, 10' cool-down
         let mut segs = vec![seg(600, 0.5, 0.7)];
-        for _ in 0..5 { segs.push(seg(180, 1.15, 1.15)); segs.push(seg(180, 0.5, 0.5)); }
+        for _ in 0..5 {
+            segs.push(seg(180, 1.15, 1.15));
+            segs.push(seg(180, 0.5, 0.5));
+        }
         segs.push(seg(600, 0.6, 0.45));
         let z = zone_seconds(&segs);
         assert_eq!(z[4], 900);
@@ -340,7 +392,8 @@ mod tests {
         assert_eq!(main_zone(&zone_seconds(&[seg(600, 0.6, 0.6), seg(2400, 0.95, 0.95)])), 4);
         assert_eq!(main_zone(&zone_seconds(&[seg(600, 0.6, 0.6), seg(1800, 0.85, 0.85)])), 3);
         let mut free = seg(3600, 0.0, 0.0);
-        free.p0 = None; free.p1 = None;
+        free.p0 = None;
+        free.p1 = None;
         assert_eq!(classify(&[seg(300, 0.4, 0.5), free, seg(300, 0.5, 0.4)]), 2);
     }
 

@@ -85,11 +85,20 @@ pub async fn intervals_connect(key: &str) -> Result<Value, String> {
     if key.len() < 10 {
         return Err("That doesn't look like an Intervals.icu API key".into());
     }
-    let r = http().get("https://intervals.icu/api/v1/athlete/0").header("Authorization", intervals_auth(key)).send().await.map_err(|e| e.to_string())?;
+    let r = http()
+        .get("https://intervals.icu/api/v1/athlete/0")
+        .header("Authorization", intervals_auth(key))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     let status = r.status();
     let body = r.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(if status.as_u16() == 401 || status.as_u16() == 403 { "Intervals.icu didn't accept this API key".into() } else { err_text(status, &body) });
+        return Err(if status.as_u16() == 401 || status.as_u16() == 403 {
+            "Intervals.icu didn't accept this API key".into()
+        } else {
+            err_text(status, &body)
+        });
     }
     let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     let account = v["name"].as_str().or(v["firstname"].as_str()).unwrap_or("athlete").to_string();
@@ -129,7 +138,9 @@ async fn intervals_upload(rec: &Value, path: &Path, name: &str, description: &st
             .send()
             .await;
     }
-    Ok(json!({ "id": id, "url": id.map_or_else(|| "https://intervals.icu/activities".into(), |i| format!("https://intervals.icu/activities/{i}")) }))
+    Ok(
+        json!({ "id": id, "url": id.map_or_else(|| "https://intervals.icu/activities".into(), |i| format!("https://intervals.icu/activities/{i}")) }),
+    )
 }
 
 /// Upload one ride to an API-connected platform.
@@ -178,7 +189,9 @@ pub fn zip_stored(name: &str, data: &[u8]) -> Vec<u8> {
     let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
     // local file header
     le32(&mut out, 0x0403_4b50);
-    for x in [20u16, 0, 0, 0, 0x21] { le16(&mut out, x); } // version, flags, method, time, date (1980-01-01)
+    for x in [20u16, 0, 0, 0, 0x21] {
+        le16(&mut out, x);
+    } // version, flags, method, time, date (1980-01-01)
     le32(&mut out, crc);
     le32(&mut out, len);
     le32(&mut out, len);
@@ -189,19 +202,25 @@ pub fn zip_stored(name: &str, data: &[u8]) -> Vec<u8> {
     let cd_start = out.len() as u32;
     // central directory
     le32(&mut out, 0x0201_4b50);
-    for x in [20u16, 20, 0, 0, 0, 0x21] { le16(&mut out, x); }
+    for x in [20u16, 20, 0, 0, 0, 0x21] {
+        le16(&mut out, x);
+    }
     le32(&mut out, crc);
     le32(&mut out, len);
     le32(&mut out, len);
     le16(&mut out, n.len() as u16);
-    for x in [0u16, 0, 0, 0] { le16(&mut out, x); }
+    for x in [0u16, 0, 0, 0] {
+        le16(&mut out, x);
+    }
     le32(&mut out, 0);
     le32(&mut out, 0);
     out.extend_from_slice(n);
     let cd_len = out.len() as u32 - cd_start;
     // end of central directory
     le32(&mut out, 0x0605_4b50);
-    for x in [0u16, 0, 1, 1] { le16(&mut out, x); }
+    for x in [0u16, 0, 1, 1] {
+        le16(&mut out, x);
+    }
     le32(&mut out, cd_len);
     le32(&mut out, cd_start);
     le16(&mut out, 0);

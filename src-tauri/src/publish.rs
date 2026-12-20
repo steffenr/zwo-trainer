@@ -58,23 +58,11 @@ pub(crate) fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     let rc = unsafe {
         unsafe extern "C" {
-            fn renameat2(
-                oldfd: i32,
-                from: *const c_char,
-                newfd: i32,
-                to: *const c_char,
-                flags: u32,
-            ) -> i32;
+            fn renameat2(oldfd: i32, from: *const c_char, newfd: i32, to: *const c_char, flags: u32) -> i32;
         }
         const AT_FDCWD: i32 = -100;
         const RENAME_NOREPLACE: u32 = 1;
-        renameat2(
-            AT_FDCWD,
-            from.as_ptr(),
-            AT_FDCWD,
-            to.as_ptr(),
-            RENAME_NOREPLACE,
-        )
+        renameat2(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), RENAME_NOREPLACE)
     };
     #[cfg(target_os = "macos")]
     let rc = unsafe {
@@ -109,12 +97,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn only_einval_from_renameat2_means_unsupported() {
-        assert!(unsupported(&renameat2_error(io::Error::from_raw_os_error(
-            22
-        ))));
-        assert!(!unsupported(&renameat2_error(
-            io::Error::from_raw_os_error(2)
-        ))); // ENOENT
+        assert!(unsupported(&renameat2_error(io::Error::from_raw_os_error(22))));
+        assert!(!unsupported(&renameat2_error(io::Error::from_raw_os_error(2)))); // ENOENT
         assert!(!unsupported(&io::ErrorKind::InvalidInput.into()));
     }
 

@@ -21,9 +21,9 @@
 //! is one of shiftUp shiftDown up down left right a b y z powerup onoff), "ctrl-raw" { device,
 //! hex } for the button tester, and "device-status" { kind: "controller", connected, name, … }.
 
+use crate::ble::Claims;
 use btleplug::api::{Central, CharPropFlags, Characteristic, Peripheral as _, ScanFilter, WriteType};
 use btleplug::platform::Peripheral;
-use crate::ble::Claims;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -79,9 +79,18 @@ pub const B_Z: u32 = 1 << 9;
 pub const B_POWERUP: u32 = 1 << 10;
 pub const B_ONOFF: u32 = 1 << 11;
 pub const BUTTON_NAMES: [(u32, &str); 12] = [
-    (B_SHIFT_UP, "shiftUp"), (B_SHIFT_DN, "shiftDown"), (B_UP, "up"), (B_DOWN, "down"),
-    (B_LEFT, "left"), (B_RIGHT, "right"), (B_A, "a"), (B_B, "b"), (B_Y, "y"), (B_Z, "z"),
-    (B_POWERUP, "powerup"), (B_ONOFF, "onoff"),
+    (B_SHIFT_UP, "shiftUp"),
+    (B_SHIFT_DN, "shiftDown"),
+    (B_UP, "up"),
+    (B_DOWN, "down"),
+    (B_LEFT, "left"),
+    (B_RIGHT, "right"),
+    (B_A, "a"),
+    (B_B, "b"),
+    (B_Y, "y"),
+    (B_Z, "z"),
+    (B_POWERUP, "powerup"),
+    (B_ONOFF, "onoff"),
 ];
 
 pub fn device_name(type_byte: Option<u8>, fallback: &str) -> String {
@@ -190,8 +199,14 @@ pub fn decode(msg: &[u8]) -> Option<u32> {
             Some(
                 on(d(RIDE_SHIFT_UP_L) || d(RIDE_SHIFT_UP_R), B_SHIFT_UP)
                     | on(d(RIDE_SHIFT_DN_L) || d(RIDE_SHIFT_DN_R), B_SHIFT_DN)
-                    | on(d(RIDE_UP), B_UP) | on(d(RIDE_DOWN), B_DOWN) | on(d(RIDE_LEFT), B_LEFT) | on(d(RIDE_RIGHT), B_RIGHT)
-                    | on(d(RIDE_A), B_A) | on(d(RIDE_B), B_B) | on(d(RIDE_Y), B_Y) | on(d(RIDE_Z), B_Z)
+                    | on(d(RIDE_UP), B_UP)
+                    | on(d(RIDE_DOWN), B_DOWN)
+                    | on(d(RIDE_LEFT), B_LEFT)
+                    | on(d(RIDE_RIGHT), B_RIGHT)
+                    | on(d(RIDE_A), B_A)
+                    | on(d(RIDE_B), B_B)
+                    | on(d(RIDE_Y), B_Y)
+                    | on(d(RIDE_Z), B_Z)
                     | on(d(RIDE_POWERUP_L) || d(RIDE_POWERUP_R), B_POWERUP)
                     | on(d(RIDE_ONOFF_L) || d(RIDE_ONOFF_R), B_ONOFF),
             )
@@ -355,9 +370,15 @@ impl Controllers {
             let local = p.local_name.clone().or(p.advertisement_name.clone()).unwrap_or_default();
             p.manufacturer_data.get(&ZWIFT_COMPANY).and_then(|d| d.first().copied()).map(|t| (t, local.clone())).or(Some((0, local)))
         });
-        let name = ty.as_ref().map(|(t, l)| device_name(Some(*t), if l.is_empty() { "Zwift controller" } else { l })).unwrap_or_else(|| "Zwift controller".into());
+        let name = ty
+            .as_ref()
+            .map(|(t, l)| device_name(Some(*t), if l.is_empty() { "Zwift controller" } else { l }))
+            .unwrap_or_else(|| "Zwift controller".into());
 
-        tokio::time::timeout(Duration::from_secs(15), periph.connect()).await.map_err(|_| "Connection timed out")?.map_err(|e| e.to_string())?;
+        tokio::time::timeout(Duration::from_secs(15), periph.connect())
+            .await
+            .map_err(|_| "Connection timed out")?
+            .map_err(|e| e.to_string())?;
         // don't keep the link open when the setup fails
         let res = self.setup(periph.clone(), id, name).await;
         if res.is_err() {
@@ -400,7 +421,10 @@ impl Controllers {
             let mut ok = false;
             for t in types {
                 match periph.write(&rx, RIDE_ON, t).await {
-                    Ok(()) => { ok = true; break; }
+                    Ok(()) => {
+                        ok = true;
+                        break;
+                    }
                     Err(e) => last = e.to_string(),
                 }
             }
@@ -586,7 +610,10 @@ mod tests {
         loop {
             let b = (v & 0x7f) as u8;
             v >>= 7;
-            if v == 0 { out.push(b); break; }
+            if v == 0 {
+                out.push(b);
+                break;
+            }
             out.push(b | 0x80);
         }
         out

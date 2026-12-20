@@ -106,8 +106,7 @@ fn encode(doc: &Document) -> Result<String, String> {
 
 fn valid_xml_text(text: &str) -> bool {
     // Rust chars already exclude surrogates.
-    text.chars()
-        .all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..))
+    text.chars().all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..))
 }
 
 pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<String, String> {
@@ -118,10 +117,7 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
     if name.trim().is_empty() || name.len() > 400 || blocks.is_empty() {
         return Err(INVALID.into());
     }
-    let mut xml = format!(
-        "{header}\n  <name>{}</name>\n  <sportType>bike</sportType>\n  <workout>\n",
-        escape(name)
-    );
+    let mut xml = format!("{header}\n  <name>{}</name>\n  <sportType>bike</sportType>\n  <workout>\n", escape(name));
     let mut total = 0u32;
     for (i, block) in blocks.iter().enumerate() {
         if block.steps.is_empty() || !(1..=zwo::MAX_REPS).contains(&block.repeat) {
@@ -145,8 +141,7 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                 "maxeffort" => "MaxEffort",
                 _ => return Err(INVALID.into()),
             };
-            write!(group, "    <{tag} Duration=\"{}\"", step.duration)
-                .expect("writing to a String cannot fail");
+            write!(group, "    <{tag} Duration=\"{}\"", step.duration).expect("writing to a String cannot fail");
             match (tag, step.p0, step.p1) {
                 ("FreeRide" | "MaxEffort", None, None) => (),
                 ("FreeRide" | "MaxEffort", _, _) => return Err(INVALID.into()),
@@ -155,22 +150,18 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                         if a != b {
                             return Err(INVALID.into());
                         }
-                        write!(group, " Power=\"{a}\"")
-                            .expect("writing to a String cannot fail");
+                        write!(group, " Power=\"{a}\"").expect("writing to a String cannot fail");
                     } else {
-                        write!(group, " PowerLow=\"{a}\" PowerHigh=\"{b}\"")
-                            .expect("writing to a String cannot fail");
+                        write!(group, " PowerLow=\"{a}\" PowerHigh=\"{b}\"").expect("writing to a String cannot fail");
                     }
                 }
                 _ => return Err(INVALID.into()),
             }
             match (step.cadence_low, step.cadence_high, step.cadence) {
                 (Some(l), Some(h), _) if l > 0 && l <= h && h <= 300 => {
-                    write!(group, " CadenceLow=\"{l}\" CadenceHigh=\"{h}\"")
-                        .expect("writing to a String cannot fail")
+                    write!(group, " CadenceLow=\"{l}\" CadenceHigh=\"{h}\"").expect("writing to a String cannot fail")
                 }
-                (None, None, Some(c @ 1..=300)) => write!(group, " Cadence=\"{c}\"")
-                    .expect("writing to a String cannot fail"),
+                (None, None, Some(c @ 1..=300)) => write!(group, " Cadence=\"{c}\"").expect("writing to a String cannot fail"),
                 (None, None, None) => (),
                 _ => return Err(INVALID.into()),
             }
@@ -180,23 +171,13 @@ pub(crate) fn encode_xml(name: &str, blocks: &[Block], header: &str) -> Result<S
                 group.push_str(">\n");
                 for (k, cue) in step.texts.iter().enumerate() {
                     if !valid_xml_text(&cue.msg) {
-                        return Err(format!(
-                            "Remove unsupported characters from message {} in block {}, step {}.",
-                            k + 1,
-                            i + 1,
-                            j + 1
-                        ));
+                        return Err(format!("Remove unsupported characters from message {} in block {}, step {}.", k + 1, i + 1, j + 1));
                     }
                     if !(0.0..step.duration as f64).contains(&cue.t) || cue.msg.trim().is_empty() {
                         return Err(INVALID.into());
                     }
-                    writeln!(
-                        group,
-                        "      <textevent timeoffset=\"{}\" message=\"{}\"/>",
-                        cue.t,
-                        escape(&cue.msg)
-                    )
-                    .expect("writing to a String cannot fail");
+                    writeln!(group, "      <textevent timeoffset=\"{}\" message=\"{}\"/>", cue.t, escape(&cue.msg))
+                        .expect("writing to a String cannot fail");
                 }
                 writeln!(group, "    </{tag}>").expect("writing to a String cannot fail");
             }
@@ -270,9 +251,7 @@ pub fn sweep_recovery(dir: &Path) -> Vec<PathBuf> {
         .map(|entry| entry.path())
         .filter(|path| {
             path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                n.strip_prefix('.')
-                    .and_then(|n| n.strip_suffix(".recovery"))
-                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+                n.strip_prefix('.').and_then(|n| n.strip_suffix(".recovery")).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
             })
         })
         .collect();
@@ -316,34 +295,16 @@ fn decode(xml: &str) -> Option<Document> {
 pub fn editor(root: &Path, file: &str, xml: &str) -> Option<Editor> {
     let document = decode(xml)?;
     source_path(root, file)?;
-    Some(Editor {
-        document,
-        source: Source {
-            file: file.into(),
-            revision: revision(xml),
-        },
-    })
+    Some(Editor { document, source: Source { file: file.into(), revision: revision(xml) } })
 }
 
 pub(crate) fn filename(name: &str) -> String {
-    let mut stem: String = name
-        .chars()
-        .take(MAX_STEM)
-        .map(|c| {
-            if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let mut stem: String =
+        name.chars().take(MAX_STEM).map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
     stem = stem.trim_matches([' ', '.']).to_owned();
     let base = stem.split('.').next().unwrap_or("").trim().to_uppercase();
     if matches!(base.as_str(), "" | "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|p| {
-            base.strip_prefix(p)
-                .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_digit())
-        })
+        || ["COM", "LPT"].iter().any(|p| base.strip_prefix(p).is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_digit()))
     {
         stem.insert(0, '_');
     }
@@ -351,14 +312,7 @@ pub(crate) fn filename(name: &str) -> String {
 }
 
 pub fn save(root: &Path, doc: &Document, source: Option<Source>) -> Result<Saved, String> {
-    save_with(
-        root,
-        doc,
-        source,
-        Write::write_all,
-        |from, to| fs::hard_link(from, to),
-        publish_new,
-    )
+    save_with(root, doc, source, Write::write_all, |from, to| fs::hard_link(from, to), publish_new)
 }
 
 fn publish_error(e: &io::Error) -> String {
@@ -417,9 +371,7 @@ fn save_with(
     };
     let mut kept = None;
     let publish = || -> Result<String, String> {
-        write(&mut f, xml.as_bytes())
-            .and_then(|_| f.sync_all())
-            .map_err(|e| e.to_string())?;
+        write(&mut f, xml.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
         drop(f);
         if let Some(old) = source {
             let path = source_path(root, &old.file).ok_or(CHANGED)?;
@@ -446,13 +398,8 @@ fn save_with(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 _ => Some(recovery.display().to_string()),
             };
-            let unchanged =
-                || regular() && library::read_workout(&recovery).is_ok_and(|xml| xml == current);
-            let result = if unchanged() {
-                publish_file(&tmp, &path).map_err(|e| publish_error(&e))
-            } else {
-                Err(CHANGED.into())
-            };
+            let unchanged = || regular() && library::read_workout(&recovery).is_ok_and(|xml| xml == current);
+            let result = if unchanged() { publish_file(&tmp, &path).map_err(|e| publish_error(&e)) } else { Err(CHANGED.into()) };
             if let Err(error) = result {
                 if !regular() || publish_file(&recovery, &path).is_err() {
                     return Err(match recovery_path() {
@@ -471,11 +418,7 @@ fn save_with(
         // Publish without replacing a file another process created while we were writing.
         let stem = filename(&doc.name);
         for n in 1.. {
-            let leaf = if n == 1 {
-                format!("{stem}.zwo")
-            } else {
-                format!("{stem} ({n}).zwo")
-            };
+            let leaf = if n == 1 { format!("{stem}.zwo") } else { format!("{stem} ({n}).zwo") };
             let to = dir.join(&leaf);
             let published = match publish_file(&tmp, &to) {
                 // Neither hard links nor exclusive rename (some exFAT, SMB or cloud mounts): create
@@ -497,11 +440,7 @@ fn save_with(
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
-    result.map(|file| Saved {
-        file,
-        workout,
-        recovery: kept,
-    })
+    result.map(|file| Saved { file, workout, recovery: kept })
 }
 
 #[cfg(test)]
@@ -546,10 +485,7 @@ mod tests {
         assert_eq!(json!(loaded.workout), json!(saved.workout));
         assert_eq!(loaded.editor.unwrap().source.file, file);
         let bytes = fs::read(root.join(&file)).unwrap();
-        assert_eq!(
-            save_with_link(&root, &sample(), Some(stale), no_links).unwrap_err(),
-            CHANGED
-        );
+        assert_eq!(save_with_link(&root, &sample(), Some(stale), no_links).unwrap_err(), CHANGED);
         assert_eq!(fs::read(root.join(&file)).unwrap(), bytes);
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
         fs::remove_dir_all(root).unwrap();
@@ -560,9 +496,7 @@ mod tests {
     fn orphaned_update(root: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
         let path = root.join(save(root, &sample(), None).unwrap().file);
         let bytes = fs::read(&path).unwrap();
-        let recovery = root
-            .join(FOLDER)
-            .join(format!(".{}.recovery", uuid::Uuid::new_v4()));
+        let recovery = root.join(FOLDER).join(format!(".{}.recovery", uuid::Uuid::new_v4()));
         fs::rename(&path, &recovery).unwrap();
         (path, recovery, bytes)
     }
@@ -710,33 +644,22 @@ mod tests {
 
     #[test]
     fn update_without_links_preserves_the_original_on_rename_failures() {
-        for (fail, expected) in [
-            ("capture", Some("Cannot publish workout safely.")),
-            ("publish", Some("Denied")),
-            ("rollback", None),
-        ] {
+        for (fail, expected) in [("capture", Some("Cannot publish workout safely.")), ("publish", Some("Denied")), ("rollback", None)] {
             let root = temp_root();
             let file = save(&root, &sample(), None).unwrap().file;
             let path = root.join(&file);
             let original = fs::read(&path).unwrap();
             let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
             edit.document.name = "Revised".into();
-            let error = save_with(
-                &root,
-                &edit.document,
-                Some(edit.source),
-                Write::write_all,
-                no_links,
-                |from, to| {
-                    if fail == "capture" {
-                        return Err(io::ErrorKind::Unsupported.into());
-                    }
-                    if to == path && (fail == "rollback" || from.extension().unwrap() == "tmp") {
-                        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Denied"));
-                    }
-                    publish_new(from, to)
-                },
-            )
+            let error = save_with(&root, &edit.document, Some(edit.source), Write::write_all, no_links, |from, to| {
+                if fail == "capture" {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                if to == path && (fail == "rollback" || from.extension().unwrap() == "tmp") {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Denied"));
+                }
+                publish_new(from, to)
+            })
             .unwrap_err();
             if let Some(message) = expected {
                 assert_eq!(error, message);
@@ -767,11 +690,7 @@ mod tests {
             .unwrap_err();
             assert_eq!(fs::read(&path).unwrap(), b"Another app");
             let dir = root.join(FOLDER);
-            let recovery = fs::read_dir(&dir)
-                .unwrap()
-                .map(|e| e.unwrap().path())
-                .find(|p| p != &path)
-                .unwrap();
+            let recovery = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).find(|p| p != &path).unwrap();
             assert!(error.contains(recovery.to_str().unwrap()));
             assert_eq!(fs::read(recovery).unwrap(), original);
             assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
@@ -831,21 +750,12 @@ mod tests {
     #[test]
     fn exclusive_rename_preserves_a_file_created_at_the_vacated_staging_path() {
         let root = temp_root();
-        save_with(
-            &root,
-            &sample(),
-            None,
-            Write::write_all,
-            no_links,
-            |from, to| {
-                publish_new(from, to)?;
-                fs::File::create_new(from)?.write_all(b"Another app")
-            },
-        )
+        save_with(&root, &sample(), None, Write::write_all, no_links, |from, to| {
+            publish_new(from, to)?;
+            fs::File::create_new(from)?.write_all(b"Another app")
+        })
         .unwrap();
-        assert!(fs::read_dir(root.join(FOLDER))
-            .unwrap()
-            .any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"Another app"));
+        assert!(fs::read_dir(root.join(FOLDER)).unwrap().any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"Another app"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -854,9 +764,7 @@ mod tests {
         let root = temp_root();
         let unavailable = "Cannot publish workout safely.";
         let check = |failure: fn() -> io::Error, expected: &str| {
-            let result = save_with(&root, &sample(), None, Write::write_all, no_links, |_, _| {
-                Err(failure())
-            });
+            let result = save_with(&root, &sample(), None, Write::write_all, no_links, |_, _| Err(failure()));
             assert_eq!(result.unwrap_err(), expected);
             assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
         };
@@ -868,8 +776,8 @@ mod tests {
         } else {
             &[]
         };
-        let unsupported = std::iter::once(io::Error::from(io::ErrorKind::Unsupported))
-            .chain(raw_codes.iter().map(|&c| io::Error::from_raw_os_error(c)));
+        let unsupported =
+            std::iter::once(io::Error::from(io::ErrorKind::Unsupported)).chain(raw_codes.iter().map(|&c| io::Error::from_raw_os_error(c)));
         for failure in unsupported {
             let kind = failure.kind();
             let raw = failure.raw_os_error();
@@ -877,47 +785,25 @@ mod tests {
                 Err(raw.map_or(kind.into(), io::Error::from_raw_os_error))
             })
             .unwrap();
-            let names = fs::read_dir(root.join(FOLDER))
-                .unwrap()
-                .map(|e| e.unwrap().file_name())
-                .collect::<Vec<_>>();
+            let names = fs::read_dir(root.join(FOLDER)).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
             assert_eq!(names.len(), 1, "no temporary file is left: {names:?}");
-            assert_eq!(
-                library::load(&root, &saved.file).unwrap().workout.name,
-                sample().name
-            );
+            assert_eq!(library::load(&root, &saved.file).unwrap().workout.name, sample().name);
             fs::remove_file(root.join(&saved.file)).unwrap();
         }
         // ... but never replaces a workout in place: updates still refuse.
         let file = save(&root, &sample(), None).unwrap().file;
         let original = fs::read(root.join(&file)).unwrap();
         let edit = library::load(&root, &file).unwrap().editor.unwrap();
-        let result = save_with(
-            &root,
-            &edit.document,
-            Some(edit.source),
-            Write::write_all,
-            no_links,
-            no_links,
-        );
+        let result = save_with(&root, &edit.document, Some(edit.source), Write::write_all, no_links, no_links);
         assert_eq!(result.unwrap_err(), unavailable);
         assert_eq!(fs::read(root.join(&file)).unwrap(), original);
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 1);
         fs::remove_file(root.join(&file)).unwrap();
         // publish_new turns renameat2's EINVAL into Unsupported; any other invalid input
         // (a NUL byte in a path) is a real error, not an unsupported filesystem.
-        check(
-            || io::Error::new(io::ErrorKind::InvalidInput, "Bad path"),
-            "Bad path",
-        );
-        check(
-            || io::Error::new(io::ErrorKind::PermissionDenied, "Denied"),
-            "Denied",
-        );
-        check(
-            || io::Error::new(io::ErrorKind::StorageFull, "Full"),
-            "Full",
-        );
+        check(|| io::Error::new(io::ErrorKind::InvalidInput, "Bad path"), "Bad path");
+        check(|| io::Error::new(io::ErrorKind::PermissionDenied, "Denied"), "Denied");
+        check(|| io::Error::new(io::ErrorKind::StorageFull, "Full"), "Full");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -936,10 +822,7 @@ mod tests {
             publish_new,
         )
         .unwrap_err();
-        assert_eq!(
-            error,
-            io::Error::from(io::ErrorKind::StorageFull).to_string()
-        );
+        assert_eq!(error, io::Error::from(io::ErrorKind::StorageFull).to_string());
         assert_eq!(fs::read_dir(root.join(FOLDER)).unwrap().count(), 0);
         let saved = save(&root, &sample(), None).unwrap();
         let loaded = library::load(&root, &saved.file).unwrap();
@@ -983,10 +866,7 @@ mod tests {
         for ch in ['\u{b}', '\0', '\u{1f}', '\u{fffe}', '\u{ffff}'] {
             let mut doc = sample();
             doc.name.push(ch);
-            assert_eq!(
-                save(&root, &doc, None).unwrap_err(),
-                "Remove unsupported characters from the workout title."
-            );
+            assert_eq!(save(&root, &doc, None).unwrap_err(), "Remove unsupported characters from the workout title.");
             assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
         }
         fs::remove_dir_all(root).unwrap();
@@ -997,13 +877,7 @@ mod tests {
         let root = temp_root();
         let category = "sweet\u{fffe}spot\u{ffff} -- <x> \u{b}";
         let mut doc = sample();
-        doc.generator = Some(Recipe {
-            category: category.into(),
-            dur_min: 60,
-            intensity: 3,
-            cadence: true,
-            seed: 7,
-        });
+        doc.generator = Some(Recipe { category: category.into(), dur_min: 60, intensity: 3, cadence: true, seed: 7 });
         let expected = json!(doc);
         let file = save(&root, &doc, None).unwrap().file;
         let xml = fs::read_to_string(root.join(&file)).unwrap();
@@ -1020,10 +894,7 @@ mod tests {
         let file = save(&root, &sample(), None).unwrap().file;
         let original = fs::read(root.join(&file)).unwrap();
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
-        edit.document.blocks[0].steps[1].texts.push(Cue {
-            t: 12.5,
-            msg: "\u{b}Go!".into(),
-        });
+        edit.document.blocks[0].steps[1].texts.push(Cue { t: 12.5, msg: "\u{b}Go!".into() });
         assert_eq!(
             save(&root, &edit.document, Some(edit.source)).unwrap_err(),
             "Remove unsupported characters from message 1 in block 1, step 2."
@@ -1034,10 +905,7 @@ mod tests {
         let text = "Café 🚲\t<&> --\n\"Go!\"\r用力";
         let mut edit = library::load(&root, &file).unwrap().editor.unwrap();
         edit.document.name = text.into();
-        edit.document.blocks[0].steps[1].texts.push(Cue {
-            t: 12.5,
-            msg: text.into(),
-        });
+        edit.document.blocks[0].steps[1].texts.push(Cue { t: 12.5, msg: text.into() });
         let expected = json!(edit.document);
         save(&root, &edit.document, Some(edit.source)).unwrap();
         let loaded = library::load(&root, &file).unwrap();
@@ -1096,25 +964,14 @@ mod tests {
             let cache = library::Cache::default();
             let scan = cache.scan(&root);
             assert_eq!(scan.plans.len(), if shared { 1 } else { 2 });
-            let built: Vec<_> = scan
-                .plans
-                .iter()
-                .flat_map(|p| &p.workouts)
-                .filter(|w| w.built)
-                .collect();
+            let built: Vec<_> = scan.plans.iter().flat_map(|p| &p.workouts).filter(|w| w.built).collect();
             assert_eq!(built.len(), 1);
             assert_eq!(built[0].file, file);
             assert!(!built[0].linked);
-            let mut edit = library::load(&root, &built[0].file)
-                .unwrap()
-                .editor
-                .unwrap();
+            let mut edit = library::load(&root, &built[0].file).unwrap().editor.unwrap();
             assert_eq!(edit.source.file, file);
             edit.document.name = "Revised".into();
-            assert_eq!(
-                save(&root, &edit.document, Some(edit.source)).unwrap().file,
-                file
-            );
+            assert_eq!(save(&root, &edit.document, Some(edit.source)).unwrap().file, file);
             cache.invalidate(&root.join(&file));
             let scan = cache.scan(&root);
             let folder = scan.plans.iter().find(|p| p.id == destination).unwrap();
@@ -1167,15 +1024,10 @@ mod tests {
         let old = library::load(&root, &file).unwrap().editor.unwrap();
         assert_eq!(old.document.name, "Updated");
         let path = root.join(&file);
-        let modified = fs::read_to_string(&path)
-            .unwrap()
-            .replace("Duration=\"60", "Duration=\"61");
+        let modified = fs::read_to_string(&path).unwrap().replace("Duration=\"60", "Duration=\"61");
         fs::write(&path, &modified).unwrap();
         assert!(library::load(&root, &file).unwrap().editor.is_none());
-        assert_eq!(
-            save(&root, &sample(), Some(old.source)).unwrap_err(),
-            CHANGED
-        );
+        assert_eq!(save(&root, &sample(), Some(old.source)).unwrap_err(), CHANGED);
         assert_eq!(fs::read_to_string(&path).unwrap(), modified);
         fs::remove_dir_all(root).unwrap();
     }
@@ -1193,10 +1045,7 @@ mod tests {
         doc.name = title.clone();
         let saved = save(&root, &doc, None).unwrap();
         assert_eq!(saved.file, format!("My Workouts/{stem} (2).zwo"));
-        assert_eq!(
-            library::load(&root, &saved.file).unwrap().workout.name,
-            title
-        );
+        assert_eq!(library::load(&root, &saved.file).unwrap().workout.name, title);
         assert_eq!(fs::read(original).unwrap(), b"Another app's file");
         assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
         fs::remove_dir_all(root).unwrap();

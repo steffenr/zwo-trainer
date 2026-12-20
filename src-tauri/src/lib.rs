@@ -11,8 +11,8 @@ mod obc;
 mod plan;
 mod publish;
 mod ride_window;
-mod shifter;
 mod services;
+mod shifter;
 mod state;
 mod sync;
 mod updater;
@@ -131,7 +131,10 @@ async fn sync_now(app: State<'_, App>) -> Res<Value> {
     let r = tokio::task::spawn_blocking(move || sync::run(&store)).await.map_err(|e| e.to_string())?;
     if let Err(e) = &r {
         let msg = e.clone();
-        let _ = app.store.update(|doc| { doc["sync"]["lastError"] = json!(msg); Ok(()) });
+        let _ = app.store.update(|doc| {
+            doc["sync"]["lastError"] = json!(msg);
+            Ok(())
+        });
     }
     r
 }
@@ -175,7 +178,12 @@ async fn load_workout(app: State<'_, App>, file: String) -> Res<library::LoadedW
 }
 
 #[tauri::command]
-async fn save_workout(app: State<'_, App>, root: String, document: builder::Document, source: Option<builder::Source>) -> Res<builder::Saved> {
+async fn save_workout(
+    app: State<'_, App>,
+    root: String,
+    document: builder::Document,
+    source: Option<builder::Source>,
+) -> Res<builder::Saved> {
     let dir = app.store.zwo_dir();
     if dir.display().to_string() != root || !dir.is_dir() {
         return Err("Workouts folder changed. Choose it again.".into());
@@ -185,7 +193,9 @@ async fn save_workout(app: State<'_, App>, root: String, document: builder::Docu
         let saved = builder::save(&dir, &document, source)?;
         cache.invalidate(&dir.join(&saved.file));
         Ok(saved)
-    }).await.map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -306,7 +316,11 @@ fn in_activities(dir: &Path, path: &Path) -> Res<PathBuf> {
     // resolved, so `..` and symlinks can't lead out
     let file = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
     let dir = dir.canonicalize().map_err(|_| outside())?;
-    if file.parent() == Some(dir.as_path()) { Ok(file) } else { Err(outside()) }
+    if file.parent() == Some(dir.as_path()) {
+        Ok(file)
+    } else {
+        Err(outside())
+    }
 }
 
 /// Encode a finished ride as FIT and store it with the profile: a generic file
@@ -372,9 +386,7 @@ fn garmin_import(handle: tauri::AppHandle, app: State<'_, App>, path: String) ->
     }
     let opener = handle.opener();
     let _ = opener.reveal_item_in_dir(&dst);
-    opener
-        .open_url("https://connect.garmin.com/modern/import-data", None::<&str>)
-        .map_err(|e| e.to_string())?;
+    opener.open_url("https://connect.garmin.com/modern/import-data", None::<&str>).map_err(|e| e.to_string())?;
     Ok(dst.display().to_string())
 }
 
@@ -595,7 +607,13 @@ fn garmin_disconnect(app: State<'_, App>) -> Res<Value> {
 
 /// Upload the Garmin-flavoured FIT of a ride; returns { activityId, url } (id may be null while Garmin processes).
 #[tauri::command]
-async fn garmin_upload(app: State<'_, App>, path: String, name: Option<String>, description: Option<String>, start: Option<i64>) -> Res<Value> {
+async fn garmin_upload(
+    app: State<'_, App>,
+    path: String,
+    name: Option<String>,
+    description: Option<String>,
+    start: Option<i64>,
+) -> Res<Value> {
     let src = ride_file(&app, &path)?;
     let profile = app.store.active_id();
     let mut rec = app.store.secret(&profile, "garmin");
@@ -619,7 +637,9 @@ async fn garmin_upload(app: State<'_, App>, path: String, name: Option<String>, 
             renamed = garmin::rename(&token, i, name, description.as_deref().unwrap_or("")).await.is_ok();
         }
     }
-    Ok(json!({ "activityId": id, "renamed": renamed, "url": id.map_or_else(|| "https://connect.garmin.com/modern/activities".into(), |i| format!("https://connect.garmin.com/modern/activity/{i}")) }))
+    Ok(
+        json!({ "activityId": id, "renamed": renamed, "url": id.map_or_else(|| "https://connect.garmin.com/modern/activities".into(), |i| format!("https://connect.garmin.com/modern/activity/{i}")) }),
+    )
 }
 
 // ---------------------------------------------------------------- system
@@ -695,12 +715,15 @@ async fn trainer_resume(app: State<'_, App>) -> Res<()> {
 
 #[tauri::command]
 #[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
-fn ride_window(window: tauri::WebviewWindow, app: State<'_, App>, pending: State<'_, ride_window::Pending>, compact: bool, leave: Option<bool>) -> Res<()> {
-    let remembered = if compact {
-        app.store.read(|doc| doc["compact"].clone()).ok().and_then(|v| ride_window::Bounds::from_json(&v))
-    } else {
-        None
-    };
+fn ride_window(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    pending: State<'_, ride_window::Pending>,
+    compact: bool,
+    leave: Option<bool>,
+) -> Res<()> {
+    let remembered =
+        if compact { app.store.read(|doc| doc["compact"].clone()).ok().and_then(|v| ride_window::Bounds::from_json(&v)) } else { None };
     if let Some(bounds) = pending.set(&window, compact, leave.unwrap_or(false), remembered)? {
         remember_compact(&app.store, bounds);
     }
@@ -736,11 +759,9 @@ fn remember_compact(store: &state::Store, bounds: ride_window::Bounds) {
 
 /// The app closes mid-ride in the compact view: remember the geometry without a toggle back.
 fn save_compact_on_close(handle: &tauri::AppHandle) {
-    let (Some(pending), Some(app), Some(window)) = (
-        handle.try_state::<ride_window::Pending>(),
-        handle.try_state::<App>(),
-        handle.get_webview_window("main"),
-    ) else {
+    let (Some(pending), Some(app), Some(window)) =
+        (handle.try_state::<ride_window::Pending>(), handle.try_state::<App>(), handle.get_webview_window("main"))
+    else {
         return;
     };
     if let Some(bounds) = pending.compact_geometry(&window) {
@@ -849,8 +870,8 @@ pub fn run() {
             garmin_upload,
             keep_awake,
             ride_window,
-        ride_window_bar,
-        ride_window_size,
+            ride_window_bar,
+            ride_window_size,
             ble_scan,
             ble_connect,
             ble_disconnect,

@@ -101,11 +101,7 @@ impl WindowOps for WebviewWindow {
     fn apply(&self, compact: bool, geometry: Option<&Bounds>) -> Result<(), String> {
         let resize = || -> tauri::Result<()> {
             self.unmaximize()?;
-            let (width, height) = if compact {
-                (f64::from(COMPACT_MIN.0), f64::from(COMPACT_MIN.1))
-            } else {
-                (900.0, 640.0)
-            };
+            let (width, height) = if compact { (f64::from(COMPACT_MIN.0), f64::from(COMPACT_MIN.1)) } else { (900.0, 640.0) };
             self.set_max_size(None::<LogicalSize<f64>>)?; // the wide bar's height limit is set again by the UI
             self.set_min_size(Some(LogicalSize::new(width, height)))?;
             match geometry {
@@ -147,8 +143,7 @@ impl WindowOps for WebviewWindow {
     fn reset_minimum(&self) -> Result<(), String> {
         // the compact layouts' maximum size goes too, or the full view would stay capped at 320 px wide
         self.set_max_size(None::<LogicalSize<f64>>).map_err(|_| RESIZE_ERROR.to_string())?;
-        self.set_min_size(Some(LogicalSize::new(900.0, 640.0)))
-            .map_err(|_| RESIZE_ERROR.to_string())
+        self.set_min_size(Some(LogicalSize::new(900.0, 640.0))).map_err(|_| RESIZE_ERROR.to_string())
     }
 }
 
@@ -321,11 +316,7 @@ mod tests {
     }
 
     fn compact_bounds() -> Bounds {
-        Bounds {
-            size: PhysicalSize::new(640, 1040),
-            position: Some(PhysicalPosition::new(400, 20)),
-            ..original()
-        }
+        Bounds { size: PhysicalSize::new(640, 1040), position: Some(PhysicalPosition::new(400, 20)), ..original() }
     }
 
     #[test]
@@ -412,10 +403,7 @@ mod tests {
 
     #[test]
     fn maximization_is_restored() {
-        let saved = Bounds {
-            maximized: true,
-            ..original()
-        };
+        let saved = Bounds { maximized: true, ..original() };
         let window = FakeWindow::new(saved);
         let mut state = WindowState::default();
         state.set(&window, true, None).unwrap();
@@ -456,10 +444,7 @@ mod tests {
 
     #[test]
     fn unavailable_window_position_does_not_block_compact_view() {
-        let saved = Bounds {
-            position: None,
-            ..original()
-        };
+        let saved = Bounds { position: None, ..original() };
         let window = FakeWindow::new(saved);
         let mut state = WindowState::default();
         state.set(&window, true, None).unwrap();
@@ -471,16 +456,10 @@ mod tests {
 
     #[test]
     fn fullscreen_entry_is_rejected_without_changing_the_window() {
-        let saved = Bounds {
-            fullscreen: true,
-            ..original()
-        };
+        let saved = Bounds { fullscreen: true, ..original() };
         let window = FakeWindow::new(saved);
         let mut state = WindowState::default();
-        assert!(state
-            .set(&window, true, None)
-            .unwrap_err()
-            .contains("full screen"));
+        assert!(state.set(&window, true, None).unwrap_err().contains("full screen"));
         assert_eq!(*window.bounds.borrow(), saved);
         assert!(window.calls.borrow().is_empty());
         assert!(state.saved.is_none());
@@ -493,11 +472,7 @@ mod tests {
         state.set(&window, true, Some(&remembered)).unwrap();
         assert_eq!(*window.bounds.borrow(), remembered);
         // the rider resizes and moves it; leaving hands that geometry back for persistence
-        let used = Bounds {
-            size: PhysicalSize::new(800, 300),
-            position: Some(PhysicalPosition::new(40, 60)),
-            ..remembered
-        };
+        let used = Bounds { size: PhysicalSize::new(800, 300), position: Some(PhysicalPosition::new(40, 60)), ..remembered };
         *window.bounds.borrow_mut() = used;
         assert_eq!(state.set(&window, false, None).unwrap(), Some(used));
         assert_eq!(*window.bounds.borrow(), original());
@@ -534,10 +509,8 @@ mod tests {
 
     #[test]
     fn remembered_position_must_be_on_a_connected_screen() {
-        let monitors = [
-            (PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080)),
-            (PhysicalPosition::new(1920, 0), PhysicalSize::new(1280, 720)),
-        ];
+        let monitors =
+            [(PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080)), (PhysicalPosition::new(1920, 0), PhysicalSize::new(1280, 720))];
         assert!(visible_on_screen(PhysicalPosition::new(100, 100), &monitors));
         assert!(visible_on_screen(PhysicalPosition::new(3100, 600), &monitors));
         assert!(!visible_on_screen(PhysicalPosition::new(-300, 100), &monitors));
@@ -545,5 +518,4 @@ mod tests {
         // barely peeking in (less than 80 × 40) counts as off-screen
         assert!(!visible_on_screen(PhysicalPosition::new(1880, -100), &monitors));
     }
-
 }
