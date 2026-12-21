@@ -11,7 +11,7 @@ import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
 import { html, tHtml, mount } from './html.js';
 import {
-  PLAT, $, state, mode, planById, workoutInfo, folderOf, planProgress, closeModal, confirmDialog, toast,
+  PLAT, $, state, library, mode, planById, workoutInfo, folderOf, planProgress, closeModal, confirmDialog, toast,
   setJustDone,
 } from './core.js';
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
@@ -44,6 +44,15 @@ const VIEW_ACTIONS = {
   },
   preview: (el) => openPreview(el.dataset.file),
   'start-next': () => { const plan = activePlanObj(), n = plan && planProgress(plan).next; if (n) startRide(n.file, plan.id); },
+  // The queued workout (MCP set_next_workout): consumed when started, or cleared with the ✕.
+  'start-queued': (el) => {
+    const file = el.dataset.file;
+    const plan = library.plans.find((p) => p.workouts.some((w) => w.file === file));
+    delete state.nextWorkout;
+    api.saveState();
+    startRide(file, plan && plan.id === state.activePlan ? plan.id : null);
+  },
+  'clear-queued': async () => { delete state.nextWorkout; await api.saveState(); route(); },
   'skip-next': async () => {
     const plan = activePlanObj(), n = plan && planProgress(plan).next;
     if (n && await confirmDialog(t('skipQ', { title: n.title }), t('skipText'), t('skip'))) markEntry(plan.id, n.file, { status: 'skipped' });

@@ -355,6 +355,8 @@ export const en = {
   activePlan: 'Active plan',
   doneSkipped: '{done} done · {skipped} skipped',
   upNext: 'Up next',
+  queuedNext: 'Queued for the next session',
+  queuedClear: 'Remove from the queue',
   startWorkout: 'Start workout',
   details: 'Details',
   skip: 'Skip',

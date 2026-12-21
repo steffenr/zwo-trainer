@@ -354,6 +354,8 @@ export const fr = {
   activePlan: 'Plan actif',
   doneSkipped: '{done} faites · {skipped} sautées',
   upNext: 'À suivre',
+  queuedNext: 'Prévu pour la prochaine séance',
+  queuedClear: 'Retirer de la file d’attente',
   startWorkout: 'Démarrer la séance',
   details: 'Détails',
   skip: 'Sauter',

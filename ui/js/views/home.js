@@ -7,7 +7,7 @@ import { fmtDur, miniProfile } from '../render.js';
 import { markdownSummary } from '../markdown.js';
 import { html, raw, tHtml, tText, mount } from '../html.js';
 import { badge } from '../components/indicators.js';
-import { $, library, state, bounds, planById, planProgress, lastRidden, lastRiddenText } from '../core.js';
+import { $, library, state, bounds, planById, planProgress, queuedWorkout, lastRidden, lastRiddenText } from '../core.js';
 import { bindActions } from '../actions.js';
 import { planRecipe } from '../builder/plans.js';
 import { isPlan, planMeta, progressBar, weekDay } from './parts.js';
@@ -62,6 +62,27 @@ function planCard(p) {
       </a>`;
 }
 
+/** Queued for the next session (set from the MCP server or the app): ride it, preview it or clear it. */
+function queuedCard() {
+  const q = queuedWorkout();
+  if (!q) return null;
+  return html`<section class="hero card queued">
+        <div class="upnext">
+          <div class="upnext-info">
+            <div class="eyebrow">${tHtml('queuedNext')}</div>
+            <h2>${q.info.title}</h2>
+            <div class="meta">${fmtDur(q.info.duration)} · TSS ~${q.info.tss}</div>
+          </div>
+          <div class="upnext-profile">${raw(miniProfile(q.info.profile, bounds(), { width: 420, height: 64 }))}</div>
+          <div class="upnext-actions">
+            <button class="btn primary big" data-act="start-queued" data-file="${q.file}">${tHtml('startWorkout')}</button>
+            <button class="btn ghost" data-act="preview" data-file="${q.file}">${tHtml('details')}</button>
+            <button class="btn ghost" data-act="clear-queued" aria-label="${tText('queuedClear')}" title="${tText('queuedClear')}">✕</button>
+          </div>
+        </div>
+      </section>`;
+}
+
 /** Home (Plans mode): hero with the active plan and its next workout, then all plans as cards with a search. */
 function renderHome() {
   const v = $('#view');
@@ -71,6 +92,7 @@ function renderHome() {
   const plans = library.plans.filter(isPlan);
   const collections = library.plans.length - plans.length;
   mount(v, html`
+    ${queuedCard()}
     ${hero}
     <section class="section">
       <div class="section-head">

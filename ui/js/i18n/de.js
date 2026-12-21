@@ -354,6 +354,8 @@ export const de = {
   activePlan: 'Aktiver Plan',
   doneSkipped: '{done} erledigt · {skipped} übersprungen',
   upNext: 'Als Nächstes',
+  queuedNext: 'Für die nächste Einheit vorgemerkt',
+  queuedClear: 'Aus der Warteschlange entfernen',
   startWorkout: 'Workout starten',
   details: 'Details',
   skip: 'Überspringen',

@@ -15,7 +15,7 @@ export {
   library, setLibrary, state, setState, profiles, setProfiles, lastRidden, indexHistory, lastRiddenText,
   live, fresh, trainer, hrm, ctrls,
   shifting, bounds, ftp, maxHr, weight, wkg, mode, planById, allWorkouts, workoutInfo, folderOf, indexLibrary,
-  relDate, planProgress, ride, setRide, justDone, setJustDone, pointerFocused, setPointerFocused, restartAnim,
+  relDate, planProgress, queuedWorkout, ride, setRide, justDone, setJustDone, pointerFocused, setPointerFocused, restartAnim,
   modal, onDialogEnd, openModal, closeModal, confirmDialog, choiceDialog, announce, toast, rovingKey,
 };
 
@@ -85,6 +85,12 @@ const allWorkouts = ({ singles, plans } = library) => [...singles, ...plans.flat
 
 let workoutIndex = new Map();
 const workoutInfo = (file) => workoutIndex.get(file);
+/** The workout queued for the next session ({ file, at, info }) while it still exists in the library. */
+const queuedWorkout = () => {
+  const q = state?.nextWorkout;
+  const info = q?.file && workoutInfo(q.file);
+  return info ? { ...q, info } : null;
+};
 const folderOf = (file) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '');
 
 /** Rebuild the lookup maps over the scanned library (workout by file, plan by id) after a scan. */
