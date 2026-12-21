@@ -4,3 +4,5 @@
 }
 
 .image-status:not(:empty) { margin-top: 8px; }
+
+.image-panel .garmin-photo:not(:empty) { justify-content: center; margin-top: 8px; }

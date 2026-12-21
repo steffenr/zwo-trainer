@@ -30,6 +30,9 @@ try {
   await page.getByText('Garmin activity verified').waitFor();
   assert.equal(await attach.count(), 0);
   await page.evaluate(() => window.__shots.releaseImage());
+  await button('Preview').press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  await button('Back').press('Enter');
   await attach.press('Enter');
   await page.getByText('Attaching photo…').waitFor();
   assert.equal(await attach.count(), 0);
@@ -68,6 +71,11 @@ try {
   const historyView = helpers(view, server.base, 'light');
   await historyView.open('#/history');
   const action = view.getByRole('button', { name: 'Attach photo to Garmin' });
+  await action.waitFor();
+  await view.getByRole('button', { name: 'Image', exact: true }).press('Enter');
+  await view.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  await view.getByRole('button', { name: 'Back' }).press('Enter');
+  await view.locator('[data-act=h-image]:focus').waitFor();
   await view.evaluate(() => { window.__shots.lostPhoto = true; });
   await action.evaluate(el => { el.focus(); el.click(); el.click(); });
   const unknown = view.getByRole('link', { name: 'Photo unconfirmed. Check Garmin' });

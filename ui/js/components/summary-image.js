@@ -1,4 +1,5 @@
 // Both entry points keep the originating controls mounted while the rider looks at the PNG.
+import { garminPhoto, refreshPhoto } from '../garmin-photo.js';
 import { invoke } from '../ble.js';
 import { $, state, modal, openModal, onDialogEnd, closeModal } from '../core.js';
 import { bindActions } from '../actions.js';
@@ -41,21 +42,23 @@ export function thumbnail(row, img) {
   $('.image-thumb', row).append(img);
 }
 
-function panelMarkup() {
+function panelMarkup(entry) {
   return html`<div class="image-panel">${dialogHead(tHtml('workoutImage'))}
     <div class="image-preview"></div>
+    ${garminPhoto(entry)}
     ${status()}
     <div class="modal-actions"><button class="btn ghost" data-act="close">${tHtml('back')}</button>${saveButton('primary')}</div></div>`;
 }
 
 function preview(panel, img, entry, back) {
   $('.image-preview', panel).append(img);
+  refreshPhoto(entry);
   bindActions(panel, { close: back, 'image-save': el => exportImage(el, entry) });
   $('.modal-actions button', panel).focus();
 }
 
 export function previewHistory(img, opener, entry, unavailable) {
-  openModal(panelMarkup());
+  openModal(panelMarkup(entry));
   const panel = $('.image-panel', modal);
   onDialogEnd(() => {
     panel.remove();
@@ -99,7 +102,7 @@ export function summaryPreview(summary, entry) {
     scroll = modal.scrollTop;
     summary.hidden = true;
     modal.classList.remove('small');
-    panel = mount(document.createElement('div'), panelMarkup());
+    panel = mount(document.createElement('div'), panelMarkup(entry));
     summary.after(panel);
     $('h2', panel).id = 'image-title';
     modal.setAttribute('aria-labelledby', 'image-title');

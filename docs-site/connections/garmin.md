@@ -33,7 +33,7 @@ Sign in to the same Garmin account on the computer that uploaded the FIT and cho
 
 ## Attach a workout photo
 
-Choose **Attach photo to Garmin** in the ride summary or [history](/guide/history) to share the original workout image. It includes the workout title, date, power profile and ride statistics. You need the image on this computer, a verified activity, the same signed-in Garmin account and **Manual** or **Automatic** upload mode. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
+Choose **Attach photo to Garmin** in the ride summary, [history](/guide/history) or image preview to share the original workout image. It includes the workout title, date, power profile and ride statistics. You need the image on this computer, a verified activity, the same signed-in Garmin account and **Manual** or **Automatic** upload mode. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
 
 **Garmin photo attached** links to the activity. You can close the summary while the photo uploads. A photo error leaves the FIT upload and other services unchanged. If you see **Photo unconfirmed. Check Garmin**, open the activity and inspect its photos. The app blocks another send because the photo may already be there. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
 
