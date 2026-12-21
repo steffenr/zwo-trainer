@@ -22,7 +22,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Reopen the original workout image | **Image** opens the PNG on the computer where you rode. **Back** or <kbd>Esc</kbd> returns to the same row. |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |
 
-If you close the summary during a Garmin upload, the row shows the upload in progress and updates when Garmin responds.
+If you close the summary during a Garmin upload, the row shows the upload in progress. Both uploads and activity checks update the row when Garmin responds.
 
 Rides shorter than 15 minutes aren't uploaded automatically. The summary asks first; you can still upload them later from here.
 

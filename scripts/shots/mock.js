@@ -158,7 +158,11 @@ export function tauriMock(data) {
         verification: { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'direct' } },
       };
     },
-    garmin_check_activity: ({ rideId }) => shots.garminUnavailable ? { status: 'unresolved' } : ({ status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } }),
+    garmin_check_activity: async ({ rideId }) => {
+      await shots.holdCheck;
+      if (shots.garminUnavailable) return { status: 'unresolved' };
+      return { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } };
+    },
     activity_photo_status: ({ riderId, rideIds }) => {
       if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
       const status = {};

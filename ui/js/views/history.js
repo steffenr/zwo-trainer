@@ -135,7 +135,7 @@ function historyRow(h, i) {
   return html`<div class="hrow">
       <div class="hdate">${at.toLocaleDateString(fmtLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}<small>${at.toLocaleTimeString(fmtLocale(), { hour: '2-digit', minute: '2-digit' })}</small></div>
       <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
-        <span data-garmin-verification>${garminVerification(h, i)}</span>${garminPhoto(h)}</div>
+        <span data-garmin-verification="${i}">${garminVerification(h, i)}</span>${garminPhoto(h)}</div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>

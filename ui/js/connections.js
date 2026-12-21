@@ -11,7 +11,7 @@ import { invoke } from './ble.js';
 import { garminVerification } from './components/list.js';
 import { mount } from './html.js';
 import { t } from './i18n/index.js';
-import { state, planById, workoutInfo, toast, announce } from './core.js';
+import { $, ride, state, planById, workoutInfo, toast, announce } from './core.js';
 import { api } from './app.js';
 import { showWeekDay } from './views/parts.js';
 
@@ -122,7 +122,6 @@ async function sendGarminFit(h, legacy) {
 }
 
 async function checkGarminActivity(el, h) {
-  const host = el.closest('[data-garmin-verification]');
   if (el.getAttribute('aria-disabled') === 'true') return;
   el.setAttribute('aria-disabled', 'true');
   el.textContent = t('garminChecking');
@@ -131,10 +130,16 @@ async function checkGarminActivity(el, h) {
   } catch {
     h.garmin.verification = { status: 'unresolved' };
   }
-  if (state.history.includes(h)) { await api.saveState(); refreshPhoto(h); }
-  if (!host.isConnected || host.closest('dialog:not([open])')) return;
-  const focused = document.activeElement === el;
-  mount(host, garminVerification(h, el.dataset.i));
-  if (focused) host.querySelector('button, a')?.focus();
+  if (!state.history.includes(h)) return;
+  await api.saveState();
+  const i = state.history.indexOf(h);
+  if (i < 0 || (ride && !ride.ending)) return;
+  refreshPhoto(h);
+  // The summary may have closed or the rider may have reopened History during the check.
+  const host = ride ? el.closest('dialog[open] [data-garmin-verification]') : $(`#h-list [data-garmin-verification="${i}"]`);
+  if (!host) return;
+  const focused = host.contains(document.activeElement);
+  mount(host, garminVerification(h, i));
+  if (focused) host.querySelector('button, a')?.focus({ preventScroll: true });
   if (!host.closest('dialog')) announce(host.textContent.trim());
 }

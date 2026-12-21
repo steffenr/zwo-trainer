@@ -79,6 +79,28 @@ try {
   assert.deepEqual(delayed.summary.errors, []);
   await delayed.summary.context.close();
 
+  // A recheck started in the summary can finish after the rider moves to History.
+  const recheck = await finish(false);
+  const checking = recheck.summary.page;
+  await checking.evaluate(() => {
+    const shots = window.__shots;
+    shots.holdCheck = new Promise(resolve => { shots.releaseCheck = resolve; });
+  });
+  await recheck.button('Check activity again').press('Enter');
+  await recheck.button('Done').click();
+  await checking.evaluate(() => { location.hash = '#/history'; });
+  const checkingRow = checking.locator('.hrow').nth(1);
+  const image = checkingRow.getByRole('button', { name: 'Image', exact: true });
+  await image.focus();
+  assert.match(await checkingRow.innerText(), /Waiting for Garmin activity/);
+  await checking.evaluate(() => window.__shots.releaseCheck());
+  await checkingRow.getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  assert.match(await checkingRow.innerText(), /Garmin activity verified/);
+  assert.doesNotMatch(await checkingRow.innerText(), /Waiting for Garmin activity|Check activity again/);
+  assert.ok(await image.evaluate(el => el.matches(':focus')));
+  assert.deepEqual(recheck.summary.errors, []);
+  await recheck.summary.context.close();
+
   const { summary, button } = await finish(false);
   const dialog = summary.page.getByRole('dialog');
   assert.match(await dialog.innerText(), /Uploaded ✓/);
