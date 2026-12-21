@@ -35,6 +35,18 @@ export async function testTo(s, id, rideSeconds, speed = 20) {
 
 const mode = (m, more) => (p) => { p.settings.mode = m; more?.(p); };
 
+// The summary offers a manual attachment. History shows that same ride after attaching it.
+const manualPhoto = mode('workouts', (p) => {
+  p.history.shift(); // Replace today's sample ride with Tempo Surges.
+  Object.assign(p.settings.garmin, { autoImage: false, imageNoticeSeen: true });
+});
+
+async function finishTempo(s) {
+  await rideTo(s, TEMPO, 45 * 60 + 30, 30);
+  await s.wait('#modal[open] .summary-image img');
+  await s.wait('#modal [data-act=garmin-photo]');
+}
+
 export default [
   // ---------------------------------------------------------------- screens (1600 × 1000 frames)
   { name: 'home', about: 'Plans home: active plan, up next, plan cards', async run(s) { await s.open(); } },
@@ -184,9 +196,17 @@ export default [
     async run(s) { await s.open(); await s.click(`.wrow[data-file="${VO2}"]`); return '#modal'; },
   },
   {
-    name: 'history-card', about: 'Ride history table with Garmin upload marks',
-    viewport: [1000, 1000], scale: 2,
-    async run(s) { await s.open('#/history'); return '.hlist'; },
+    name: 'history-card', about: 'Ride history with a local image and a confirmed Garmin photo',
+    viewport: [1000, 1000], scale: 2, rider: manualPhoto,
+    async run(s) {
+      await finishTempo(s);
+      await s.click('#modal [data-act=garmin-photo]');
+      await s.click('#modal [data-act=home]');
+      await s.click('#btn-history');
+      await s.wait('.hlist [data-act=h-image]');
+      await s.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+      return '.hlist';
+    },
   },
   {
     name: 'devices-card', about: 'Devices popover with battery levels',
@@ -194,12 +214,10 @@ export default [
     async run(s) { await s.open(); await s.click('#btn-devices'); return '#popover'; },
   },
   {
-    name: 'summary-card', about: 'Ride summary after finishing a workout, uploaded to Garmin and Intervals.icu',
-    viewport: [1400, 1000], scale: 2, rider: mode('workouts'),
+    name: 'summary-card', about: 'Ride summary with a workout image and a verified Garmin activity',
+    viewport: [1400, 1000], scale: 2, rider: manualPhoto,
     async run(s) {
-      await rideTo(s, TEMPO, 45 * 60 + 30, 30);
-      await s.wait('#modal[open] .summary-image img');
-      await s.tick(2000);
+      await finishTempo(s);
       return '#modal';
     },
   },
