@@ -7,10 +7,10 @@
 ## Rules and decisions
 
 - Inspect `git status` and the relevant diff first. Preserve unrelated work. Keep generated output, personal data, credentials and local settings out of commits.
-- Enable the [repository hooks](../../.githooks/) once per clone with `git config core.hooksPath .githooks`. Keep them enabled and fix rejected changes at the source.
+- Enable the [repository hooks](../../.githooks/) once per clone with `git config core.hooksPath .githooks`. Keep them enabled, fix rejected changes at the source and never pass `--no-verify`.
 - Prefer existing dependencies and the standard library. Justify new Rust crates against binary size. Gate OS-specific code with `cfg` and provide fallbacks for other targets.
 - When authorized to commit, split features into logical changes a reviewer can evaluate independently. Keep tests with the behaviour they prove or immediately after it. Separate unrelated formatting. Documentation spanning several commits may have its own commit.
-- Stage explicit paths with `git add <paths>` and inspect `git diff --staged` before each commit. When using a commit-splitting tool, show subjects and paths for approval before committing. Obtain separate authorization to push or rewrite history.
+- Stage explicit paths with `git add <paths>`; never `git add -A` or `git commit -a`. Inspect `git diff --staged` before each commit. When using a commit-splitting tool, show subjects and paths for approval before committing. Obtain separate authorization to push or rewrite history.
 
 ### Commit subjects
 

@@ -20,7 +20,7 @@ A folder needs multiple weeks for automatic plan classification. Some converters
 
 ### ZWO parsing
 
-[Rust](../../src-tauri/src/zwo.rs) owns parsing for scans, loads and fixtures. [JavaScript](../../ui/js/zwo.js) consumes parsed segments. Keep TSS, zone limits and classification consistent across both implementations.
+[Rust](../../src-tauri/src/zwo.rs) owns parsing for scans, loads and fixtures. [JavaScript](../../ui/js/zwo.js) consumes parsed segments; don't add a JavaScript parser back. Keep TSS, zone limits and classification consistent across both implementations.
 
 - `PowerLow` is the starting value and `PowerHigh` the ending value. Cooldowns descend.
 - Expand `IntervalsT` into on/off segments with repetition metadata.
