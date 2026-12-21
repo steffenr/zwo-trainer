@@ -46,7 +46,7 @@ The site shares the app's design (see [DESIGN.md](https://github.com/steffenr/zw
 | `<Zones />` | the logo's stepped zone blocks |
 | `<kbd>Space</kbd>` | a key |
 | `::: tip` / `info` / `warning` / `danger` | callouts |
-| ` ```mermaid ` | a diagram, drawn in the docs' colours in both themes |
+| ` ```mermaid ` | a diagram, drawn in the docs' colours in both themes; click it (or press Enter) to open it full screen with zoom and pan |
 
 Screenshots are scripted, never taken by hand. A missing view means a new shot in `scripts/shots/shots.mjs` (see [Screenshots](/development/screenshots)).
 
