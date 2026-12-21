@@ -28,6 +28,8 @@ Free ride (`p0 === null`) and all-out efforts (`erg: false`) release ERG unless 
 
 The loop ticks every 250 ms and records at 1 Hz. Fill elapsed seconds since `lastSec` when the webview throttles ticks. Use [recordingFill](../../ui/js/ride/recording.js) to keep sample timestamps one second apart even during fast-forward. Seeking resets `lastSec` to the landing second minus one so skipped time produces no samples.
 
+Capture each second’s segment, measurement tag and unrounded target watts with [recordedStep](../../ui/js/ride/recording.js). Keep the timing of intensity changes until the next tick so it can fill earlier seconds at the previous intensity. A seek or pause discards that pending timing. Never rebuild targets at finish from the final workout and intensity. A shortened ramp can change the workout, and rounding watts can change the [zone](../../scripts/zone-bands.test.mjs). Virtual gears and all-out pacing supply no prescribed target. The target stays out of the FIT samples.
+
 ### FTP measurements
 
 [Evaluation](../../ui/js/tests.js) uses tagged samples only. Require at least 95% of the measured effort and return an incomplete result otherwise. Using the best interval of the whole ride can include warm-up or recovery.

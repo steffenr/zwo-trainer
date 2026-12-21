@@ -194,9 +194,47 @@ async function closeDuringEncoding({ page, s }) {
   assert.equal(await page.locator('#modal').isVisible(), false);
 }
 
+async function pixels(page, points) {
+  return page.locator('.summary img').evaluate(async (el, pts) => {
+    await el.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = el.naturalWidth;
+    canvas.height = el.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(el, 0, 0);
+    return pts.map(([x, y]) => Array.from(ctx.getImageData(x * 6, y * 6, 1, 1).data).slice(0, 3));
+  }, points);
+}
+
+const grey = [127, 127, 127], blue = [51, 140, 255], green = [89, 191, 89];
+const yellow = [255, 204, 63], red = [255, 102, 57];
+
+async function progression({ page, s, profile }) {
+  // At 40×, turn up intensity halfway through a ten-second tick, then repeat
+  // the first interval, skip the rest of it and save halfway through the second.
+  await s.tick(125);
+  await page.keyboard.press('Shift+ArrowUp');
+  await s.tick(125);
+  await page.locator('#btn-play').click();
+  await s.tick(1000);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.locator('#btn-play').click();
+  await s.tick(250);
+  await page.keyboard.press('ArrowRight');
+  await s.tick(250);
+  await page.keyboard.press('Escape');
+  await page.locator('#modal [data-v=save]').click();
+  await s.wait('.summary .stats');
+  assert.equal((await profile()).history[0].doneDuration, 30);
+  // 0..4 at 190 W, 5..10 at 209 W, 0..10 at 190 W, 20..30 at 300 W.
+  assert.deepEqual(await pixels(page, [[40, 310], [97, 310], [170, 310], [310, 310]]), [blue, green, blue, red]);
+}
+
 const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
 const server = await startServer();
 try {
+  await ride({ steps: [[20, 190], [20, 300]] }, progression);
   await ride({}, doubleFinish);
   await ride({ steps: [[12, 205]], speed: 4 }, actualPower);
   await ride({}, closeDuringEncoding);
