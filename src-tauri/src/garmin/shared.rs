@@ -255,13 +255,21 @@ impl super::Ride<'_> {
     }
 }
 
+// These fields belong to the local image namespace. Preserve unrelated additions
+// from other versions, including names such as "photography".
+fn local_image_field(name: &str) -> bool {
+    ["image", "photo", "png", "summaryImage"].iter().any(|key| {
+        name.strip_prefix(key).is_some_and(|tail| tail.is_empty() || tail.starts_with(['_', '-']) || tail.starts_with(char::is_uppercase))
+    })
+}
+
 /// Apply the same projection to outgoing and incoming history. Local image paths
 /// must disappear before *Path relocation, even from another app version.
 pub(crate) fn sanitize(profile: &mut Value) {
     for row in profile["history"].as_array_mut().into_iter().flatten() {
         let Some(fields) = row.as_object_mut() else { continue };
-        fields.retain(|name, _| !["image", "photo", "png", "summaryImage"].iter().any(|key| name.starts_with(key)));
-        let Some(id) = row["rideId"].as_str().map(str::to_owned) else { continue };
+        fields.retain(|name, _| !local_image_field(name));
+        let id = row["rideId"].as_str().unwrap_or_default().to_owned();
         let Some(upload) = row.get_mut("garmin").filter(|v| v.is_object()) else { continue };
         let conflict = conflict_id(upload);
         let photo = confirmed(&id, upload, &upload["photo"]);
@@ -269,13 +277,13 @@ pub(crate) fn sanitize(profile: &mut Value) {
             let basis = &upload["verification"]["association"]["basis"];
             json!({"status":"verified","association":{"rideId":id,"accountId":account,"activityId":activity,"basis":basis}})
         });
+        let activity = positive(&upload["activityId"]);
+        let public_url = activity.map_or_else(
+            || "https://connect.garmin.com/modern/activities".into(),
+            |id| format!("https://connect.garmin.com/modern/activity/{id}"),
+        );
         if let Some(fields) = upload.as_object_mut() {
-            fields.retain(|name, _| {
-                matches!(
-                    name.as_str(),
-                    "activityId" | "renameActivityId" | "url" | "at" | "error" | "renamed" | "importStatus" | "verification"
-                )
-            });
+            fields.retain(|name, value| !local_image_field(name) && (name != "url" || *value == public_url));
         }
         if upload.get("verification").is_some() {
             upload["verification"] = verification.unwrap_or_else(|| {

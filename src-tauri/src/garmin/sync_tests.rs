@@ -190,13 +190,19 @@ async fn shared_history_contains_only_verified_photo_data_in_both_directions() {
     let rider = store.active_id();
     let mut profile = store.active_profile();
     let inject = |row: &mut Value| {
+        row["photography"] = json!(42);
+        row["garmin"]["futureMetric"] = json!(13);
+        row["garmin"]["url"] = json!("https://example.invalid/signed");
         row["imagePath"] = json!("local.png");
         row["image"] = json!({"status":"failed","error":"private"});
         row["garmin"]["verification"]["association"]["url"] = json!("signed");
         row["garmin"]["photo"] = json!({"status":"unknown","token":"private"});
         row["garmin"]["photoAttempt"] = json!("private");
     };
-    inject(&mut profile["history"][0]);
+    profile["history"].as_array_mut().unwrap().push(json!({"at":"legacy","file":"a","garmin":{"activityId":22}}));
+    for row in profile["history"].as_array_mut().unwrap() {
+        inject(row);
+    }
     store
         .update(|d| {
             d["sync"] = json!({"dir":folder});
@@ -208,14 +214,22 @@ async fn shared_history_contains_only_verified_photo_data_in_both_directions() {
     let file = folder.join("zwoTrainer/profiles").join(format!("{rider}.json"));
     let mut shared: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let check = |row: &Value| {
-        assert_eq!(row["garmin"]["verification"]["association"]["activityId"], 21);
+        assert_eq!(row["photography"], 42);
+        assert_eq!(row["garmin"]["futureMetric"], 13);
+        if row["rideId"] == RIDE_ID {
+            assert_eq!(row["garmin"]["verification"]["association"]["activityId"], 21);
+        } else {
+            assert_eq!(row["garmin"]["activityId"], 22);
+        }
         assert!(row["garmin"]["photo"].is_null());
         for local in ["local.png", "signed", "private"] {
             assert!(!row.to_string().contains(local), "{local}");
         }
     };
-    check(&shared["profile"]["history"][0]);
-    inject(&mut shared["profile"]["history"][0]);
+    for row in shared["profile"]["history"].as_array_mut().unwrap() {
+        check(row);
+        inject(row);
+    }
     std::fs::write(&file, shared.to_string()).unwrap();
     let receiver = Store::new(&source.dir.join("receiver"));
     receiver
@@ -225,7 +239,10 @@ async fn shared_history_contains_only_verified_photo_data_in_both_directions() {
         })
         .unwrap();
     sync::run(&receiver).unwrap();
-    check(&receiver.active_profile()["history"][0]);
+    let incoming = receiver.active_profile();
+    let rows = incoming["history"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    rows.iter().for_each(check);
     assert_eq!(*source.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
 }
 
