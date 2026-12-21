@@ -68,7 +68,12 @@ export function tauriMock(data) {
       return { id: 'i12345', url: 'https://intervals.icu/activities/i12345' };
     },
     app_state: appState,
-    save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
+    save_profile: ({ profile: p }) => {
+      if (shots.failChoice && p.settings.garmin?.imageNoticeSeen) throw Error('Cannot save image preference');
+      Object.assign(profile, structuredClone(p));
+      return { ok: true };
+    },
+    garmin_import: ({ path }) => path,
     switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },
     scan_library: () => {
       if (shots.scanError) throw shots.scanError;
@@ -179,7 +184,9 @@ export function tauriMock(data) {
       }
       return shots.holdPhotoStatus ? shots.holdPhotoStatus.then(() => status) : status;
     },
-    attach_garmin_photo: async ({ riderId, rideId }) => {
+    attach_garmin_photo: async ({ riderId, rideId, automatic }) => {
+      const settings = profile.settings.garmin;
+      if (automatic && (!settings?.imageNoticeSeen || settings.autoImage === false)) throw Error('Permission required');
       if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
       const h = profile.history.find(row => row.rideId === rideId);
       const result = { ...h.garmin.verification.association, status: 'unknown' };

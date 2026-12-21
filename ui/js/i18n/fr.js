@@ -808,6 +808,7 @@ export const fr = {
   ok: 'OK',
   startNextNow: 'Démarrer la suivante',
   photoOversize: 'L’image dépasse la limite Garmin de 10 Mo.',
+  garminWithPhoto: 'Garmin Connect avec photo',
   photoAuto: 'Joindre automatiquement l’image de la séance',
   photoNotice: 'À chaque envoi de fichier FIT, zwoTrainer peut joindre une photo à l’activité Garmin. Elle montre le titre de la séance, la date, le profil de puissance et les mesures de la sortie. Vous pouvez modifier ce choix dans Réglages → Connexions.',
   photoDisable: 'Désactiver',

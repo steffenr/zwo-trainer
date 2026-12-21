@@ -808,6 +808,7 @@ export const de = {
   ok: 'OK',
   startNextNow: 'Nächstes jetzt starten',
   photoOversize: 'Das Bild überschreitet das Garmin-Limit von 10 MB.',
+  garminWithPhoto: 'Garmin Connect mit Foto',
   photoAuto: 'Trainingsbild automatisch hochladen',
   photoNotice: 'Bei jedem FIT-Upload kann zwoTrainer ein Foto an die Garmin-Aktivität anhängen. Es zeigt Workout-Name, Datum, Leistungsprofil und Trainingswerte. Du kannst das in den Einstellungen unter Verbindungen ändern.',
   photoDisable: 'Deaktivieren',

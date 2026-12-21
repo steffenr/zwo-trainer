@@ -809,6 +809,7 @@ export const en = {
   ok: 'OK',
   startNextNow: 'Start next now',
   photoOversize: 'This image exceeds Garmin’s 10 MB limit.',
+  garminWithPhoto: 'Garmin Connect with photo',
   photoAuto: 'Attach workout image automatically',
   photoNotice: 'With each FIT upload, zwoTrainer can attach a photo to the Garmin activity. It shows the workout title, date, power profile and ride metrics. Change this in Settings → Connections.',
   photoDisable: 'Disable',
