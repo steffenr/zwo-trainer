@@ -23,7 +23,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Reopen the original workout image | **Image** opens the PNG on the computer where you rode. **Back** or <kbd>Esc</kbd> returns to the same row. |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |
 
-If you close the summary during a Garmin upload, the row shows the upload in progress and updates when Garmin responds.
+If you close the summary during a Garmin upload, the row shows the upload in progress. Both uploads and activity checks update the row when Garmin responds.
 
 Rides shorter than 15 minutes aren't uploaded automatically. The summary asks first; you can still upload them later from here.
 
@@ -33,7 +33,7 @@ Rides shorter than 15 minutes aren't uploaded automatically. The summary asks fi
 
 Choose **Save PNG** in the preview or ride summary to save an identical copy offline. The system’s **Save As** dialog starts in Downloads when available. The suggested name uses the ride’s local start date, even if you finished after midnight, and a shortened, filename-safe title. For example, `2026-12-20_Threshold-Steps.png`. Keep the `.png` extension and choose an unused name. Cancelling leaves your files untouched.
 
-If the original disappears while the image is open, choose **Save PNG** again to copy the image still on screen. Once you close it, history can’t recreate a missing image. If saving fails, try another folder. Some drives, including FAT and exFAT, don’t support the file links used to protect existing copies. Save to your computer first and copy the exported PNG to the drive.
+If zwoTrainer detects a missing or damaged original, it hides **Attach photo to Garmin** and **Retry photo**. If the image is still open, choose **Save PNG** again to copy the image on screen. Once you close it, history can’t recreate a missing image. If saving fails, try another folder. Some drives, including FAT and exFAT, don’t support the file links used to protect existing copies. Save to your computer first and copy the exported PNG to the drive.
 
 Images stay on the recording computer for the life of the rider profile. Older rides and rides synced from another computer have no image button. Removing or damaging a PNG leaves the ride and its FIT files intact. Deleting the rider permanently removes internal images. Copies saved elsewhere and photos on other services stay in place. If a synced deletion cannot remove an image, **Settings → Connections** shows an error. The next sync tries again.
 

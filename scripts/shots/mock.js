@@ -162,7 +162,11 @@ export function tauriMock(data) {
         verification: { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'direct' } },
       };
     },
-    garmin_check_activity: ({ rideId }) => shots.garminUnavailable ? { status: 'unresolved' } : ({ status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } }),
+    garmin_check_activity: async ({ rideId }) => {
+      await shots.holdCheck;
+      if (shots.garminUnavailable) return { status: 'unresolved' };
+      return { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } };
+    },
     activity_photo_status: ({ riderId, rideIds }) => {
       if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
       const status = {};
@@ -230,13 +234,13 @@ export function tauriMock(data) {
       if (shots.exportExists) return 'exists';
       if (shots.failExport) throw Error('Cannot save image');
       if (profile.id !== riderId) throw Error('Rider changed');
-      if (!cached && !images.has(rideId)) return 'unavailable';
+      if (!cached && !images.get(rideId)?.png.startsWith('iVBORw0KGgo')) return 'unavailable';
       shots.exported = cached || R.read_activity_image({ riderId, rideId });
       return 'saved';
     },
     read_activity_image: ({ riderId, rideId }) => {
       const image = images.get(rideId);
-      if (profile.id !== riderId || image?.riderId !== riderId) throw Error('Missing image');
+      if (profile.id !== riderId || image?.riderId !== riderId || !image.png.startsWith('iVBORw0KGgo')) throw Error('Image unavailable');
       return image.png;
     },
     save_activity: () => {

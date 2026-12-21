@@ -5,7 +5,7 @@
 // Import cycle with actions.js (bindActions here; the Garmin action updates its row) and through app.js,
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
-import { garminPhoto, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
+import { garminPhoto, setPhotoImageAvailable, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
 import { fmtTime } from '../render.js';
 import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
@@ -105,7 +105,7 @@ async function imageActions(from, count) {
 }
 
 function unavailable(el, focused) {
-  refreshPhoto(state.history[el.dataset.i]);
+  setPhotoImageAvailable(state.history[el.dataset.i], false);
   const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
   if (focused) slot.firstElementChild.focus({ preventScroll: true });
   announce(t('imageUnavailable'));
@@ -120,6 +120,7 @@ async function openImage(el) {
     img.src = 'data:image/png;base64,' + png;
     img.alt = entry.title;
     await img.decode();
+    setPhotoImageAvailable(entry, true);
   } catch {
     if (!el.isConnected || ride || state.id !== riderId) return;
     unavailable(el, document.activeElement === el);
@@ -135,7 +136,7 @@ function historyRow(h, i) {
   return html`<div class="hrow">
       <div class="hdate">${at.toLocaleDateString(fmtLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}<small>${at.toLocaleTimeString(fmtLocale(), { hour: '2-digit', minute: '2-digit' })}</small></div>
       <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
-        <span data-garmin-verification>${garminVerification(h, i)}</span></div>
+        <span data-garmin-verification="${i}">${garminVerification(h, i)}</span></div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>

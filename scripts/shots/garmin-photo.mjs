@@ -5,6 +5,17 @@ import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from '
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/garmin-photo.mjs').chromium.launch();
 try {
+  const damage = () => {
+    const [image] = window.__shots.images.values();
+    image.png = 'A' + image.png.slice(1);
+  };
+  const checkReceipt = async (view, link) => {
+    await view.evaluate(damage);
+    await view.getByRole('button', { name: 'Image', exact: true }).press('Enter');
+    await view.locator('#h-list').getByText('Image missing or damaged.').waitFor();
+    assert.ok(await link.isVisible());
+  };
+
   const { page, context, errors } = await newShotPage(browser, {
     fixture: loadFixture(), theme: 'dark', viewport: [1400, 900],
     tweakRider(p) { p.history = []; },
@@ -54,11 +65,12 @@ try {
   assert.equal(await attach.count(), 0);
   assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
     ['garmin_upload', 'attach_garmin_photo']);
-  assert.deepEqual(errors, []);
   const { images, history } = await page.evaluate(async () => ({
     images: [...window.__shots.images], history: (await window.__TAURI__.core.invoke('app_state')).profile.history,
   }));
   const photos = await page.evaluate(() => [...window.__shots.photos]);
+  await checkReceipt(page, done);
+  assert.deepEqual(errors, []);
   await context.close();
 
   // A second computer has the FIT and sees a confirmed receipt after sync.
@@ -106,24 +118,67 @@ try {
   assert.deepEqual(await view.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
     ['attach_garmin_photo']);
   assert.deepEqual(await view.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history), history);
+  const checkPhotos = view.getByRole('button', { name: 'Check photos' });
+  await checkPhotos.press('Enter');
+  const retry = view.getByRole('button', { name: 'Retry photo' });
+  await retry.waitFor();
+  await checkReceipt(view, unknown);
+  assert.equal(await retry.count(), 0);
+  await checkPhotos.press('Enter');
+  await unknown.waitFor();
+  assert.equal(await retry.count(), 0);
   assert.deepEqual(manual.errors, []);
   await manual.context.close();
 
-  const missing = await newShotPage(browser, {
-    fixture: { ...loadFixture(), images }, theme: 'dark', viewport: [1200, 800],
+  for (const changeFile of [() => window.__shots.images.clear(), damage]) {
+    const missing = await newShotPage(browser, {
+      fixture: { ...loadFixture(), images }, theme: 'dark', viewport: [1200, 800],
+      tweakRider(p) { p.history = history; },
+    });
+    const imageView = missing.page;
+    imageView.setDefaultTimeout(4000);
+    await helpers(imageView, server.base, 'dark').open('#/history');
+    await imageView.getByRole('button', { name: 'Image', exact: true }).click();
+    await imageView.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+    await imageView.evaluate(changeFile);
+    await imageView.getByRole('button', { name: 'Save PNG' }).click();
+    await imageView.getByText('Image missing or damaged. Save again to copy the open image.').waitFor();
+    assert.equal(await imageView.locator('[data-act=garmin-photo]').count(), 0);
+    await imageView.getByRole('button', { name: 'Save PNG' }).press('Enter');
+    await imageView.getByText('PNG saved.').waitFor();
+    assert.equal(await imageView.evaluate(() => window.__shots.exported), images[0][1].png);
+    assert.deepEqual(missing.errors, []);
+    await missing.context.close();
+  }
+
+  // Length checks still find a local image after its PNG signature changes.
+  const damaged = await newShotPage(browser, {
+    fixture: { ...loadFixture(), images }, theme: 'light', viewport: [1200, 800],
     tweakRider(p) { p.history = history; },
   });
-  const imageView = missing.page;
-  imageView.setDefaultTimeout(4000);
-  await helpers(imageView, server.base, 'dark').open('#/history');
-  await imageView.getByRole('button', { name: 'Image', exact: true }).click();
-  await imageView.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
-  await imageView.evaluate(() => window.__shots.images.clear());
-  await imageView.getByRole('button', { name: 'Save PNG' }).click();
-  await imageView.getByText('Image missing or damaged. Save again to copy the open image.').waitFor();
-  assert.equal(await imageView.locator('[data-act=garmin-photo]').count(), 0);
-  assert.deepEqual(missing.errors, []);
-  await missing.context.close();
+  const damagedView = damaged.page;
+  damagedView.setDefaultTimeout(4000);
+  await helpers(damagedView, server.base, 'light').open('#/history');
+  await damagedView.getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  await damagedView.evaluate(damage);
+  await damagedView.getByRole('button', { name: 'Image', exact: true }).press('Enter');
+  await damagedView.locator('#h-list').getByText('Image missing or damaged.').waitFor();
+  assert.equal(await damagedView.locator('[data-act=garmin-photo]').count(), 0);
+  assert.ok(await damagedView.getByRole('button', { name: 'FIT' }).isVisible());
+  // A later successful full read of the restored original makes attachment possible again.
+  await damagedView.evaluate(() => { location.hash = '#/'; });
+  await damagedView.locator('#h-list').waitFor({ state: 'detached' });
+  await damagedView.evaluate(([id, image]) => {
+    window.__shots.images.set(id, image);
+    location.hash = '#/history';
+  }, images[0]);
+  const restored = damagedView.getByRole('button', { name: 'Image', exact: true });
+  await restored.waitFor();
+  assert.equal(await damagedView.locator('[data-act=garmin-photo]').count(), 0);
+  await restored.press('Enter');
+  await damagedView.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  assert.deepEqual(damaged.errors, []);
+  await damaged.context.close();
 } finally {
   await browser.close();
   server.close();
