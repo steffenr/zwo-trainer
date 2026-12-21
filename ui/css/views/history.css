@@ -9,3 +9,8 @@
   display: flex; justify-content: center; padding-top: 14px;
   &:empty { display: none; }
 }
+
+#h-list .hact {
+  flex-wrap: wrap;
+  & [data-image]:empty { display: none; }
+}

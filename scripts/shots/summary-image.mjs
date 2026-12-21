@@ -189,6 +189,7 @@ async function closeDuringEncoding({ page, s }) {
   await s.wait('#ready');
   await page.evaluate(() => window.resumeEncoding());
   await page.waitForFunction(() => window.encoded.length > 0, null, { polling: 10 });
+  await page.waitForFunction(() => window.__shots.images?.size === 1, null, { polling: 10 });
   assert.deepEqual(await page.evaluate(() => window.encoded), ['image/png']);
   assert.equal(await page.locator('.summary img').count(), 0);
   assert.equal(await page.locator('#modal').isVisible(), false);

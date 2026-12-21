@@ -1,6 +1,6 @@
 # Ride history
 
-Every finished ride is saved as a FIT file and listed under **Ride history** (the calendar icon in the top bar), with where it was uploaded and a button to export it.
+Open **Ride history** with the calendar icon in the top bar to see your rides, uploads and available files.
 
 <Shot name="history-card" card wide alt="Ride history table: date, workout, duration, power and TSS, with Garmin upload marks" />
 
@@ -18,11 +18,18 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Check a Garmin activity | **Check activity again** under the workout title [checks the account and activity](/connections/garmin#check-a-garmin-activity) without repeating the FIT upload |
 | Upload to the other platforms | the row's **⋯** menu |
 | Export the FIT file | **FIT**: saves a copy wherever you choose |
+| Reopen the original workout image | **Image** opens the PNG on the computer where you rode. **Back** or <kbd>Esc</kbd> returns to the same row. |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |
 
 If you close the summary during a Garmin upload, the row shows the upload in progress and updates when Garmin responds.
 
 Rides shorter than 15 minutes aren't uploaded automatically. The summary asks first; you can still upload them later from here.
+
+## Workout images
+
+**Image** appears beside **FIT**, or on its own if the FIT save failed. You can close the summary while the image is being created. If creation fails, use **Retry** before leaving the summary. History keeps the original PNG, so changing your FTP, workout, language or theme won't change the image.
+
+Images stay on the recording computer for the life of the rider profile. Older rides and rides synced from another computer have no image button. Removing or damaging a PNG leaves the ride and its FIT files intact. Deleting the rider removes internal images and leaves copies saved elsewhere and photos on other services alone.
 
 ## Where the files are
 

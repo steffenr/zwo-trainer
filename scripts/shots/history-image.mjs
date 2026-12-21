@@ -1,0 +1,112 @@
+// Real ride completion and paged history with synthetic Tauri storage. No external services.
+import assert from 'node:assert/strict';
+import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
+
+const server = await startServer();
+const browser = await loadPlaywright('scripts/shots/history-image.mjs').chromium.launch();
+
+async function ride(options, check) {
+  const { page, context, errors } = await newShotPage(browser, {
+    fixture: loadFixture(), theme: 'dark', viewport: [1400, 900],
+    tweakRider(p) { p.history = []; },
+  });
+  const s = helpers(page, server.base, 'dark');
+  const button = name => page.getByRole('button', { name, exact: true }).last();
+  page.setDefaultTimeout(4000);
+  try {
+    await s.open('', { speed: 40 });
+    await page.evaluate(opts => {
+      const shots = Object.assign(window.__shots, opts);
+      if (opts.holdImage) shots.holdImage = new Promise(resolve => { shots.releaseImage = resolve; });
+    }, options);
+    await button('Details').click();
+    await button('Start workout').click();
+    await button('Start').click();
+    await s.tick(2000);
+    await button('End workout').click();
+    await button('Save as done').click();
+    await s.wait('.summary .stats');
+    await check({ page, s, button });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  } finally { await context.close(); }
+}
+
+try {
+  await ride({ failImage: true }, async ({ page, button }) => {
+    await button('Retry').waitFor();
+    await page.locator('[data-act=short-up]').click();
+    await page.evaluate(() => { window.__shots.failImage = false; });
+    await button('Retry').press('Enter');
+    await page.locator('.summary img').waitFor();
+    const [history, uploads, stored] = await page.evaluate(async () => [
+      (await window.__TAURI__.core.invoke('app_state')).profile.history,
+      window.__shots.calls.filter(c => c.endsWith('_upload')).sort(),
+      window.__shots.images.size,
+    ]);
+    assert.equal(stored, 1);
+    assert.deepEqual(uploads, ['garmin_upload', 'service_upload']);
+    assert.equal(history.length, 1);
+    assert.ok(history[0].fitPath);
+    assert.doesNotMatch(JSON.stringify(history), /png|image|samples/i);
+  });
+  await ride({ holdImage: true }, async ({ page, button, s }) => {
+    await page.waitForFunction(() => window.__shots.calls.includes('save_activity_image'), null, { polling: 10 });
+    await button('Done').click();
+    await page.evaluate(() => { location.hash = '#/history'; });
+    await s.wait('[data-act=h-fit]');
+    assert.doesNotMatch(await page.locator('#h-list').innerText(), /Could not create/);
+    await page.evaluate(() => window.__shots.releaseImage());
+    await button('Image').waitFor();
+    await button('Image').press('Enter');
+    await button('Back').press('Enter');
+    assert.ok(await button('Image').evaluate(el => el.matches(':focus')));
+    await page.evaluate(() => window.__shots.images.clear());
+    await button('Image').press('Enter');
+    await page.getByText('Image missing or damaged.').waitFor();
+    assert.ok(await page.getByText('Image missing or damaged.').evaluate(el => el.matches(':focus')));
+    assert.equal(await button('Image').count(), 0);
+    assert.ok(await button('FIT').isVisible());
+  });
+  await ride({ failFit: true }, async ({ page }) => {
+    const original = await page.locator('.summary img').getAttribute('src');
+    const [saved, images] = await page.evaluate(async () => [
+      (await window.__TAURI__.core.invoke('app_state')).profile.history[0],
+      Array.from(window.__shots.images),
+    ]);
+    assert.equal(saved.fitPath, null);
+    // Restart into another language and theme. The ride is now on page two.
+    const next = await newShotPage(browser, {
+      fixture: { ...loadFixture(), images }, theme: 'light',
+      tweakRider(p) {
+        p.settings.language = 'fr';
+        p.settings.ftp = 310;
+        const [legacy] = p.history;
+        p.history = [legacy, ...Array.from({ length: 49 }, (_, i) => ({
+          ...legacy, rideId: '00000000-0000-4000-8000-' + String(i).padStart(12, '0'),
+        })), saved];
+      },
+    });
+    next.page.setDefaultTimeout(4000);
+    const s = helpers(next.page, server.base, 'light');
+    await s.open('#/history');
+    const imagesButton = next.page.locator('[data-act=h-image]');
+    assert.equal(await imagesButton.count(), 0);
+    await s.click('[data-act=h-more]');
+    await imagesButton.waitFor();
+    assert.equal(await next.page.locator('.hrow').last().locator('[data-act=h-fit]').count(), 0);
+    await imagesButton.press('Enter');
+    const preview = next.page.getByRole('dialog').locator('img');
+    assert.equal(await preview.getAttribute('src'), original);
+    await s.key('Escape');
+    assert.ok(await imagesButton.evaluate(el => el.matches(':focus')));
+    assert.equal(await next.page.locator('#h-list .hrow:not(.hhead)').count(), 51);
+    assert.deepEqual(await next.page.evaluate(() => window.__shots.imageBatches), [49, 1]);
+    assert.deepEqual(next.errors, []);
+    await next.context.close();
+  });
+  console.log('History images passed for retry, late saves, missing files, restart and paging.');
+} finally {
+  server.close();
+  await browser.close();
+}

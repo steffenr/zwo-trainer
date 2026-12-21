@@ -50,7 +50,7 @@ After a Garmin upload, the summary also shows whether the activity is verified. 
 
 When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available. The coloured areas show your target zones. The line shows your average power over the last three seconds.
 
-The image is created offline. If you see **Retry** beside an image error, you can try again without repeating a ride upload.
+The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat any uploads.
 
 - Rides **under 15 minutes** aren't uploaded automatically; the summary asks first.
 - **Discard** keeps nothing: no FIT file, no history entry.

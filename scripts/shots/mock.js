@@ -21,6 +21,9 @@ export function tauriMock(data) {
   let profile = data.profile;
   const listeners = {};
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
+  const images = shots.images = new Map(data.images);
+  shots.imageBatches = [];
+  const recording = new Map();
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
 
@@ -152,7 +155,39 @@ export function tauriMock(data) {
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
     update_check: () => null,
-    save_activity: () => ({ path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } }),
+    begin_activity_image: ({ riderId, rideId }) => {
+      if (riderId !== profile.id || !profile.history.some(h => h.rideId === rideId)) throw Error('Unknown ride');
+      const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      recording.set(rideId, { riderId, token });
+      return token;
+    },
+    save_activity_image: async ({ riderId, rideId, token, png }) => {
+      await shots.holdImage;
+      const owner = recording.get(rideId);
+      if (shots.failImage) throw Error('Cannot store image');
+      if (!owner || riderId !== owner.riderId || token !== owner.token) throw Error('Unknown ride');
+      images.set(rideId, { riderId, png });
+      recording.delete(rideId);
+    },
+    activity_images: ({ riderId, rideIds }) => {
+      if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
+      shots.imageBatches.push(rideIds.length);
+      const status = {};
+      for (const id of rideIds) {
+        if (images.get(id)?.riderId === riderId) status[id] = 'ready';
+        else if (recording.get(id)?.riderId === riderId) status[id] = 'failed';
+      }
+      return status;
+    },
+    read_activity_image: ({ riderId, rideId }) => {
+      const image = images.get(rideId);
+      if (profile.id !== riderId || image?.riderId !== riderId) throw Error('Missing image');
+      return image.png;
+    },
+    save_activity: () => {
+      if (shots.failFit) throw Error('Cannot save FIT');
+      return { path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } };
+    },
     ble_current: () => ({}),
     ctrl_list: () => [],
     keep_awake: () => null,

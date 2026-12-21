@@ -9,7 +9,9 @@ import { fmtTime } from '../render.js';
 import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
-import { $, state, planById, announce } from '../core.js';
+import { invoke } from '../ble.js';
+import { previewImage } from '../components/summary-image.js';
+import { $, state, planById, announce, modal, ride } from '../core.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
 import { svcCache, svcRoute, garminUploading, checkGarminActivity } from '../connections.js';
@@ -53,6 +55,57 @@ export function refreshGarminHistory(h) {
   mount($('[data-garmin-verification]', action.closest('.hrow')), garminVerification(h, i));
 }
 
+// A pending local record becomes a failed generation only once this encoder has stopped.
+const encoding = new Set();
+
+export function imagePending({ riderId, rideId }, pending) {
+  const key = riderId + ':' + rideId;
+  if (pending) { encoding.add(key); return; }
+  encoding.delete(key);
+  if (ride || state.id !== riderId || !$('#h-list')) return;
+  const i = state.history.findIndex(h => h.rideId === rideId);
+  if (i >= 0 && i < shown) imageActions(i, 1);
+}
+
+// Check only the just-mounted rows. The list may be replaced before Rust replies.
+async function imageActions(from, count) {
+  const list = $('#h-list');
+  if (!list) return;
+  const rows = historyPage(state.history, from, count).filter(({ h }) => typeof h.rideId === 'string' && !encoding.has(state.id + ':' + h.rideId));
+  if (!rows.length) return;
+  const rideIds = rows.map(({ h }) => h.rideId);
+  const local = await invoke('activity_images', { riderId: state.id, rideIds }).catch(() => ({}));
+  if (!list.isConnected || ride) return;
+  for (const { h, i } of rows) {
+    const slot = $(`[data-image="${i}"]`, list);
+    if (local[h.rideId] === 'ready') {
+      mount(slot, html`<button class="btn ghost sm" data-act="h-image" data-i="${i}" title="${tText('workoutImage')}">${tHtml('imageAction')}</button>`);
+    } else if (local[h.rideId] === 'failed') {
+      mount(slot, html`<span class="muted small">${tHtml('imageFailed')}</span>`);
+    }
+  }
+}
+
+async function openImage(el) {
+  const entry = state.history[el.dataset.i];
+  const riderId = state.id;
+  const img = new Image();
+  try {
+    const png = await invoke('read_activity_image', { riderId, rideId: entry.rideId });
+    img.src = 'data:image/png;base64,' + png;
+    img.alt = entry.title;
+    await img.decode();
+  } catch {
+    if (!el.isConnected || ride || state.id !== riderId) return;
+    const focused = document.activeElement === el;
+    const slot = mount(el.parentElement, html`<span role="status" tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
+    if (focused) slot.firstElementChild.focus({ preventScroll: true });
+    else announce(t('imageUnavailable'));
+    return;
+  }
+  if (el.isConnected && !ride && !modal.open && state.id === riderId) previewImage(img, el);
+}
+
 /** One ride in the history: date, workout and plan, time, power, HR, where it was uploaded, actions. */
 function historyRow(h, i) {
   const at = new Date(h.at);
@@ -64,7 +117,7 @@ function historyRow(h, i) {
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>
-      <div class="hact">${garmin}${svcBadges(h)}${h.fitPath && html`<button class="btn ghost sm" data-act="h-fit" data-i="${i}" title="${tText('saveFitFile')}">FIT</button>${historyMenu(h, i)}`}</div>
+      <div class="hact">${garmin}${svcBadges(h)}${h.fitPath && html`<button class="btn ghost sm" data-act="h-fit" data-i="${i}" title="${tText('saveFitFile')}">FIT</button>`}<span data-image="${i}"></span>${h.fitPath && historyMenu(h, i)}</div>
     </div>`;
 }
 
@@ -93,6 +146,7 @@ function moreHistory() {
   const from = shown;
   shown = Math.min(shown + HISTORY_PAGE, state.history.length);
   append(list, html`${historyRows(from, shown - from)}`);
+  imageActions(from, shown - from);
   mount($('#h-more'), moreRides());
   const next = $('#h-more button');
   if (next) next.focus(); else announce(t('allRidesShown'));
@@ -107,5 +161,6 @@ function renderHistory() {
     <a class="back" href="#/">← ${tHtml('back')}</a>
     <section class="section-head"><h1>${tHtml('rideHistory')} <small class="muted">${state.name}</small></h1></section>
     ${state.history.length ? html`<div class="hlist" id="h-list">${head}${historyRows(0, shown)}</div><div class="hmore" id="h-more">${moreRides()}</div>` : html`<p class="muted">${tHtml('noRides')}</p>`}`);
-  bindActions(v, { 'h-more': moreHistory, 'garmin-check': (el) => checkGarminActivity(el, state.history[el.dataset.i]) });
+  imageActions(0, shown);
+  bindActions(v, { 'h-more': moreHistory, 'h-image': openImage, 'garmin-check': (el) => checkGarminActivity(el, state.history[el.dataset.i]) });
 }

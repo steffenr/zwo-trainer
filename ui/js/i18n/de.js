@@ -781,6 +781,8 @@ export const de = {
   notEnoughData: 'Zu wenig Leistungsdaten, um eine FTP zu berechnen',
   powerSourceQ: 'war eine Leistungsquelle verbunden?',
   workoutImage: 'Trainingsbild',
+  imageAction: 'Bild',
+  imageUnavailable: 'Bild fehlt oder ist beschädigt.',
   imagePending: 'Trainingsbild wird erstellt…',
   imageFailed: 'Trainingsbild konnte nicht erstellt werden.',
   imageAvgPower: 'Ø Leistung',

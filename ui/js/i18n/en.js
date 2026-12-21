@@ -782,6 +782,8 @@ export const en = {
   notEnoughData: 'Not enough power data to calculate an FTP',
   powerSourceQ: 'was a power source connected?',
   workoutImage: 'Workout image',
+  imageAction: 'Image',
+  imageUnavailable: 'Image missing or damaged.',
   imagePending: 'Creating workout image…',
   imageFailed: 'Could not create the workout image.',
   imageAvgPower: 'Avg power',

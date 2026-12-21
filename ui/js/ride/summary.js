@@ -19,7 +19,7 @@ import {
 import { api } from '../app.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
-import { refreshGarminHistory } from '../views/history.js';
+import { refreshGarminHistory, imagePending } from '../views/history.js';
 import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
@@ -344,16 +344,11 @@ function captureImage(ride, rideId, title, st) {
 }
 
 // The packaged webview allows data: images under its CSP.
-function thumbnail(png, alt) {
+function dataUrl(png) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;
-    reader.onload = () => {
-      const img = new Image(96, 120);
-      img.alt = alt;
-      img.src = reader.result;
-      img.decode().then(() => resolve(img), reject);
-    };
+    reader.onload = () => resolve(reader.result);
     reader.readAsDataURL(png);
   });
 }
@@ -361,14 +356,26 @@ function thumbnail(png, alt) {
 async function showImage(row, image) {
   if (image) {
     mount(row, html`<span class="spinner"></span> ${tHtml('imagePending')}`);
+    imagePending(image, true);
     try {
-      const png = await renderSummaryImage(image);
+      // A late encoder still owns this ride after Done, even across a rider switch.
+      const { riderId, rideId } = image;
+      image.token ??= await invoke('begin_activity_image', { riderId, rideId });
+      image.src ??= await dataUrl(await renderSummaryImage(image));
+      image.samples = null;
+      if (!image.saved) {
+        await invoke('save_activity_image', { riderId, rideId, token: image.token, png: image.src.split(',')[1] });
+        image.saved = true;
+      }
       if (!row.isConnected) return;
-      const alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`)].join(' · ');
-      const img = await thumbnail(png, alt);
+      const img = new Image(96, 120);
+      img.alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
+      img.src = image.src;
+      await img.decode();
       if (row.isConnected) row.replaceChildren(img, t('workoutImage'));
       return;
     } catch { /* The ride and uploads are independent. Retry only the image. */ }
+    finally { imagePending(image, false); }
   }
   if (row.isConnected) mount(row, html`<span class="danger-text">${tHtml('imageFailed')}</span>
     ${image && html`<button class="btn ghost sm" data-act="image-retry">${tHtml('retry')}</button>`}`);
