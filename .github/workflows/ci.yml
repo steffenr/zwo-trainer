@@ -89,12 +89,15 @@ jobs:
             exit 1
           fi
 
+  # macos-15-intel instead of macos-latest: the arm64 runners are heavily oversubscribed and
+  # jobs time out after 15 minutes with "not acquired by Runner of type hosted". The Intel pool
+  # is reliable, and arm64 is still compiled by build-app.yml when a release is built.
   check:
     name: check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
