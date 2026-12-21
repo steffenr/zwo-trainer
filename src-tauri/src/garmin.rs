@@ -10,6 +10,9 @@
 //!     re-exchanged automatically when it expires.
 //!  5. Upload: `upload-service/upload` (multipart FIT).
 
+mod photo;
+pub use photo::photo_status;
+
 use crate::state::Store;
 use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
@@ -157,8 +160,9 @@ pub async fn login_with_ticket(ticket: &str, now: i64) -> Result<Value, String> 
     rec["oauth1"] = json!({ "token": token, "secret": secret, "mfaToken": get("mfa_token") });
     refresh_oauth2(&mut rec, now).await?;
     // who is signed in (best effort)
-    if let Ok(name) = display_name(&rec).await {
-        rec["displayName"] = json!(name);
+    if let Ok(profile) = social_profile(&rec).await {
+        rec["displayName"] = json!(profile["fullName"].as_str().or(profile["displayName"].as_str()).unwrap_or("Garmin user"));
+        rec["profileId"] = json!(positive(&profile["profileId"]));
     }
     Ok(rec)
 }
@@ -198,7 +202,7 @@ pub async fn bearer(rec: &mut Value, now: i64) -> Result<String, String> {
     rec["oauth2"]["accessToken"].as_str().map(str::to_string).ok_or_else(|| "Garmin is not connected".into())
 }
 
-async fn display_name(rec: &Value) -> Result<String, String> {
+async fn social_profile(rec: &Value) -> Result<Value, String> {
     let tok = rec["oauth2"]["accessToken"].as_str().ok_or("no token")?;
     let v: Value = http()
         .get(format!("{CONNECT_API}/userprofile-service/socialProfile"))
@@ -209,7 +213,7 @@ async fn display_name(rec: &Value) -> Result<String, String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    Ok(v["fullName"].as_str().or(v["displayName"].as_str()).unwrap_or("Garmin user").to_string())
+    Ok(v)
 }
 
 /// Keep all requests for one upload on the same bearer and rider.
@@ -303,21 +307,24 @@ struct Ride<'a> {
 
 impl<'a> Ride<'a> {
     fn resolve(store: &'a Store, profile: &'a str, id: &'a str) -> Result<Self, String> {
+        store.read(|doc| Self::from_doc(store, profile, id, doc))?
+    }
+
+    fn from_doc(store: &'a Store, profile: &'a str, id: &'a str, doc: &Value) -> Result<Self, String> {
         if !uuid::Uuid::try_parse(id).is_ok_and(|uuid| uuid.to_string() == id) || !crate::state::is_profile_id(profile) {
             return Err("Invalid ride".into());
         }
-        let (source, upload) = store
-            .read(|doc| {
-                if doc["activeProfile"] != profile {
-                    return None;
-                }
-                let history = doc["profiles"][profile]["history"].as_array()?;
-                let mut rows = history.iter().filter(|h| h["rideId"] == id);
-                let row = rows.next()?;
-                let path = row["fitPath"].as_str()?;
-                rows.next().is_none().then(|| (path.to_owned(), row["garmin"].clone()))
-            })?
-            .ok_or("Unknown ride")?;
+        if doc["activeProfile"] != profile {
+            return Err("Unknown ride".into());
+        }
+        let history = doc["profiles"][profile]["history"].as_array().ok_or("Unknown ride")?;
+        let mut rows = history.iter().filter(|h| h["rideId"] == id);
+        let row = rows.next().ok_or("Unknown ride")?;
+        let source = row["fitPath"].as_str().ok_or("Unknown ride")?.to_owned();
+        if rows.next().is_some() {
+            return Err("Ambiguous ride".into());
+        }
+        let upload = row["garmin"].clone();
         Ok(Self { store, profile, id, source, upload })
     }
 
@@ -441,24 +448,44 @@ impl Evidence {
 
 impl<'a> Session<'a> {
     pub fn new(token: &'a str, profile: String) -> Self {
-        Self { base: CONNECT_API, token, profile, client: http() }
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .user_agent(USER_AGENT)
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("http client");
+        Self { base: CONNECT_API, token, profile, client }
     }
 
-    async fn account(&self) -> Option<i64> {
-        let profile: Value = self
+    async fn account(&self, store: &Store) -> Option<i64> {
+        let response = self
             .client
             .get(format!("{}/userprofile-service/socialProfile", self.base))
             .bearer_auth(self.token)
             .timeout(Duration::from_secs(8))
             .send()
             .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json()
-            .await
             .ok()?;
-        positive(&profile["profileId"])
+        if !response.status().is_success() {
+            return None;
+        }
+        let profile: Value = response.json().await.ok()?;
+        let id = positive(&profile["profileId"])?;
+        // Existing sessions predate account caching. Associate the identity with this login
+        // so opening history needs no network. A send still checks the live account.
+        let current = store.secret(&self.profile, "garmin");
+        if current["oauth2"]["accessToken"] == self.token && current["profileId"] != id {
+            let _ = store.update_secrets(|data| {
+                let rec = &mut data["profiles"][&self.profile]["garmin"];
+                if *rec != current {
+                    return Err("Garmin sign-in changed".into());
+                }
+                rec["profileId"] = json!(id);
+                Ok(())
+            });
+        }
+        Some(id)
     }
 
     pub async fn upload(
@@ -488,7 +515,7 @@ impl<'a> Session<'a> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let timing = crate::fit::recorded_time(&bytes);
         let import = self.post_fit(path, bytes).await?;
-        let account = if ride.is_some() { self.account().await } else { None };
+        let account = if ride.is_some() { self.account(store).await } else { None };
         let mut activity = import.activity;
         let mut proof = ride.as_ref().and_then(|ride| ride.record(&import, account, timing));
         let mut rows = None;
@@ -604,7 +631,7 @@ impl<'a> Session<'a> {
         let Some(mut evidence) = ride.evidence() else {
             return Ok(json!({"status":"unresolved"}));
         };
-        if !evidence.receipt.consistent(&ride.upload) || self.account().await != Some(evidence.account) {
+        if !evidence.receipt.consistent(&ride.upload) || self.account(store).await != Some(evidence.account) {
             return Ok(json!({"status":"unresolved"}));
         }
         let rows = match evidence.receipt {

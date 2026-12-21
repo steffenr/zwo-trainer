@@ -10,9 +10,10 @@ const RENAME: &str = "PUT /activity-service/activity/21";
 
 struct Fixture {
     dir: std::path::PathBuf,
-    store: crate::state::Store,
+    store: Arc<Store>,
     calls: Arc<Mutex<Vec<String>>>,
     endpoint: String,
+    photo_body: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Fixture {
@@ -22,6 +23,8 @@ impl Fixture {
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let calls = Arc::new(Mutex::new(Vec::new()));
         let requests = calls.clone();
+        let photo_body = Arc::new(Mutex::new(Vec::new()));
+        let photo = photo_body.clone();
         std::thread::spawn(move || {
             for (status, data) in responses {
                 let (mut stream, _) = listener.accept().unwrap();
@@ -41,13 +44,20 @@ impl Fixture {
                         length = len.parse().unwrap();
                     }
                 }
-                reader.read_exact(&mut vec![0; length]).unwrap();
+                let mut bytes = vec![0; length];
+                reader.read_exact(&mut bytes).unwrap();
+                if request.starts_with(PHOTO) {
+                    *photo.lock().unwrap() = bytes;
+                }
+                if status == 0 {
+                    continue;
+                } // Simulate losing the response after the full request.
                 let body = data.to_string();
                 write!(stream, "HTTP/1.1 {status} Response\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             }
         });
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let store = crate::state::Store::new(&dir);
+        let store = Arc::new(Store::new(&dir));
         let mut profile = store.active_profile();
         let folder = store.activities_dir(&store.active_id());
         std::fs::create_dir_all(&folder).unwrap();
@@ -55,7 +65,7 @@ impl Fixture {
         std::fs::write(&path, b"synthetic").unwrap();
         profile["history"] = json!([{ "rideId": RIDE_ID, "fitPath": path }]);
         store.save_profile(profile).unwrap();
-        Self { dir, store, calls, endpoint }
+        Self { dir, store, calls, endpoint, photo_body }
     }
 
     fn session(&self) -> Session<'_> {
@@ -267,4 +277,205 @@ async fn recheck_after_restart_requires_consistent_upload_and_duplicate_ownershi
         }
         assert_eq!(*fixture.calls.lock().unwrap(), calls);
     }
+}
+
+const PHOTO: &str = "POST /activity-service/activity/21/image";
+const DETAIL: &str = "GET /activity-service/activity/21";
+const IMAGE_ID: &str = "11111111111141118111111111111111";
+
+fn summary_png() -> &'static [u8] {
+    static PNG: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    PNG.get_or_init(|| {
+        let mut bytes = Vec::new();
+        let mut writer = png::Encoder::new(&mut bytes, 2160, 2700).write_header().unwrap();
+        writer.write_image_data(&vec![128; 2160 * 2700]).unwrap();
+        writer.finish().unwrap();
+        bytes
+    })
+}
+
+async fn recording(extra: Vec<(u16, Value)>, png: &[u8]) -> Fixture {
+    let mut replies = vec![
+        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
+        (200, json!({"profileId":99})),
+        (200, Value::Null),
+    ];
+    replies.extend(extra);
+    let fixture = Fixture::new(replies);
+    let store = &fixture.store;
+    let id = store.active_id();
+    store.set_secret(&id, "garmin", json!({"oauth1":{"token":"signed-in"},"oauth2":{"accessToken":"synthetic"}})).unwrap();
+    let mut profile = store.active_profile();
+    profile["settings"]["garmin"]["mode"] = json!("manual");
+    profile["history"][0]["services"] = json!({"intervals":{"id":123}});
+    profile["history"][0]["garmin"] = fixture.upload().await;
+    store.save_profile(profile).unwrap();
+    let token = crate::activity_image::begin(store, &id, RIDE_ID).unwrap();
+    crate::activity_image::save(store, &id, RIDE_ID, &token, png).unwrap();
+    fixture
+}
+
+#[tokio::test]
+async fn manual_photo_posts_original_png_and_reopens_with_only_the_receipt() {
+    let fixture = recording(
+        vec![
+            (200, json!({"profileId":99})),
+            (200, json!({"activityId":21,"userProfileId":99})),
+            (201, json!({"imageId":IMAGE_ID,"url":"signed","smallUrl":"signed"})),
+        ],
+        summary_png(),
+    )
+    .await;
+    let session = fixture.session();
+    let result = session.attach_photo(&fixture.store, RIDE_ID).await.unwrap();
+    assert_eq!(result["status"], "confirmed");
+    assert_eq!(result["imageId"], IMAGE_ID);
+    assert_eq!(result["activityId"], 21);
+    assert_eq!(result["accountId"], 99);
+    assert_eq!(result["rideId"], RIDE_ID);
+    assert!(result["at"].as_str().unwrap().ends_with('Z'));
+    assert!(!result.to_string().contains("signed"));
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
+    let body = fixture.photo_body.lock().unwrap();
+    let start = body.windows(4).position(|s| s == b"\r\n\r\n").unwrap() + 4;
+    let head = String::from_utf8_lossy(&body[..start]).to_lowercase();
+    assert!(head.contains("content-disposition: form-data; name=\"file\"; filename=\"workout.png\""));
+    assert!(head.contains("content-type: image/png"));
+    assert_eq!(&body[start..start + summary_png().len()], summary_png());
+    let reopened = Store::new(&fixture.dir);
+    let statuses = photo_status(&reopened, &reopened.active_id(), &[RIDE_ID.into()]).unwrap();
+    assert_eq!(statuses[RIDE_ID], result);
+}
+
+#[tokio::test]
+async fn manual_photo_requires_available_image_matching_session_and_garmin_mode() {
+    let fixture = recording(vec![], summary_png()).await;
+    let store = &fixture.store;
+    let session = fixture.session();
+    let id = store.active_id();
+    let ready = || photo_status(store, &id, &[RIDE_ID.into()]).unwrap().get(RIDE_ID).is_some_and(|p| p["status"] == "ready");
+    assert!(ready());
+    for mode in ["auto", "off", "other", "manual"] {
+        let mut profile = store.active_profile();
+        profile["settings"]["garmin"]["mode"] = json!(mode);
+        store.save_profile(profile).unwrap();
+        if matches!(mode, "auto" | "manual") {
+            assert!(ready());
+        } else {
+            assert!(!ready());
+            assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+        }
+    }
+    let before = store.secret(&id, "garmin");
+    for account in [json!({"oauth1":{"token":"other"},"oauth2":{"accessToken":"other"},"profileId":100}), json!({})] {
+        store.set_secret(&id, "garmin", account).unwrap();
+        assert!(!ready());
+        assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    }
+    store.set_secret(&id, "garmin", before).unwrap();
+    let original = store.active_profile();
+    let mut profile = original.clone();
+    profile["history"][0]["garmin"]["verification"]["association"]["activityId"] = json!(50);
+    store.save_profile(profile).unwrap();
+    assert!(!ready());
+    assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    store.save_profile(original).unwrap();
+    assert!(session.attach_photo(store, "../invalid").await.is_err());
+    let path = store.activities_dir(&id).join("ride.png");
+    std::fs::write(&path, vec![0; summary_png().len()]).unwrap();
+    assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    std::fs::remove_file(path).unwrap();
+    assert!(!ready());
+    assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+}
+
+#[tokio::test]
+async fn manual_photo_keeps_oversize_png_local_without_network() {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 2160, 2700);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_compression(png::Compression::NoCompression);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![128; 2160 * 2700 * 3]).unwrap();
+    writer.finish().unwrap();
+    assert!(bytes.len() > 10_000_000);
+    let fixture = recording(vec![], &bytes).await;
+    let store = &fixture.store;
+    let statuses = photo_status(store, &store.active_id(), &[RIDE_ID.into()]).unwrap();
+    assert_eq!(statuses[RIDE_ID]["status"], "oversize");
+    assert_eq!(fixture.session().attach_photo(store, RIDE_ID).await.unwrap()["status"], "oversize");
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+    assert_eq!(crate::activity_image::read(store, &store.active_id(), RIDE_ID).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn manual_photo_double_click_checks_once_and_sends_once_even_after_restart() {
+    let fixture = recording(
+        vec![(200, json!({"profileId":99})), (200, json!({"activityId":21,"userProfileId":99})), (201, json!({"imageId":IMAGE_ID}))],
+        summary_png(),
+    )
+    .await;
+    let session = fixture.session();
+    let (a, b) = tokio::join!(session.attach_photo(&fixture.store, RIDE_ID), session.attach_photo(&fixture.store, RIDE_ID));
+    let statuses = [a.unwrap()["status"].clone(), b.unwrap()["status"].clone()];
+    assert!(statuses.contains(&json!("confirmed")));
+    assert!(statuses.contains(&json!("sending")));
+    let reopened = Arc::new(Store::new(&fixture.dir));
+    assert_eq!(session.attach_photo(&reopened, RIDE_ID).await.unwrap()["status"], "confirmed");
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
+}
+
+#[tokio::test]
+async fn manual_photo_revalidates_the_account_activity_and_owner() {
+    for (account, detail) in [
+        (98, Value::Null),
+        (99, json!({"activityId":21,"userProfileId":98})),
+        (99, json!({"activityId":20,"userProfileId":99})),
+        (99, json!({"activityId":21,"ownerId":99})),
+    ] {
+        let fixture = recording(vec![(200, json!({"profileId":account})), (200, detail)], summary_png()).await;
+        let before = fixture.store.active_profile();
+        assert!(fixture.session().attach_photo(&fixture.store, RIDE_ID).await.is_err());
+        assert_eq!(fixture.store.active_profile(), before);
+        let mut expected = vec![UPLOAD, ACCOUNT, RENAME, ACCOUNT];
+        if account == 99 {
+            expected.push(DETAIL);
+        }
+        assert_eq!(*fixture.calls.lock().unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn manual_photo_unknown_outcome_blocks_replay_and_leaves_other_uploads_intact() {
+    for reply in [
+        (0, Value::Null),
+        (200, json!({"url":"signed"})),
+        (201, json!({"imageId":"bad"})),
+        (201, json!({"imageId":IMAGE_ID,"activityId":22})),
+        (503, json!({"imageId":IMAGE_ID})),
+    ] {
+        let fixture =
+            recording(vec![(200, json!({"profileId":99})), (200, json!({"activityId":21,"userProfileId":99})), reply], summary_png()).await;
+        let before = fixture.store.active_profile();
+        let session = fixture.session();
+        let first = session.attach_photo(&fixture.store, RIDE_ID).await.unwrap();
+        assert_eq!(first["status"], "unknown");
+        assert_eq!(first["activityId"], 21);
+        let restarted = Arc::new(Store::new(&fixture.dir));
+        assert_eq!(session.attach_photo(&restarted, RIDE_ID).await.unwrap(), first);
+        assert_eq!(restarted.active_profile(), before);
+        assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
+    }
+}
+
+#[tokio::test]
+async fn manual_photo_rejects_redirected_identity_even_with_matching_fields() {
+    let fixture = recording(
+        vec![(302, json!({"profileId":99})), (200, json!({"activityId":21,"userProfileId":99})), (200, json!({"imageId":IMAGE_ID}))],
+        summary_png(),
+    )
+    .await;
+    assert!(fixture.session().attach_photo(&fixture.store, RIDE_ID).await.is_err());
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT]);
 }

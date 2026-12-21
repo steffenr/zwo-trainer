@@ -397,6 +397,17 @@ impl Store {
         Ok(v)
     }
 
+    /// Recheck sign-in and ride ownership under the same lock when authorizing a transfer.
+    pub(crate) fn read_with_secret<T>(
+        &self,
+        profile: &str,
+        service: &str,
+        f: impl FnOnce(&Value, &Value) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        f(&self.load()?, &self.load_secrets()?["profiles"][profile][service])
+    }
+
     pub fn secret(&self, profile: &str, service: &str) -> Value {
         let _g = self.lock.lock().expect("store lock is never poisoned");
         self.load_secrets().map_or(Value::Null, |s| s["profiles"][profile][service].clone())

@@ -726,6 +726,29 @@ async fn garmin_check_activity(app: State<'_, App>, ride_id: String) -> Res<Valu
     garmin::Session::new(&token, profile).check_activity(&app.store, &ride_id).await
 }
 
+#[tauri::command]
+async fn activity_photo_status(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_ids: Vec<String>,
+) -> Res<std::collections::HashMap<String, Value>> {
+    activity_image::main_window(window.label())?;
+    garmin::photo_status(&app.store, &rider_id, &ride_ids)
+}
+
+#[tauri::command]
+async fn attach_garmin_photo(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<Value> {
+    activity_image::main_window(window.label())?;
+    let status = garmin::photo_status(&app.store, &rider_id, std::slice::from_ref(&ride_id))?;
+    let result = status.get(&ride_id).ok_or("Cannot attach Garmin photo")?;
+    if result["status"] != "ready" {
+        return Ok(result.clone());
+    }
+    let token = garmin_token(&app.store, &rider_id).await?;
+    garmin::Session::new(&token, rider_id).attach_photo(&app.store, &ride_id).await
+}
+
 async fn garmin_token(store: &state::Store, profile: &str) -> Res<String> {
     let before = store.secret(profile, "garmin");
     let mut rec = before.clone();
@@ -973,6 +996,8 @@ pub fn run() {
             garmin_disconnect,
             garmin_upload,
             garmin_check_activity,
+            activity_photo_status,
+            attach_garmin_photo,
             keep_awake,
             ride_window,
             ride_window_bar,

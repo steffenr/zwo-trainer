@@ -57,6 +57,12 @@ sequenceDiagram
     U->>R: garmin_check_activity (rideId)
     R-->>U: verified association, pending or unresolved
   end
+  U->>R: activity_photo_status (riderId, rideIds)
+  R-->>U: local eligibility or photo outcomes
+  opt Rider chooses Attach photo to Garmin
+    U->>R: attach_garmin_photo (riderId, rideId)
+    R-->>U: photo outcome independent of the FIT result
+  end
 ```
 
 - `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.

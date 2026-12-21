@@ -222,23 +222,26 @@ pub fn available(store: &Store, rider: &str, rides: &[String]) -> Res<HashMap<St
     store.read(|doc| {
         let profile = active_profile(doc, rider)?;
         let status = |ride: &String| {
-            let (paths, _) = Recording::from_history(store, profile, rider, ride).ok()?;
-            let (record, png) = paths.load().ok()?;
-            let result = match record.state {
-                ImageState::Pending { .. } => Status::Failed,
-                ImageState::Publishing { .. } if !png.is_file() => Status::Failed,
-                ImageState::Publishing { length, .. } | ImageState::Saved { length, .. } => {
-                    let meta = png.symlink_metadata().ok()?;
-                    if !meta.is_file() || meta.len() != length || length > MAX_PNG_BYTES as u64 {
-                        return None;
-                    }
-                    Status::Ready
-                }
-            };
+            let result = if local_size(store, profile, rider, ride)? == 0 { Status::Failed } else { Status::Ready };
             Some((ride.clone(), result))
         };
         Ok(rides.iter().filter_map(status).collect())
     })?
+}
+
+/// A pending record has no bytes yet. Only use lengths for display and preflight,
+/// never to skip checksum and PNG validation before sending.
+pub(crate) fn local_size(store: &Store, profile: &Value, rider: &str, ride: &str) -> Option<u64> {
+    let (paths, _) = Recording::from_history(store, profile, rider, ride).ok()?;
+    let (record, png) = paths.load().ok()?;
+    match record.state {
+        ImageState::Pending { .. } => Some(0),
+        ImageState::Publishing { .. } if !png.is_file() => Some(0),
+        ImageState::Publishing { length, .. } | ImageState::Saved { length, .. } => {
+            let meta = png.symlink_metadata().ok()?;
+            (meta.is_file() && meta.len() == length && length <= MAX_PNG_BYTES as u64).then_some(length)
+        }
+    }
 }
 
 pub fn main_window(label: &str) -> Res<()> {
