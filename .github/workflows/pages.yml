@@ -69,19 +69,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Build the site and fill in the current version
+      - name: Build the site
         id: build
         shell: bash
         run: |
-          VERSION=$(node scripts/sync-version.mjs)
-          echo "Site version: ${VERSION}"
           if [ -f docs-site/package-lock.json ]; then
             (cd docs-site && npm ci --no-audit --no-fund && npm run build)
             OUT=docs-site/.vitepress/dist
-            sed -i "s/&lt;version&gt;/${VERSION}/g" "${OUT}/download.html"
           else
             OUT=site
-            sed -i "s/&lt;version&gt;/${VERSION}/g" site/download.html
           fi
           echo "path=${OUT}" >> "$GITHUB_OUTPUT"
 

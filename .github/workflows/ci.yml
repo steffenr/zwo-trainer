@@ -82,6 +82,12 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          # Regression guard: the app version must be filled into every <version> placeholder,
+          # in the HTML and in the page chunks VitePress renders on in-site navigation.
+          if grep -rq '&lt;version&gt;' .vitepress/dist; then
+            grep -rn '&lt;version&gt;' .vitepress/dist
+            exit 1
+          fi
 
   check:
     name: check (${{ matrix.os }})
