@@ -33,7 +33,7 @@ fn default_settings() -> Value {
         "overlay": { "power": true, "cadence": false, "hr": true },
         "bests": {},
         "builder": { "powerUnit": "percent", "xAxis": "time" },
-        "garmin": { "autoOpen": false }
+        "garmin": { "autoOpen": false, "autoImage": true, "imageNoticeSeen": false }
     })
 }
 
@@ -209,6 +209,16 @@ impl Store {
         let _g = self.lock.lock().expect("store lock is never poisoned");
         let mut doc = self.load()?;
         let out = f(&mut doc)?;
+        // An Off → Automatic round trip must invalidate in-flight requests,
+        // even across app instances. Keep this marker local and outside UI saves.
+        let mut revoked = doc["photoRevocations"].as_object().cloned().unwrap_or_default();
+        revoked.retain(|id, _| !doc["profiles"][id].is_null());
+        for (id, profile) in doc["profiles"].as_object().expect("profiles is an object") {
+            if profile["settings"]["garmin"]["mode"] == "off" {
+                revoked.insert(id.clone(), json!(uuid::Uuid::new_v4().to_string()));
+            }
+        }
+        doc["photoRevocations"] = Value::Object(revoked);
         self.save(&doc)?;
         Ok(out)
     }
@@ -616,11 +626,16 @@ mod tests {
         let mut newer = before;
         newer["updatedAt"] = json!("2999-01-01T00:00:00Z");
         newer["settings"]["garmin"]["mode"] = json!("manual");
-        for old in [json!({}), json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1233})] {
+        for old in [
+            json!({}),
+            json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1233}),
+            json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1234}),
+        ] {
             for (key, value) in old.as_object().unwrap() {
                 newer["settings"]["garmin"][key] = value.clone();
             }
-            for merged in [crate::sync::merge(&newer, &saved), crate::sync::merge(&saved, &newer)] {
+            s.save_profile(newer.clone()).unwrap();
+            for merged in [s.active_profile(), crate::sync::merge(&newer, &saved), crate::sync::merge(&saved, &newer)] {
                 let settings = &merged["settings"]["garmin"];
                 assert_eq!(settings["mode"], "manual");
                 assert_eq!(settings["autoImage"], false);
@@ -628,7 +643,8 @@ mod tests {
             }
         }
         let other = s.create_profile("Anna").unwrap();
-        assert!(other["profile"]["settings"]["garmin"]["imageNoticeSeen"].is_null());
+        assert_eq!(other["profile"]["settings"]["garmin"]["autoImage"], true);
+        assert_eq!(other["profile"]["settings"]["garmin"]["imageNoticeSeen"], false);
         let _ = std::fs::remove_dir_all(dir);
     }
 

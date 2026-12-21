@@ -146,6 +146,26 @@ async fn choosing_automatic_photos_again_does_not_restart_an_earlier_attempt() {
 }
 
 #[tokio::test]
+async fn switching_off_and_back_to_automatic_does_not_restart_an_earlier_attempt() {
+    let mut replies = send((429, Value::Null)).to_vec();
+    replies.extend(send((201, json!({"imageId":IMAGE_ID}))));
+    let fixture = recording(replies, summary_png()).await;
+    let store = &fixture.store;
+    let session = fixture.session();
+    let choose = |mode| {
+        store.set_setting("garmin", json!({"mode":mode,"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":100})).unwrap();
+    };
+    choose("auto");
+    let (result, ()) = tokio::join!(session.send_photo(store, RIDE_ID, PhotoRequest::Automatic), async {
+        after_first_post(&fixture).await;
+        choose("off");
+        choose("auto");
+    });
+    assert_eq!(result.unwrap()["status"], "failed");
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
+}
+
+#[tokio::test]
 async fn interrupted_receipt_write_is_unknown_and_blocks_replay_on_restart() {
     let fixture = recording(send((201, json!({"imageId":IMAGE_ID}))).to_vec(), summary_png()).await;
     let folder = fixture.store.activities_dir(&fixture.store.active_id());

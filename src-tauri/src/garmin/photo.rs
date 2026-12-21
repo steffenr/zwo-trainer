@@ -321,10 +321,12 @@ impl Session<'_> {
             }
             let (account, activity) = current.permitted(doc, secret).ok_or("Unverified Garmin activity")?;
             // A new decision during a retry delay only applies to future FIT uploads.
-            let choice = matches!(request, PhotoRequest::Automatic).then(|| settings["imageChoiceAt"].as_u64());
-            Ok((account, activity, choice))
+            let stamp = settings["imageChoiceAt"].as_u64().unwrap_or_default();
+            let choice = matches!(request, PhotoRequest::Automatic).then_some(stamp);
+            let revoked = doc["photoRevocations"][&self.profile].as_str().and_then(|id| uuid::Uuid::try_parse(id).ok());
+            Ok((account, activity, choice, revoked))
         };
-        let (account, activity, choice) = store.read_with_secret(&self.profile, "garmin", authorize)?;
+        let (account, activity, choice, revoked) = store.read_with_secret(&self.profile, "garmin", authorize)?;
         if previous.as_ref().is_some_and(|p| (p.account_id, p.activity_id) != (account, activity)) {
             return Err("Garmin activity changed".into());
         }
@@ -357,7 +359,7 @@ impl Session<'_> {
         };
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
-            Ok(authorize(doc, secret)? == (account, activity, choice)
+            Ok(authorize(doc, secret)? == (account, activity, choice, revoked)
                 && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };
