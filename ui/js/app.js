@@ -35,6 +35,7 @@ import { autoConnect, onButton, onSensor, setBattery, setDev, devicesTitle, devi
 import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
 import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
+import { watchPhotos } from './garmin-photo.js';
 import { initUpdates } from './updates.js';
 import { detachDraft } from './builder/drafts.js';
 
@@ -84,6 +85,7 @@ async function boot() {
   await loadLibrary();
   refreshServices();
   autoConnect();
+  watchPhotos();
   initUpdates();
   if (params.get('sim') === '1') { trainer.startSim(); hrm.startSim(); }
 }

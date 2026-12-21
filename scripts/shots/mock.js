@@ -23,6 +23,7 @@ export function tauriMock(data) {
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
   const images = shots.images = new Map(data.images);
   shots.imageBatches = [];
+  const reviews = new Map();
   const photos = shots.photos = new Map(data.photos);
   const recording = new Map();
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
@@ -179,6 +180,20 @@ export function tauriMock(data) {
       await shots.holdPhoto;
       if (!shots.lostPhoto) Object.assign(result, { status: 'confirmed', imageId: '11111111111141118111111111111111', at: now() });
       return result;
+    },
+    check_garmin_photo: ({ riderId, rideId }) => {
+      const current = photos.get(rideId);
+      if (profile.id !== riderId || current?.status !== 'unknown') throw Error('Unknown photo');
+      const review = crypto.randomUUID();
+      reviews.set(rideId, review);
+      return { ...current, review };
+    },
+    retry_garmin_photo: ({ riderId, rideId, review }) => {
+      const current = photos.get(rideId);
+      if (profile.id !== riderId || !current) throw Error('Invalid request');
+      if (current.status === 'unknown' ? !review || reviews.get(rideId) !== review : current.status !== 'failed') return current;
+      reviews.delete(rideId);
+      return Object.assign(current, { status: 'confirmed', imageId: '11111111111141118111111111111111', at: now() });
     },
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
