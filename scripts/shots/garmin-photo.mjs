@@ -34,6 +34,9 @@ try {
   });
   await uploadShortRide(s, button);
   await page.getByText('Garmin activity verified').waitFor();
+  // Canvas encoding runs on the browser's real clock. Wait until storage is
+  // actually blocked before asserting that the verified FIT cannot send a photo.
+  await page.waitForFunction(() => window.__shots.calls.includes('save_activity_image'), null, { polling: 10, timeout: 15000 });
   assert.equal(await attach.count(), 0);
   await page.evaluate(() => window.__shots.releaseImage());
   await button('Preview').press('Enter');
