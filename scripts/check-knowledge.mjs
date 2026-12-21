@@ -11,8 +11,22 @@ const pages = readdirSync(dir, { recursive: true }).filter(name => name.endsWith
 const links = new Map([entry, ...pages].map(file => [file, []]));
 const errors = [];
 
+// Blank out HTML comments instead of deleting them: deleting can re-form markup across the gap,
+// and keeping the offsets means links and headings inside comments simply stop matching.
+function withoutComments(text) {
+  let result = '';
+  let last = 0;
+  for (let start = text.indexOf('<!--'); start !== -1; start = text.indexOf('<!--', last)) {
+    const end = text.indexOf('-->', start + 4);
+    if (end === -1) break;
+    result += text.slice(last, start) + ' '.repeat(end + 3 - start);
+    last = end + 3;
+  }
+  return result + text.slice(last);
+}
+
 function markdown(file) {
-  return readFileSync(file, 'utf8').replace(/^ *(```|~~~).*?^ *\1[ \t]*\r?$/gms, '').replace(/<!--.*?-->/gs, '');
+  return withoutComments(readFileSync(file, 'utf8').replace(/^ *(```|~~~).*?^ *\1[ \t]*\r?$/gms, ''));
 }
 
 // shortcut: GitHub-style ATX headings and inline links, extend if knowledge pages adopt other Markdown forms.

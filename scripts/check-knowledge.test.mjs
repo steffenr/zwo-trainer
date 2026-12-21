@@ -16,7 +16,7 @@ test('knowledge links, anchors and reachability through cycles', t => {
   const run = () => spawnSync(process.execPath, [check], { encoding: 'utf8' });
   const entry = join(root, 'AGENTS.md');
   writeFileSync(entry, '[Ride](docs/knowledge/ride.md#ftp-tests)');
-  writeFileSync(join(dir, 'ride.md'), '## FTP tests\n[Devices](devices.md)\n`[example](missing.md)`');
+  writeFileSync(join(dir, 'ride.md'), '## FTP tests\n[Devices](devices.md)\n`[example](missing.md)`\n<!-- [Gone](missing.md)\n## Gone -->');
   writeFileSync(join(dir, 'devices.md'), '[Ride](ride.md)\n[Local](#local)\n## Local\n[Web](https://example.org)');
   const ok = run();
   assert.equal(ok.status, 0, ok.stderr);
