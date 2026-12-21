@@ -288,6 +288,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
   onDialogEnd(() => {
     // The modal keeps its contents when hidden. Release the thumbnail and the ride captured by handlers.
     resolveChoice?.(false);
+    lastImage?.then(resolveImage);
     imageRow?.remove();
     modal.onclick = null;
   });
@@ -305,12 +306,19 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     if (!pending.size) question.closest('.short-ride').remove();
     else question.textContent = t('shortRideQ', { time: fmtTime(entry.doneDuration), names: names().join(', ') });
   };
+  // A recoverable save failure keeps the original request pending until
+  // a successful retry or the last in-flight save after the summary closes.
+  let resolveImage, lastImage;
+  const imageSaved = image && new Promise(resolve => { resolveImage = resolve; });
   const renderImage = () => {
     const saved = showImage(imageRow, image).then(() => !!image?.saved);
-    if (image) imagePending(image, saved);
-    return saved;
+    if (image) {
+      imagePending(image, saved);
+      lastImage = saved;
+      saved.then(ok => { if (ok) resolveImage(true); });
+    }
   };
-  let imageSaved = imageRow && renderImage();
+  if (imageRow) renderImage();
   const choosePhoto = async enabled => {
     const notice = $('.photo-choice', summary);
     for (const button of notice.querySelectorAll('button')) button.disabled = true;
@@ -324,6 +332,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     }
   };
   const doGarmin = async (permission = withPhoto) => {
+    const riderId = state.id;
     updateQuestion('garmin');
     if (!waitForChoice) $('.photo-choice', summary)?.remove();
     rowState('garmin-state', html`<span class="spinner"></span> ${tHtml('uploadingGarmin')}`);
@@ -334,7 +343,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     } catch (e) {
       rowState('garmin-state', html`<span class="danger-text" title="${String(e)}">${tHtml('uploadFailed')}</span> <button class="btn ghost sm" data-act="garmin-up">${tHtml('retry')}</button> <button class="btn ghost sm" data-act="garmin">${tHtml('manual')}</button>`);
     } finally {
-      refreshGarminHistory(entry);
+      refreshGarminHistory(riderId, entry);
     }
   };
   const doSvc = async (id) => {
@@ -369,7 +378,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     fit: () => exportFit(fit.path),
     'image-preview': summaryPreview(summary, entry),
     'image-save': (el) => exportImage(el, entry),
-    'image-retry': () => { imageSaved = renderImage(); },
+    'image-retry': renderImage,
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
   });

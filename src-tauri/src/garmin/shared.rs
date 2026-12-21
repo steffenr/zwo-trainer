@@ -97,8 +97,9 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
     let rows = older["history"].as_array().into_iter().flatten();
     let mut protected = HashMap::new();
     for row in rows {
-        if let Some(id) = row["rideId"].as_str().filter(|id| target(id, &row["garmin"]).is_some() || conflict_id(&row["garmin"]).is_some())
-        {
+        if let Some(id) = row["rideId"].as_str().filter(|id| {
+            target(id, &row["garmin"]).is_some() || conflict_id(&row["garmin"]).is_some() || row["garmin"]["importStatus"].is_string()
+        }) {
             protected.insert(id, row);
         }
     }
@@ -187,6 +188,23 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
 }
 
 impl super::Ride<'_> {
+    /// FIT completion may outlive the UI profile object. Preserve the result in
+    /// its own row without replacing newer proof or recreating a deleted rider.
+    pub(super) fn save_upload(&self, result: &Value) -> Res<()> {
+        self.store.update(|doc| {
+            let current = Self::from_record(self.store, self.profile, self.id, doc)?;
+            if current.source != self.source
+                || current.upload != self.upload
+                || current.synced_status().is_some()
+                || conflict_id(&current.upload).is_some()
+            {
+                return Err("Garmin activity changed".into());
+            }
+            *upload_mut(doc, self.profile, self.id)? = result.clone();
+            Ok(())
+        })
+    }
+
     pub(super) fn with_conflict(&self, mut verification: Value) -> Value {
         if let Some(conflict) = conflict_id(&self.upload) {
             verification["conflictId"] = json!(conflict.to_string());

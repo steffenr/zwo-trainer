@@ -487,3 +487,21 @@ mod recovery_tests;
 
 #[path = "sync_tests.rs"]
 mod sync_tests;
+
+#[tokio::test]
+async fn late_fit_result_is_saved_only_for_the_recording_rider() {
+    let source = Fixture::new(vec![
+        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
+        (200, json!({"profileId":99})),
+        (200, Value::Null),
+    ]);
+    let store = &source.store;
+    let original = store.active_id();
+    let (result, _) = tokio::join!(biased; source.upload(), async { store.create_profile("Other").unwrap() });
+    assert!(store.active_profile()["history"].as_array().unwrap().is_empty());
+    store.switch_profile(&original).unwrap();
+    let reopened = Store::new(&source.dir).active_profile();
+    assert_eq!(reopened["history"][0]["garmin"]["activityId"], 21);
+    assert_eq!(reopened["history"][0]["garmin"]["verification"], result["verification"]);
+    assert_eq!(*source.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+}

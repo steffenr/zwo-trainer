@@ -35,6 +35,7 @@ import { autoConnect, onButton, onSensor, setBattery, setDev, devicesTitle, devi
 import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
 import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
+import { cancelAutomaticPhotos } from './garmin-choice.js';
 import { watchPhotos } from './garmin-photo.js';
 import { initUpdates } from './updates.js';
 import { detachDraft } from './builder/drafts.js';
@@ -104,6 +105,8 @@ async function boot() {
 function applyAppState(a) {
   if (a.sync !== undefined) setSyncCfg(a.sync || {});
   setProfiles(a.profiles);
+  const garmin = a.profile.settings.garmin;
+  if (state?.id !== a.profile.id || garmin?.mode === 'off' || garmin?.autoImage === false) cancelAutomaticPhotos();
   setState(a.profile);
   indexHistory();
   applyTheme();

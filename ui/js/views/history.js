@@ -49,8 +49,10 @@ function garminAction(h, i) {
 }
 
 /** Keep pagination, focus and unrelated rows intact when an upload finishes after navigation. */
-export function refreshGarminHistory(h) {
-  const i = state.history.indexOf(h);
+export function refreshGarminHistory(riderId, { rideId }) {
+  if (state.id !== riderId || (ride && !ride.ending)) return;
+  const i = state.history.findIndex(h => h.rideId === rideId);
+  const h = state.history[i];
   const action = $(`#h-list [data-garmin-action="${i}"]`);
   if (!action) return;
   mount(action, garminAction(h, i));
@@ -72,7 +74,7 @@ const encoding = new Map();
 
 // The history action can immediately follow Done, before the summary has
 // saved its PNG. Share the same result and skip machines without an image.
-export async function historyPhoto(h) {
+export async function historyPhotoPermission(h) {
   const { rideId } = h;
   if (!rideId || state.settings.garmin?.mode === 'off') return false;
   const pending = encoding.get(state.id + ':' + rideId);

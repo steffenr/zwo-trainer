@@ -107,6 +107,46 @@ try {
   // An individual Garmin action must be excluded from a later group action,
   // even when the FIT and photo have already finished.
   const enabled = { mode: 'auto', imageNoticeSeen: true, autoImage: true };
+  const refreshed = await open(enabled, { duration: 60, hold: 'Garmin' });
+  await refreshed.s.click('[data-act=short-up]');
+  await refreshed.button('Preview').waitFor();
+  await refreshed.button('Done').click();
+  await refreshed.page.evaluate(() => { location.hash = '#/history'; });
+  await refreshed.button('Image').waitFor();
+  await refreshed.page.evaluate(async () => {
+    const { applyAppState, loadLibrary } = await import('/js/app.js');
+    const app = await window.__TAURI__.core.invoke('app_state');
+    app.profile.settings.ftp = 333;
+    applyAppState(app);
+    await loadLibrary();
+    window.__shots.release();
+  });
+  await refreshed.page.getByText('Garmin photo attached').waitFor();
+  await refreshed.page.getByRole('link', { name: 'Garmin activity verified' }).waitFor();
+  assert.equal((await refreshed.profile()).settings.ftp, 333);
+  assert.deepEqual(await refreshed.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
+  await refreshed.close();
+
+  const delayed = await open(enabled, { duration: 60 });
+  await delayed.page.evaluate(() => { window.__shots.garminPending = true; });
+  await delayed.s.click('[data-act=short-up]');
+  await delayed.button('Preview').waitFor();
+  await delayed.button('Check activity again').click();
+  await delayed.page.getByText('Garmin photo attached').waitFor();
+  assert.deepEqual(await delayed.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
+  await delayed.close();
+
+  const recovered = await open(enabled, { duration: 60, hold: 'Image' });
+  await recovered.s.click('[data-act=short-up]');
+  await recovered.page.getByText('Garmin activity verified').waitFor();
+  await recovered.page.evaluate(() => { window.__shots.failImage = true; window.__shots.release(); });
+  await recovered.s.wait('[data-act=image-retry]');
+  await recovered.page.evaluate(() => { window.__shots.failImage = false; });
+  await recovered.s.click('[data-act=image-retry]');
+  await recovered.page.getByText('Garmin photo attached').waitFor();
+  assert.deepEqual(await recovered.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
+  await recovered.close();
+
   const manual = await open(enabled, { duration: 60 });
   await manual.s.click('[data-act=garmin-up]');
   await manual.page.getByText('Garmin photo attached').waitFor();

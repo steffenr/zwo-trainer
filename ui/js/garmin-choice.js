@@ -19,11 +19,27 @@ export function imageNotice() {
 // Cancelling a pending follow-up is permanent for that FIT, even if the
 // rider reconnects or turns the checkbox back on before encoding finishes.
 let generation = 0;
-export function cancelAutomaticPhotos() { generation++; }
+const waiting = new Map();
+export function cancelAutomaticPhotos() { generation++; waiting.clear(); }
 
-export function photoRequest(h, permission) {
+// Retain only the decision for this upload while Garmin processes it. Nothing
+// is queued on disk. A sync or restart cannot create or consume permission.
+export function photoRequest(rideId, permission) {
+  waiting.delete(rideId);
   const request = generation;
-  return async () => await permission && request === generation && state.history.includes(h) && imageApproved();
+  const riderId = state.id;
+  const choice = imageApproved() && state.settings.garmin?.imageChoiceAt;
+  return at => {
+    if (request !== generation || riderId !== state.id) return;
+    waiting.set(rideId, { at, allowed: async () => await permission && request === generation && riderId === state.id
+      && imageApproved() && (choice === false || choice === state.settings.garmin?.imageChoiceAt) });
+  };
+}
+
+export function takePhotoPermission(rideId, at) {
+  const request = waiting.get(rideId);
+  waiting.delete(rideId);
+  return request && request.at === at && request.allowed();
 }
 
 export async function saveImageChoice(autoImage) {

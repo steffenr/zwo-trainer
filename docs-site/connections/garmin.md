@@ -29,7 +29,7 @@ After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or
 - **Waiting for Garmin activity** means Garmin has yet to return a matching activity.
 - **Garmin activity unverified** means the account or activity could not be confirmed. A similar start time can help with naming, but cannot confirm the ride. A duplicate needs a record of the original upload from zwoTrainer.
 
-Sign in to the same Garmin account on the computer that uploaded the FIT and choose **Check activity again**. This only checks the association. It leaves the upload and its link intact and sends no files. You can also verify a new upload of an older recording from History. Browser imports and uploads made before this feature have no verification record. If Garmin reports a conflicting account during the upload, switching accounts later cannot verify it.
+Sign in to the same Garmin account on the computer that uploaded the FIT and choose **Check activity again**. This leaves the FIT upload and its link intact. If you already approved a photo for that upload in this session, verification or a successful image save retry can complete that request. Switching Garmin Off, disabling automatic photos or signing out cancels the pending request. You can also verify a new upload of an older recording from History. Browser imports and uploads made before this feature have no verification record. If Garmin reports a conflicting account during the upload, switching accounts later cannot verify it.
 
 ## Attach a workout photo
 

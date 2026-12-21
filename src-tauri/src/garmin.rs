@@ -550,8 +550,8 @@ impl<'a> Session<'a> {
                 }
             }
         }
-        let verification = match (ride, proof.as_mut()) {
-            (Some(ride), Some(proof)) if Some(proof.account) == account => proof.verify(&ride, rows.as_deref()),
+        let verification = match (ride.as_ref(), proof.as_mut()) {
+            (Some(ride), Some(proof)) if Some(proof.account) == account => proof.verify(ride, rows.as_deref()),
             (Some(_), _) => json!({"status":"unresolved"}),
             _ => Value::Null,
         };
@@ -562,10 +562,16 @@ impl<'a> Session<'a> {
             || "https://connect.garmin.com/modern/activities".into(),
             |i| format!("https://connect.garmin.com/modern/activity/{i}"),
         );
-        Ok(json!({
-            "activityId": activity, "url": url, "renamed": renamed, "renameActivityId": rename_id,
+        let result = json!({
+            "at": crate::state::now_iso(), "activityId": activity, "url": url, "renamed": renamed, "renameActivityId": rename_id,
             "importStatus": import.status, "verification": verification,
-        }))
+        });
+        if let Some(ride) = ride {
+            // A failed profile write must not imply that Garmin rejected the FIT.
+            // The caller can still display and save the original response.
+            let _ = ride.save_upload(&result);
+        }
+        Ok(result)
     }
 
     async fn post_fit(&self, path: &Path, bytes: Vec<u8>) -> Result<Import, String> {

@@ -5,7 +5,7 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
-import { photoRequest } from './garmin-choice.js';
+import { photoRequest, takePhotoPermission } from './garmin-choice.js';
 import { refreshPhoto, sendPhoto } from './garmin-photo.js';
 import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
@@ -97,42 +97,51 @@ const garminUploads = new Map();
 const uploadKey = (h) => `${state.id}/${h.rideId}`;
 const garminUploading = (h) => garminUploads.has(uploadKey(h));
 
-async function uploadToGarmin(h, includePhoto = false) {
+async function uploadToGarmin(h, photoPermission) {
   const legacy = !h.rideId;
   if (legacy) h.rideId = newRideId();
   const key = uploadKey(h);
   if (!garminUploads.has(key)) {
-    garminUploads.set(key, sendGarminFit(h, legacy, includePhoto).finally(() => garminUploads.delete(key)));
+    garminUploads.set(key, sendGarminFit(h, legacy, photoPermission).finally(() => garminUploads.delete(key)));
   }
   return garminUploads.get(key);
 }
 
-// This promise belongs to this FIT only. A later sync, recheck or settings
-// change cannot start a send. Rust checks the current account and permission again.
-async function followGarminFit(h, permission) {
-  const riderId = state.id;
-  if (!await permission() || state.id !== riderId) return;
-  await sendPhoto(riderId, h.rideId, true);
+// A sync may replace all history objects while a transfer is running.
+function currentRide(riderId, rideId) {
+  return state.id === riderId && state.history.find(h => h.rideId === rideId);
 }
 
-async function sendGarminFit(h, legacy, includePhoto) {
-  const permission = photoRequest(h, includePhoto);
-  let verified = false;
+async function followGarminFit(riderId, rideId, at) {
+  if (!await takePhotoPermission(rideId, at)) return;
+  const current = currentRide(riderId, rideId)?.garmin;
+  if (current?.at === at && current?.verification?.status === 'verified') await sendPhoto(riderId, rideId, true);
+}
+
+async function sendGarminFit(h, legacy, photoPermission) {
+  const riderId = state.id;
+  const { rideId } = h;
+  const rememberRequest = photoRequest(rideId, photoPermission);
   try {
     // Rust resolves uploads against saved history, including rides recorded before UUIDs.
-    if (legacy) await api.saveState();
-    const r = await invoke('garmin_upload', { rideId: h.rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
-    verified = r.verification?.status === 'verified';
-    h.garmin = { ...r, at: new Date().toISOString() };
-    return r;
+    if (legacy && !await api.saveState()) throw Error(t('uploadFailed'));
+    const result = await invoke('garmin_upload', { rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
+    h.garmin = { at: new Date().toISOString(), ...result };
+    return result;
   } catch (e) {
     if (!h.garmin?.url) h.garmin = { error: String(e) };
     throw e;
   } finally {
-    if (state.history.includes(h)) {
+    const current = currentRide(riderId, rideId);
+    if (current && (current === h || !current.garmin?.url || current.garmin.at === h.garmin.at)) {
+      current.garmin = h.garmin;
       const saved = await api.saveState();
-      if (saved && verified && includePhoto) followGarminFit(h, permission);
-      refreshPhoto(h);
+      const status = h.garmin.verification?.status;
+      if (saved && (status === 'verified' || status === 'pending')) {
+        rememberRequest(h.garmin.at);
+        if (status === 'verified') followGarminFit(riderId, rideId, h.garmin.at);
+      }
+      if (state.id === riderId) refreshPhoto(current);
     }
   }
 }
@@ -141,13 +150,19 @@ async function checkGarminActivity(el, h) {
   if (el.getAttribute('aria-disabled') === 'true') return;
   el.setAttribute('aria-disabled', 'true');
   el.textContent = t('garminChecking');
+  const riderId = state.id, { rideId } = h, { at } = h.garmin;
+  let verification;
   try {
-    h.garmin.verification = await invoke('garmin_check_activity', { rideId: h.rideId });
+    verification = await invoke('garmin_check_activity', { rideId });
   } catch {
-    h.garmin.verification = { status: 'unresolved' };
+    verification = { status: 'unresolved' };
   }
-  if (!state.history.includes(h)) return;
-  await api.saveState();
+  h = currentRide(riderId, rideId);
+  if (!h?.garmin || h.garmin.at !== at) return;
+  h.garmin.verification = verification;
+  if (await api.saveState() && verification.status === 'verified' && state.id === riderId) {
+    followGarminFit(riderId, rideId, at);
+  }
   const i = state.history.indexOf(h);
   if (i < 0 || (ride && !ride.ending)) return;
   refreshPhoto(h);
