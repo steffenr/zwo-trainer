@@ -84,6 +84,13 @@ pub fn parse_args(args: &[String]) -> Result<Invocation, String> {
     Ok(Invocation::Run(out))
 }
 
+/// Serve MCP over stdin/stdout until the client closes them.
+pub fn run_stdio(args: Args) -> Result<(), String> {
+    let ctx = Context::new(args.data_dir, args.workouts, args.profile);
+    let mut tools = tools::Tools::new(ctx, args.allow_write);
+    protocol::serve(std::io::stdin().lock(), std::io::stdout().lock(), &mut tools).map_err(|e| e.to_string())
+}
+
 pub fn usage() -> String {
     let version = env!("CARGO_PKG_VERSION");
     [

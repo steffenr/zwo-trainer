@@ -17,6 +17,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # The MCP server for AI assistants (issue #82): its own binary, no extra dependencies.
 mcp = []
 
+# The MCP server is a second, optional binary (cargo build --features mcp --bin zwotrainer-mcp).
+[[bin]]
+name = "zwotrainer-mcp"
+path = "src/bin/zwotrainer-mcp.rs"
+required-features = ["mcp"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
