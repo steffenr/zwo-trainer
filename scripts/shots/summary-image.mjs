@@ -338,14 +338,16 @@ async function dropout({ page, s }) {
 async function compressed({ page, s }) {
   // 4,001 samples share 1,920 output columns. The one-second surge and
   // free second with no reading land in columns 479 and 959 respectively.
+  // A second surge immediately before a dropout shares column 1440 with it.
   await s.tick(10500);
+  assert.deepEqual(await pixels(page, [[20 + 1439 / 6, 160], [20 + 1440 / 6, 310]]), [red, [0, 0, 0]]);
   assert.deepEqual(await pixels(page, [[20 + 479 / 6, 160], [20 + 959 / 6, 310]]), [red, [0, 0, 0]]);
 }
 
 const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
 const server = await startServer();
 try {
-  await ride({ steps: [[1000, 100], [1, 300], [999, 100], [1, null], [1999, 100]], speed: 400, power: null }, compressed);
+  await ride({ steps: [[1000, 100], [1, 300], [999, 100], [1, null], [1000, 100], [1, 300], [1, null], [997, 100]], speed: 400, power: null }, compressed);
   await ride({ steps: [[15, 205]], speed: 1, power: 100 }, dropout);
   await ride({ steps: [[60, null]], speed: 2, power: 0 }, (r) => shortRecording(r, 1));
   await ride({ name: 'FTP Test', steps: [[1200, 265]], speed: 2, power: 100 }, (r) => shortRecording(r, 29));

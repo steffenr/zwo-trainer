@@ -8,6 +8,7 @@ const INSET = 20, WIDTH = 320, BASE = 335, HEIGHT = 205;
 function profile(samples) {
   const columns = new Array(WIDTH * SCALE).fill(0);
   const trace = [];
+  const gaps = new Map();
   let max = 1, sum = 0, count = 0;
   for (let i = 0; i < samples.length; i++) {
     const { p, tp } = samples[i];
@@ -24,11 +25,20 @@ function profile(samples) {
     const from = Math.floor(i * columns.length / samples.length);
     const to = Math.floor((i + 1) * columns.length / samples.length);
     for (let x = from; x < Math.max(from + 1, to); x++) {
-      // A gap needs at least one output pixel even when other seconds share its column.
-      if (fill == null) columns[x] = null;
-      else if (columns[x] != null) columns[x] = Math.max(columns[x], fill);
+      if (fill == null) {
+        if (!gaps.has(x)) gaps.set(x, columns[x]);
+      } else columns[x] = Math.max(columns[x], fill);
     }
     max = Math.max(max, fill ?? 0, trace[i] ?? 0);
+  }
+  // Reserve one pixel per gap. Move a shared peak to the adjacent filled
+  // column on its side of the dropout when the chart is compressed.
+  for (const [x, before] of gaps) {
+    if (!columns[x]) continue;
+    const side = before === columns[x] ? -1 : 1;
+    const neighbor = [x + side, x - side].find(i => columns[i] != null && !gaps.has(i));
+    if (neighbor != null) columns[neighbor] = Math.max(columns[neighbor], columns[x]);
+    columns[x] = 0;
   }
   return { max, trace, columns };
 }
