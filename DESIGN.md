@@ -84,7 +84,7 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 
 In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full portrait inside the preview dialog and restore focus to the originating button when it closes.
 
-In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
+In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Make the thumbnail a button and place **Preview** beside it. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
 Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
 

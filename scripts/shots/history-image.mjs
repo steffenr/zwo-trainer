@@ -33,6 +33,31 @@ async function ride(options, check) {
 }
 
 try {
+  await ride({}, async ({ page, button, s }) => {
+    const thumb = page.getByRole('button').filter({ has: page.locator('img') });
+    const original = await page.locator('.summary img').getAttribute('src');
+    await page.context().setOffline(true);
+    await thumb.click();
+    assert.equal(await page.getByRole('dialog').getByRole('img').getAttribute('src'), original);
+    await s.key('Escape');
+    assert.ok(await thumb.evaluate(el => el.matches(':focus')));
+    assert.ok(await page.locator('[data-act=short-up]').isVisible());
+    await page.evaluate(() => {
+      window.__shots.holdGarmin = new Promise(resolve => { window.releaseUpload = resolve; });
+    });
+    await page.locator('[data-act=short-up]').click();
+    await button('Preview').press('Enter');
+    await button('Back').waitFor();
+    await page.evaluate(() => window.releaseUpload());
+    await button('Back').press('Enter');
+    assert.ok(await button('Preview').evaluate(el => el.matches(':focus')));
+    await page.locator('#garmin-state a').waitFor();
+    assert.equal(await page.locator('[data-act=short-up]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(c => c.endsWith('_upload')).sort()), ['garmin_upload', 'service_upload']);
+    await button('Start next now').waitFor();
+    await button('Done').click();
+    assert.equal(await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history.length), 1);
+  });
   await ride({ failImage: true }, async ({ page, button }) => {
     await button('Retry').waitFor();
     await page.locator('[data-act=short-up]').click();

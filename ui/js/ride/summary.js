@@ -12,6 +12,7 @@ import { evaluateGeneric, vo2max } from '../tests.js';
 import { t, pct, fmtLocale } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
+import { thumbnail, summaryPreview } from '../components/summary-image.js';
 import { badge } from '../components/indicators.js';
 import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
@@ -318,6 +319,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
+    'image-preview': summaryPreview(summary),
     'image-retry': () => showImage(imageRow, image),
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
@@ -375,7 +377,7 @@ async function showImage(row, image) {
       img.alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
       img.src = image.src;
       await img.decode();
-      if (row.isConnected) row.replaceChildren(img, t('workoutImage'));
+      if (row.isConnected) thumbnail(row, img);
       return;
     } catch { /* The ride and uploads are independent. Retry only the image. */ }
     finally { imagePending(image, false); }
