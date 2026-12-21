@@ -105,6 +105,22 @@ try {
     assert.ok(await page.locator('#h-list').getByText('Image missing or damaged.').evaluate(el => el.matches(':focus')));
     assert.ok(await button('FIT').isVisible());
   });
+  await ride({}, async ({ page, button, s }) => {
+    await button('Preview').waitFor();
+    await button('Done').click();
+    await page.evaluate(() => {
+      window.__shots.holdService = new Promise(resolve => { window.releaseService = resolve; });
+      location.hash = '#/history';
+    });
+    await s.click('#h-list [data-act=menu]');
+    await s.click('#popover [data-act=h-svc]');
+    await button('Image').press('Enter');
+    await button('Back').waitFor();
+    await page.evaluate(() => window.releaseService());
+    await page.locator('#h-list').getByText('Intervals.icu ✓').waitFor();
+    await s.key('Escape');
+    assert.ok(await button('Image').evaluate(el => el.matches(':focus')));
+  });
   await ride({ failImage: true }, async ({ page, button }) => {
     await button('Retry').waitFor();
     await page.locator('[data-act=short-up]').click();

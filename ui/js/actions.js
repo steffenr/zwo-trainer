@@ -18,7 +18,7 @@ import {
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
 import { favs, isFav, fileInPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
-import { refreshGarminHistory } from './views/history.js';
+import { refreshGarminHistory, refreshServiceHistory } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
 import { startRide } from './ride/ride.js';
 
@@ -100,9 +100,10 @@ const VIEW_ACTIONS = {
   'h-fit': (el) => exportFit(historyOf(el).fitPath),
   'h-svc-man': (el) => manualImport(el.dataset.id, historyOf(el).fitPath),
   'h-svc': async (el) => {
+    const h = historyOf(el);
     toast(t('uploading'));
-    try { await uploadToService(historyOf(el), el.dataset.id); toast(t('uploaded')); } catch (err) { toast(String(err.message || err)); }
-    refreshView();
+    try { await uploadToService(h, el.dataset.id); toast(t('uploaded')); } catch (err) { toast(String(err.message || err)); }
+    refreshServiceHistory(h);
   },
   'h-garmin': async (el) => {
     const h = historyOf(el);
