@@ -115,6 +115,7 @@ export default withMermaid(
               { text: 'Garmin Connect', link: '/connections/garmin' },
               { text: 'Strava', link: '/connections/strava' },
               { text: 'Intervals.icu and COROS', link: '/connections/intervals-coros' },
+              { text: 'AI assistants (MCP)', link: '/connections/mcp' },
             ],
           },
           {
