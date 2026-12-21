@@ -58,7 +58,22 @@ try {
   const { images, history } = await page.evaluate(async () => ({
     images: [...window.__shots.images], history: (await window.__TAURI__.core.invoke('app_state')).profile.history,
   }));
+  const photos = await page.evaluate(() => [...window.__shots.photos]);
   await context.close();
+
+  // A second computer has the FIT and sees a confirmed receipt after sync.
+  // Neither opening history nor the receipt should request another upload.
+  const second = await newShotPage(browser, {
+    fixture: { ...loadFixture(), photos }, theme: 'light', viewport: [1200, 800],
+    tweakRider(p) { p.history = history; },
+  });
+  second.page.setDefaultTimeout(5000);
+  await helpers(second.page, server.base, 'light').open('#/history');
+  await second.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+  assert.equal(await second.page.locator('[data-act=h-image], [data-act=garmin-photo], [data-act=h-garmin]').count(), 0);
+  assert.deepEqual(await second.page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))), []);
+  assert.deepEqual(second.errors, []);
+  await second.context.close();
 
   // An independent installation with a verified local recording. Preserve FIT and other service
   // outcomes when the photo response is lost, including after navigating away and returning.

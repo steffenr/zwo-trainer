@@ -484,3 +484,6 @@ async fn manual_photo_rejects_redirected_identity_even_with_matching_fields() {
 
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
+
+#[path = "sync_tests.rs"]
+mod sync_tests;

@@ -198,6 +198,23 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
     })?
 }
 
+/// A shared history path must never select the ride used to authorize a photo.
+/// Resolve the same FIT variant as the uploader, using the original local image stem.
+pub(crate) fn recorded_time(store: &Store, rider: &str, ride: &str, source: &Path) -> Option<(i64, u32)> {
+    let (record, png) = Recording::new(store, rider, ride).ok()?.load().ok()?;
+    let fit = png.with_extension("fit");
+    if record.state.checksum().is_none() || fit != source {
+        return None;
+    }
+    let twin = png.with_extension("garmin.fit");
+    let path = match twin.symlink_metadata() {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => fit,
+        _ => twin,
+    };
+    let bytes = bounded_read(&path, crate::sync::MAX_FIT_BYTES as usize).ok()?;
+    crate::fit::recorded_time(&bytes)
+}
+
 pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
     original(store, rider, ride, None)
 }

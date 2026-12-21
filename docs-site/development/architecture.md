@@ -84,6 +84,7 @@ flowchart LR
 
 - The **profile schema belongs to the UI**. `state.rs` guarantees defaults, ids, `updatedAt` and atomic writes, and never drops unknown keys.
 - Additive schema changes need no migration: add defaults in `default_settings()` / `default_profile()` and handle missing keys in the UI with `?.` and `??`.
+- **Garmin photos** use local image and job records. Rust preserves verified FIT associations and confirmed photo receipts across profile saves and [sync](/how-it-works/sync#upload-a-ride-and-its-photo-from-different-computers). The recording computer rechecks remote activity details against its original FIT on manual attachment.
 - **Machine-local** settings (devices, workouts folder, Garmin folder, updates, compact geometry) never sync.
 
 ## UI modules

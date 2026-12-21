@@ -58,6 +58,13 @@ impl Ride<'_> {
     }
 
     fn photo_target(&self) -> Option<(i64, i64)> {
+        if self.no_local_upload() {
+            return self.synced_target();
+        }
+        self.local_target()
+    }
+
+    pub(super) fn local_target(&self) -> Option<(i64, i64)> {
         let proof = self.evidence()?;
         let Receipt::Confirmed { activity, basis, .. } = proof.receipt else { return None };
         (proof.receipt.consistent(&self.upload) && self.upload["verification"] == verified(self.id, proof.account, activity, basis))
@@ -100,7 +107,7 @@ struct Photo {
     at: String,
 }
 
-fn image_id(id: &str) -> bool {
+pub(super) fn image_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()) && id.bytes().any(|c| c != b'0')
 }
 
@@ -131,7 +138,11 @@ impl Photo {
             }
             saved.publish()
         })??;
-        Ok(self.status())
+        let status = self.status();
+        if self.image_id.is_some() {
+            let _ = ride.store.confirm_photo(ride.profile, &status);
+        }
+        Ok(status)
     }
 
     fn stage(&self, ride: &Ride<'_>) -> Res<StagedFile> {
@@ -163,15 +174,21 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
     if ids.len() > 50 {
         return Err("Too many rides".into());
     }
-    store.read_with_secret(rider, "garmin", |doc, secret| {
+    let mut recovered = Vec::new();
+    let statuses = store.read_with_secret(rider, "garmin", |doc, secret| {
         let status = |id: &String| {
             let ride = Ride::from_doc(store, rider, id, doc).ok()?;
+            if let Some(status) = ride.synced_status() {
+                return Some((id.clone(), status));
+            }
             if SENDING.lock().expect("photo lock").contains(&ride.photo_path().ok()?) {
                 return Some((id.clone(), json!({"status":"sending"})));
             }
             if let Some(photo) = Photo::load(&ride).ok()? {
                 let mut status = photo.status();
-                if photo.image_id.is_none() && ride.permitted(doc, secret) != Some((photo.account_id, photo.activity_id)) {
+                if status["status"] == "confirmed" {
+                    recovered.push(status.clone());
+                } else if ride.permitted(doc, secret) != Some((photo.account_id, photo.activity_id)) {
                     status["blocked"] = json!(true);
                 }
                 return Some((id.clone(), status));
@@ -182,11 +199,16 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
             (bytes > 0).then(|| (id.clone(), json!({"status":status})))
         };
         Ok(ids.iter().filter_map(status).collect())
-    })
+    })?;
+    // A restart can leave only the local receipt. Repair after releasing the read lock.
+    for status in recovered {
+        let _ = store.confirm_photo(rider, &status);
+    }
+    Ok(statuses)
 }
 
 impl Session<'_> {
-    async fn activity_detail(&self, store: &Arc<Store>, _ride: &Ride<'_>, account: i64, activity: i64) -> Option<Value> {
+    async fn activity_detail(&self, store: &Arc<Store>, ride: &Ride<'_>, account: i64, activity: i64) -> Option<Value> {
         if self.account(store).await != Some(account) {
             return None;
         }
@@ -202,7 +224,10 @@ impl Session<'_> {
             return None;
         }
         let detail = response.json::<Value>().await.ok()?;
-        (positive(&detail["activityId"]) == Some(activity) && positive(&detail["userProfileId"]) == Some(account)).then_some(detail)
+        (positive(&detail["activityId"]) == Some(activity)
+            && positive(&detail["userProfileId"]) == Some(account)
+            && ride.matches_detail(store, &detail).await)
+            .then_some(detail)
     }
 
     pub async fn check_photo(&self, store: &Arc<Store>, id: &str) -> Res<Value> {
@@ -210,6 +235,9 @@ impl Session<'_> {
         let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
             return Ok(json!({"status":"sending"}));
         };
+        if let Some(status) = ride.synced_status() {
+            return Ok(status);
+        }
         let mut photo = Photo::load(&ride)?.ok_or("Unknown attempt")?;
         if photo.image_id.is_some() || photo.failure.is_some() {
             return Ok(photo.status());
@@ -242,6 +270,9 @@ impl Session<'_> {
         let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
             return Ok(json!({"status":"sending"}));
         };
+        if let Some(status) = ride.synced_status() {
+            return Ok(status);
+        }
         let mut previous = Photo::load(&ride)?;
         if let Some(photo) = &previous {
             let retry = match request {
@@ -259,13 +290,18 @@ impl Session<'_> {
             if secret["oauth2"]["accessToken"] != self.token {
                 return Err("Garmin sign-in changed".into());
             }
+            let current = Ride::from_record(store, &self.profile, id, doc)?;
+            if current.synced_status().is_some() {
+                return Err("Photo already attached".into());
+            }
             let settings = &doc["profiles"][&self.profile]["settings"]["garmin"];
             if matches!(request, PhotoRequest::Automatic)
-                && (settings["imageNoticeSeen"] != true || !matches!(settings.get("autoImage"), None | Some(Value::Bool(true))))
+                && (current.no_local_upload()
+                    || settings["imageNoticeSeen"] != true
+                    || !matches!(settings.get("autoImage"), None | Some(Value::Bool(true))))
             {
                 return Err("Automatic photos not authorized".into());
             }
-            let current = Ride::from_record(store, &self.profile, id, doc)?;
             current.permitted(doc, secret).ok_or_else(|| "Unverified Garmin activity".into())
         };
         let (account, activity) = store.read_with_secret(&self.profile, "garmin", authorize)?;

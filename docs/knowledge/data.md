@@ -22,6 +22,12 @@ Keep credentials per profile in `secrets.json`. Apply owner-only access before r
 - Union history by time and file without a cap. Merge tests by timestamp. Carry FTP from a later applied test only if the newer profile has never seen it. Otherwise a manual FTP correction could be lost.
 - Accept valid profile IDs only. Ignore cloud conflict filenames. Block unreadable, malformed, oversized and pending placeholder profiles from overwrite, deletion and tombstoning. On first sync with pending or blocked files, hold pristine profiles back and leave `lastSync` unset.
 
+### Garmin results across computers
+
+[Shared Garmin results](../../src-tauri/src/garmin/shared.rs) supplement the whole-row history merge and stale profile saves. Keep a verified FIT association and a matching `history[].garmin.photo` receipt by profile, ride UUID, account and activity. A profile save cannot supply new proof. Require the local upload record for a changed target. Write the confirmed photo to the original profile after the local receipt, without advancing the timestamp that decides unrelated settings. Recover an interrupted profile write when reading local photo status.
+
+Validate associations and confirmed receipts on both sides of sync. Keep PNG paths, job records and failures local. Discard signed links. A shared association can support a manual attachment on the recording computer after checking the signed-in account and activity owner. Match the [activity detail](https://github.com/matin/garth/blob/f99159a15c4c9463ce215a60ba9f7cb21f94a3b7/tests/data/cassettes/test_activity_get.yaml#L127-L159) against the original local FIT stem, UTC first record, timer seconds and cycling type. Fail closed on conflicting destinations. [Two-device tests](../../src-tauri/src/garmin/sync_tests.rs) cover stale saves, Windows paths, rejected metadata, and the FIT and photo request counts.
+
 ### FIT files
 
 [Ride summaries](../../ui/js/ride/summary.js) store the workout, plan, timestamps, statistics, FIT path and upload outcomes in history. Relocate paths to the receiving machine. Only copy missing FIT files atomically. Check the 100 MiB limit and `.FIT` header at bytes 8–11 before importing from a shared folder. Validate activity paths in [Rust commands](../../src-tauri/src/lib.rs) before export or upload.

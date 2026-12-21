@@ -63,6 +63,7 @@ fn root(dir: &Path) -> PathBuf {
 /// Settings that belong to this computer, not to the rider.
 fn strip_local(p: &Value) -> Value {
     let mut p = p.clone();
+    crate::garmin::shared::sanitize(&mut p);
     if let Some(s) = p["settings"].as_object_mut() {
         s.remove("devices");
         s.remove("zwoDir");
@@ -152,6 +153,7 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     let hk = |e: &Value| format!("{}|{}", e["at"].as_str().unwrap_or(""), e["file"].as_str().unwrap_or(""));
     // every ride is kept: a ride's FIT file outlives a capped list, and old rides are the rider's
     out["history"] = union_log(&newer["history"], &older["history"], hk, None);
+    crate::garmin::shared::preserve_uploads(&mut out, older, None);
     out["tests"] = union_log(&newer["tests"], &older["tests"], |e| e["at"].as_str().unwrap_or("").to_string(), Some(200));
     if older["plans"].is_object() {
         out["plans"] = merge_plans(&newer["plans"], &older["plans"]);
@@ -175,7 +177,7 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     out
 }
 
-/// Point *Path fields of history entries at this Mac's activities folder.
+/// Resolve both Windows and POSIX filenames inside this computer's activities folder.
 fn relocate_paths(p: &mut Value, act_dir: &Path) {
     for e in p["history"].as_array_mut().into_iter().flatten() {
         if let Some(o) = e.as_object_mut() {
@@ -183,7 +185,7 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
                 if !k.ends_with("Path") {
                     continue;
                 }
-                if let Some(name) = v.as_str().and_then(|s| Path::new(s).file_name()).map(std::borrow::ToOwned::to_owned) {
+                if let Some(name) = v.as_str().and_then(|s| s.rsplit(['/', '\\']).next()).and_then(|s| Path::new(s).file_name()) {
                     *v = json!(act_dir.join(name).display().to_string());
                 }
             }
@@ -192,7 +194,7 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
 }
 
 /// A FIT file is at most this big; anything larger in a sync folder is not a ride of ours.
-const MAX_FIT_BYTES: u64 = 100 * 1024 * 1024;
+pub(crate) const MAX_FIT_BYTES: u64 = 100 * 1024 * 1024;
 
 /// A profile file is a few hundred KB at most; a shared sync folder can hold anything.
 const MAX_PROFILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -296,9 +298,10 @@ static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Is a remote profile file safe to merge? `merge` and `keep_local` index into it, so a
 /// `settings` that isn't an object, or a non-object entry in `tests` / `history`, would
 /// panic there (A3-1). `updatedAt` decides which side is newer, so it must be a string.
-fn usable_profile(v: &Value) -> bool {
+fn usable_profile(v: &Value, id: &str) -> bool {
     let log_ok = |x: &Value| x.as_array().is_none_or(|a| a.iter().all(serde_json::Value::is_object));
-    v.get("updatedAt").is_none_or(Value::is_string)
+    v["profile"].get("id").is_none_or(|rider| rider == id)
+        && v.get("updatedAt").is_none_or(Value::is_string)
         && v["profile"].get("settings").is_none_or(Value::is_object)
         && log_ok(&v["profile"]["tests"])
         && log_ok(&v["profile"]["history"])
@@ -328,7 +331,10 @@ fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>
             continue;
         }
         match std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-            Some(v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v) => {
+            Some(mut v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v, &id) => {
+                if let Some(profile) = v.get_mut("profile").filter(|p| p.is_object()) {
+                    crate::garmin::shared::sanitize(profile);
+                }
                 remote.insert(id, v);
             }
             _ => {

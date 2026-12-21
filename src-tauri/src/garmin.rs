@@ -11,6 +11,7 @@
 //!  5. Upload: `upload-service/upload` (multipart FIT).
 
 mod photo;
+pub(crate) mod shared;
 pub use photo::{photo_status, PhotoRequest};
 
 use crate::state::Store;
