@@ -62,6 +62,8 @@ jobs:
         run: node scripts/check-css.mjs
       - name: Markup writes go through html`` / mount()
         run: node scripts/check-html.mjs
+      - name: Agent guidance links and reachable knowledge pages
+        run: node scripts/check-knowledge.mjs
 
   # The docs site (VitePress, docs-site/). The build fails on dead links, so a broken link fails
   # the pull request instead of the release's Pages deploy.
