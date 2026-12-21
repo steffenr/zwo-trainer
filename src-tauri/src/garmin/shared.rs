@@ -76,19 +76,30 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
         let Some(id) = row["rideId"].as_str().map(str::to_owned) else { continue };
         let old = verified.remove(id.as_str()).filter(|old| row["file"] == old["file"] && row["at"] == old["at"]);
         let previous = old.map_or(&Value::Null, |row| &row["garmin"]);
-        if row["garmin"].is_null() {
+        let current = &row["garmin"];
+        // The UI stores just the error when a FIT request failed offline.
+        if current.is_null() || current.as_object().is_some_and(|fields| fields.len() == 1 && current["error"].is_string()) {
             if old.is_some() {
                 row["garmin"] = previous.clone();
             }
             continue;
         }
+        // Keep a confirmed photo with its own destination. Even another FIT
+        // import for a different account must never reopen that ride for upload.
+        if confirmed(&id, previous, &previous["photo"]).is_some() {
+            row["garmin"] = previous.clone();
+            continue;
+        }
+        if save.is_none() && confirmed(&id, current, &current["photo"]).is_some() {
+            continue;
+        }
         // A stale copy of this exact FIT result may predate an activity recheck.
-        let current = &row["garmin"];
-        if current["verification"]["association"].is_null()
+        if old.is_some()
+            && current["verification"]["association"].is_null()
             && current["importStatus"] == previous["importStatus"]
             && current["activityId"] == previous["activityId"]
             && current["at"] == previous["at"]
-            && confirmed(&id, previous, &previous["photo"]).is_some()
+            && current["at"].is_string()
         {
             row["garmin"] = previous.clone();
             continue;
@@ -117,10 +128,6 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
             if let Some(upload) = row["garmin"].as_object_mut() {
                 upload.remove("photo");
             }
-            continue;
-        }
-        if let Some(photo) = confirmed(&id, &row["garmin"], &previous["photo"]) {
-            row["garmin"]["photo"] = photo;
         }
     }
     // A profile save may have been prepared before a sync added these rides.
