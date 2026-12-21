@@ -22,7 +22,7 @@ import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
   syncMode, svcMode, SVC_LOGO, refreshServices, svcRoute, uploadToGarmin, uploadToService, garminImport,
-  manualImport, exportFit,
+  manualImport, exportFit, garminVerification, checkGarminActivity,
 } from '../connections.js';
 import { startRide } from './ride.js';
 
@@ -127,7 +127,7 @@ function summarySyncList({ garmin, autoGarmin, rideSvcs, hold = false }) {
     return html`<div class="sl-row"><span class="svc-logo ext sm">${SVC_LOGO[sv.id]}</span><span class="sl-name">${sv.name}</span><span class="sl-state" id="svc-${sv.id}">${act}</span></div>`;
   };
   return html`<div class="sync-list">
-          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span></div>
+          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span><div id="garmin-verification" data-garmin-verification role="status"></div></div>
           ${rideSvcs.map(svcRow)}
           <div class="sl-row sl-file"><span class="sl-name muted">${tHtml('rideFile')}</span><span class="sl-state"><button class="btn ghost sm" data-act="fit">${tHtml('saveFit')}</button></span></div>
         </div>`;
@@ -261,11 +261,15 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
   if (ftpEl) countUp(ftpEl, ftp(), testResult.ftp, (v) => `${v} W`, endAnim ? 450 : 150);
 
   // upload state per destination row: spinner → link / ✓ / failure with retry
-  const rowState = (id, frag) => { const el = $(`#${id}`, modal); if (el?.isConnected) mount(el, frag); return el; };
+  const summary = $('.summary', modal);
+  const rowState = (id, frag) => { const el = $(`#${id}`, summary); if (el?.isConnected) mount(el, frag); return el; };
   const uploaded = (url) => (url ? html`<a href="#" class="link" data-act="open-url" data-url="${url}">${tHtml('uploaded')}</a>` : html`<span class="ok-text">${tHtml('uploaded')}</span>`);
   const doGarmin = async () => {
     rowState('garmin-state', html`<span class="spinner"></span> ${tHtml('uploadingGarmin')}`);
-    try { rowState('garmin-state', uploaded((await uploadToGarmin(entry)).url)); } catch (e) {
+    try {
+      rowState('garmin-state', uploaded((await uploadToGarmin(entry)).url));
+      rowState('garmin-verification', garminVerification(entry));
+    } catch (e) {
       rowState('garmin-state', html`<span class="danger-text" title="${String(e)}">${tHtml('uploadFailed')}</span> <button class="btn ghost sm" data-act="garmin-up">${tHtml('retry')}</button> <button class="btn ghost sm" data-act="garmin">${tHtml('manual')}</button>`);
     }
   };
@@ -289,6 +293,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     keep: (el) => mount(el.closest('.ftp-actions'), html`<span class="muted small">${tHtml('keptFtp')}</span>`),
     garmin: () => garminImport(fit.path),
     'garmin-up': doGarmin,
+    'garmin-check': (el) => checkGarminActivity(el, entry),
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),

@@ -52,6 +52,11 @@ sequenceDiagram
   U->>R: finish → invoke save_activity (FIT ×2)
   R-->>U: {path, garminPath, summary}
   U->>R: garmin_upload / service_upload
+  R-->>U: FIT result and separate Garmin activity status
+  opt Rider checks a pending Garmin activity
+    U->>R: garmin_check_activity (rideId)
+    R-->>U: verified association, pending or unresolved
+  end
 ```
 
 - `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.

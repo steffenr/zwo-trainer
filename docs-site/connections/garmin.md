@@ -21,6 +21,16 @@ The token lives in `secrets.json` on this computer (owner-only, never synced). S
 - **The Garmin-flavoured FIT file**, which identifies as an Edge 500. Garmin then computes Training Effect and VO2max and counts the ride for challenges. See [Recording and FIT files](/how-it-works/recording#two-flavours).
 - **A name:** after the upload zwoTrainer renames the activity to the workout's name (e.g. *5x6 Sweet Spot 1B*), with plan and week/day in the description. Otherwise Garmin would call it *Indoor Cycling*.
 
+## Check a Garmin activity
+
+After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or reported a duplicate. The link can open the activities list while Garmin processes the ride. The summary and [ride history](/guide/history) show a separate status for new rides.
+
+- **Garmin activity verified** means zwoTrainer matched the ride to one activity on the account used for the upload.
+- **Waiting for Garmin activity** means Garmin has yet to return a matching activity.
+- **Garmin activity unverified** means the account or activity could not be confirmed. A similar start time can help with naming, but cannot confirm the ride. A duplicate needs a record of the original upload from zwoTrainer.
+
+Sign in to the same Garmin account on the computer that uploaded the FIT and choose **Check activity again**. This only checks the association. It leaves the upload and its link intact and sends no files. Browser imports and older uploads have no verification record.
+
 ## When it fails: manual FIT import
 
 zwoTrainer uses the same interface as the Garmin Connect mobile app, not Garmin's partner API, so Garmin can change it. If an upload fails:

@@ -11,7 +11,7 @@ import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
 import { $, state, planById, announce } from '../core.js';
 import { bindActions } from '../actions.js';
-import { svcCache, svcRoute } from '../connections.js';
+import { svcCache, svcRoute, garminVerification, checkGarminActivity } from '../connections.js';
 import { HISTORY_PAGE, historyPage } from './history-page.js';
 
 export { renderHistory };
@@ -40,11 +40,12 @@ function historyMenu(h, i) {
 /** One ride in the history: date, workout and plan, time, power, HR, where it was uploaded, actions. */
 function historyRow(h, i) {
   const at = new Date(h.at);
-  const garmin = h.garmin?.url ? html`<a class="sync gok" data-act="open-url" data-url="${h.garmin.url}">Garmin ✓</a>`
+  const garmin = h.garmin?.url ? html`<a href="#" class="sync gok" data-act="open-url" data-url="${h.garmin.url}">Garmin ✓</a>`
     : h.fitPath && html`<button class="btn ghost sm" data-act="h-garmin" data-i="${i}" title="${tText('uploadTo', { name: 'Garmin Connect' })}">Garmin</button>`;
   return html`<div class="hrow">
       <div class="hdate">${at.toLocaleDateString(fmtLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}<small>${at.toLocaleTimeString(fmtLocale(), { hour: '2-digit', minute: '2-digit' })}</small></div>
-      <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small></div>
+      <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
+        ${h.garmin?.verification && html`<span data-garmin-verification>${garminVerification(h, i)}</span>`}</div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>
@@ -91,5 +92,5 @@ function renderHistory() {
     <a class="back" href="#/">← ${tHtml('back')}</a>
     <section class="section-head"><h1>${tHtml('rideHistory')} <small class="muted">${state.name}</small></h1></section>
     ${state.history.length ? html`<div class="hlist" id="h-list">${head}${historyRows(0, shown)}</div><div class="hmore" id="h-more">${moreRides()}</div>` : html`<p class="muted">${tHtml('noRides')}</p>`}`);
-  bindActions(v, { 'h-more': moreHistory });
+  bindActions(v, { 'h-more': moreHistory, 'garmin-check': (el) => checkGarminActivity(el, state.history[el.dataset.i]) });
 }

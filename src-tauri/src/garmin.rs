@@ -10,6 +10,7 @@
 //!     re-exchanged automatically when it expires.
 //!  5. Upload: `upload-service/upload` (multipart FIT).
 
+use crate::state::Store;
 use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{json, Value};
@@ -211,89 +212,378 @@ async fn display_name(rec: &Value) -> Result<String, String> {
     Ok(v["fullName"].as_str().or(v["displayName"].as_str()).unwrap_or("Garmin user").to_string())
 }
 
-/// Upload a FIT file. Returns Some(activity id) when Garmin reports it right away.
-pub async fn upload(token: &str, path: &Path) -> Result<Option<i64>, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("ride.fit").replace(".garmin.fit", ".fit");
-    let form = reqwest::multipart::Form::new().part(
-        "file",
-        reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("application/octet-stream").expect("a fixed MIME type is valid"),
-    );
-    let r = http()
-        .post(format!("{CONNECT_API}/upload-service/upload"))
-        .bearer_auth(token)
-        .header("NK", "NT")
-        .multipart(form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = r.status().as_u16();
-    let v: Value = r.json().await.unwrap_or(Value::Null);
-    let res = &v["detailedImportResult"];
-    let id = res["successes"][0]["internalId"].as_i64();
-    let failure = res["failures"][0]["messages"][0]["content"].as_str().map(str::to_string);
-    match status {
-        200..=202 => match (id, failure) {
-            (Some(i), _) => Ok(Some(i)),
-            (None, Some(msg)) if msg.to_lowercase().contains("duplicate") => Ok(res["failures"][0]["internalId"].as_i64()),
-            (None, Some(msg)) => Err(format!("Garmin: {msg}")),
-            (None, None) => Ok(None), // accepted, still processing
-        },
-        409 => Ok(res["failures"][0]["internalId"].as_i64()), // duplicate — already on Garmin
-        401 | 403 => Err("Garmin session expired — please sign in to Garmin again".into()),
-        s => Err(format!("Garmin upload failed ({s}) {}", failure.unwrap_or_default())),
-    }
+/// Keep all requests for one upload on the same bearer and rider.
+pub struct Session<'a> {
+    base: &'a str,
+    token: &'a str,
+    profile: String,
+    client: reqwest::Client,
 }
 
-/// Give an uploaded activity the workout's name (and a short description). Garmin derives
-/// the title from the location/sport ("Indoor Cycling") because FIT has no title field, so
-/// zwoTrainer sets it afterwards — the same call the Garmin Connect app makes when you rename.
-pub async fn rename(token: &str, id: i64, name: &str, description: &str) -> Result<(), String> {
-    let mut body = json!({ "activityId": id, "activityName": name });
-    if !description.is_empty() {
-        body["description"] = json!(description);
-    }
-    let r = http()
-        .put(format!("{CONNECT_API}/activity-service/activity/{id}"))
-        .bearer_auth(token)
-        .header("NK", "NT")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    match r.status().as_u16() {
-        200..=299 => Ok(()),
-        s => Err(format!("Garmin rename failed ({s})")),
-    }
+fn positive(v: &Value) -> Option<i64> {
+    v.as_i64().filter(|id| (1..=9_007_199_254_740_991).contains(id))
 }
 
-/// Garmin sometimes answers an upload before the activity exists. Find it among the latest
-/// activities by its start time (± 3 min), retrying for a few seconds.
-pub async fn find_by_start(token: &str, start_unix: i64) -> Option<i64> {
-    for attempt in 0..6 {
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+fn verified(ride: &str, account: i64, activity: i64, basis: &str) -> Value {
+    json!({"status":"verified","association":{"rideId": ride,"accountId":account,"activityId":activity,"basis":basis}})
+}
+
+/// A history row (including a synced one) is not evidence that zwoTrainer uploaded a FIT.
+/// Keep the original result beside the FIT, out of profile saves and FIT-only sync.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Evidence {
+    profile: String,
+    ride: String,
+    source: String,
+    account: i64,
+    activity: Option<i64>,
+    basis: String,
+    timing: Option<(i64, u32)>,
+}
+
+struct Ride<'a> {
+    store: &'a Store,
+    profile: &'a str,
+    id: &'a str,
+    source: String,
+    upload: Value,
+}
+
+impl<'a> Ride<'a> {
+    fn resolve(store: &'a Store, profile: &'a str, id: &'a str) -> Result<Self, String> {
+        if !uuid::Uuid::try_parse(id).is_ok_and(|uuid| uuid.to_string() == id) || !crate::state::is_profile_id(profile) {
+            return Err("Invalid ride".into());
         }
-        let Ok(r) = http()
-            .get(format!("{CONNECT_API}/activitylist-service/activities/search/activities?start=0&limit=10"))
-            .bearer_auth(token)
-            .header("NK", "NT")
+        let (source, upload) = store
+            .read(|doc| {
+                if doc["activeProfile"] != profile {
+                    return None;
+                }
+                let history = doc["profiles"][profile]["history"].as_array()?;
+                let mut rows = history.iter().filter(|h| h["rideId"] == id);
+                let row = rows.next()?;
+                let path = row["fitPath"].as_str()?;
+                rows.next().is_none().then(|| (path.to_owned(), row["garmin"].clone()))
+            })?
+            .ok_or("Unknown ride")?;
+        Ok(Self { store, profile, id, source, upload })
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.store.activities_dir(self.profile).join(format!("{}.garmin.json", self.id))
+    }
+
+    fn evidence(&self) -> Option<Evidence> {
+        let path = self.path();
+        if path.parent()?.is_symlink() {
+            return None;
+        }
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > 16384 {
+            return None;
+        }
+        let proof: Evidence = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        if proof.profile != self.profile
+            || proof.ride != self.id
+            || proof.source != Path::new(&self.source).file_name()?.to_str()?
+            || proof.account <= 0
+        {
+            return None;
+        }
+        match (proof.basis.as_str(), proof.activity, proof.timing) {
+            ("direct" | "exact", Some(id), _) if id > 0 => Some(proof),
+            ("accepted", None, Some((start, duration))) if (0..=u32::MAX as i64 + 631_065_600).contains(&start) && duration > 0 => {
+                Some(proof)
+            }
+            _ => None,
+        }
+    }
+
+    /// Persist the upload's owner even if the profile endpoint is temporarily unavailable.
+    /// A duplicate can reuse matching proof, but cannot create or replace it.
+    fn record(&self, result: &Value, kind: &str, activity: Option<i64>, timing: Option<(i64, u32)>) -> Option<Evidence> {
+        let account = positive(&result["owner"])?;
+        let successes = result["successes"].as_array()?.len();
+        let failures = result["failures"].as_array()?.len();
+        match (kind, successes, failures) {
+            ("direct", 1, 0) | ("accepted", 0, 0) => {
+                let proof = Evidence {
+                    profile: self.profile.into(),
+                    ride: self.id.into(),
+                    source: Path::new(&self.source).file_name()?.to_str()?.into(),
+                    account,
+                    activity,
+                    basis: kind.into(),
+                    timing,
+                };
+                self.save(&proof).then_some(proof)
+            }
+            ("duplicate", 0, 1) if activity.is_some() => self.evidence().filter(|p| p.account == account && p.activity == activity),
+            _ => None,
+        }
+    }
+
+    fn save(&self, evidence: &Evidence) -> bool {
+        let path = self.path();
+        let Ok(bytes) = serde_json::to_vec(evidence) else {
+            return false;
+        };
+        // Serialize writes with profile deletion. Never create an activities folder on late completion.
+        self.store
+            .read(|doc| {
+                let tmp = path.with_file_name(format!(".{}.garmin.json.tmp", self.id));
+                !doc["profiles"][self.profile].is_null() && !tmp.is_symlink() && crate::write_bytes(&path, &bytes).is_ok()
+            })
+            .unwrap_or(false)
+    }
+}
+
+impl Evidence {
+    fn verify(&mut self, ride: &Ride<'_>, activities: Option<&[Value]>) -> Value {
+        if let Some(activity) = self.activity {
+            return verified(ride.id, self.account, activity, &self.basis);
+        }
+        let unresolved = json!({"status":"unresolved"});
+        let (Some((start, seconds)), Some(rows)) = (self.timing, activities) else {
+            return unresolved;
+        };
+        // A truncated page cannot establish uniqueness.
+        if rows.len() >= 100 {
+            return unresolved;
+        }
+        let utc = crate::state::iso_from_unix(start);
+        let gmt = utc[..19].replace('T', " ");
+        let mut matches = rows.iter().filter(|row| {
+            row["startTimeGMT"] == gmt
+                && row["ownerId"] == self.account
+                && row["duration"].as_f64() == Some(f64::from(seconds))
+                && matches!(
+                    (row["activityType"]["typeKey"].as_str(), row["activityType"]["typeId"].as_i64()),
+                    (Some("indoor_cycling"), Some(25)) | (Some("cycling"), Some(2))
+                )
+        });
+        let Some(row) = matches.next() else {
+            return json!({"status":"pending"});
+        };
+        let Some(id) = positive(&row["activityId"]) else {
+            return unresolved;
+        };
+        if matches.next().is_some() || row.get("beginTimestamp").is_some_and(|t| t != start * 1000) {
+            return unresolved;
+        }
+        self.basis = "exact".into();
+        self.activity = Some(id);
+        if !ride.save(self) {
+            return unresolved;
+        }
+        verified(ride.id, self.account, id, "exact")
+    }
+}
+
+impl<'a> Session<'a> {
+    pub fn new(token: &'a str, profile: String) -> Self {
+        Self { base: CONNECT_API, token, profile, client: http() }
+    }
+
+    async fn account(&self) -> Option<i64> {
+        let profile: Value = self
+            .client
+            .get(format!("{}/userprofile-service/socialProfile", self.base))
+            .bearer_auth(self.token)
+            .timeout(Duration::from_secs(8))
             .send()
             .await
-        else {
-            continue;
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        positive(&profile["profileId"])
+    }
+
+    pub async fn upload(
+        &self,
+        store: &Store,
+        ride_id: Option<&str>,
+        source: &str,
+        name: &str,
+        description: &str,
+        start: Option<i64>,
+    ) -> Result<Value, String> {
+        let dir = store.activities_dir(&self.profile);
+        if dir.is_symlink() || Path::new(source).is_symlink() {
+            return Err("Invalid ride file".into());
+        }
+        let src = crate::in_activities(&dir, Path::new(source))?;
+        let twin = src.with_extension("garmin.fit");
+        if twin.is_symlink() {
+            return Err("Invalid Garmin file".into());
+        }
+        let file = if twin.exists() { crate::in_activities(&dir, &twin)? } else { src };
+        let path = file.as_path();
+        let ride = ride_id.map(|id| Ride::resolve(store, &self.profile, id)).transpose()?;
+        if ride.as_ref().is_some_and(|r| r.source != source) || store.active_id() != self.profile {
+            return Err("Unknown ride".into());
+        }
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let timing = crate::fit::recorded_time(&bytes);
+        let (kind, mut activity, res) = self.post_fit(path, bytes).await?;
+        let account = if ride.is_some() { self.account().await } else { None };
+        let original = activity;
+        let mut proof = ride.as_ref().and_then(|ride| ride.record(&res, kind, activity, timing));
+        let mut rows = None;
+        if activity.is_none() && (start.is_some() && !name.is_empty() || proof.is_some()) {
+            for attempt in 0..6 {
+                if attempt > 0 {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                rows = self.search(timing).await;
+                if let Some(list) = &rows {
+                    activity = list
+                        .iter()
+                        .find(|row| {
+                            row["startTimeGMT"]
+                                .as_str()
+                                .and_then(gmt_to_unix)
+                                .is_some_and(|time| start.is_some_and(|s| s.abs_diff(time) <= 180))
+                        })
+                        .and_then(|row| positive(&row["activityId"]));
+                    if activity.is_some() || name.is_empty() || start.is_none() {
+                        break;
+                    }
+                }
+            }
+        }
+        let verification = match (ride, proof.as_mut()) {
+            (Some(ride), Some(proof)) if Some(proof.account) == account => proof.verify(&ride, rows.as_deref()),
+            (Some(_), _) => json!({"status":"unresolved"}),
+            _ => Value::Null,
         };
-        let list: Value = r.json().await.unwrap_or(Value::Null);
-        let hit = list
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["startTimeGMT"].as_str().and_then(gmt_to_unix).is_some_and(|t| (t - start_unix).abs() <= 180));
-        if let Some(id) = hit.and_then(|a| a["activityId"].as_i64()) {
-            return Some(id);
+        let rename_id = if original.is_none() { activity } else { None };
+        let renamed =
+            if let Some(id) = activity.filter(|_| !name.is_empty()) { self.rename(id, name, description).await.is_ok() } else { false };
+        let url = activity.map_or_else(
+            || "https://connect.garmin.com/modern/activities".into(),
+            |i| format!("https://connect.garmin.com/modern/activity/{i}"),
+        );
+        Ok(json!({
+            "activityId": activity, "url": url, "renamed": renamed, "renameActivityId": rename_id,
+            "importStatus": kind, "verification": verification,
+        }))
+    }
+
+    async fn post_fit(&self, path: &Path, bytes: Vec<u8>) -> Result<(&'static str, Option<i64>, Value), String> {
+        let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("ride.fit").replace(".garmin.fit", ".fit");
+        let form = reqwest::multipart::Form::new().part(
+            "file",
+            reqwest::multipart::Part::bytes(bytes)
+                .file_name(filename)
+                .mime_str("application/octet-stream")
+                .expect("a fixed MIME type is valid"),
+        );
+        let r = self
+            .client
+            .post(format!("{}/upload-service/upload", self.base))
+            .bearer_auth(self.token)
+            .header("NK", "NT")
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = r.status().as_u16();
+        let v: Value = r.json().await.unwrap_or(Value::Null);
+        let res = &v["detailedImportResult"];
+
+        let id = positive(&res["successes"][0]["internalId"]);
+        let failure = res["failures"][0]["messages"][0]["content"].as_str().unwrap_or_default();
+        let (kind, activity) = match status {
+            409 => ("duplicate", positive(&res["failures"][0]["internalId"])),
+            200..=202 if id.is_some() => ("direct", id),
+            200..=202 if failure.to_lowercase().contains("duplicate") || res["failures"][0]["messages"][0]["code"] == 202 => {
+                ("duplicate", positive(&res["failures"][0]["internalId"]))
+            }
+            200..=202 if !failure.is_empty() => return Err(format!("Garmin: {failure}")),
+            200..=202 => ("accepted", None),
+            401 | 403 => return Err("Garmin session expired — please sign in to Garmin again".into()),
+            s => return Err(format!("Garmin upload failed ({s}) {failure}")),
+        };
+        Ok((kind, activity, v["detailedImportResult"].clone()))
+    }
+
+    /// Give an uploaded activity the workout's name (and a short description). Garmin derives
+    /// the title from the location/sport ("Indoor Cycling") because FIT has no title field, so
+    /// zwoTrainer sets it afterwards — the same call the Garmin Connect app makes when you rename.
+    async fn rename(&self, id: i64, name: &str, description: &str) -> Result<(), String> {
+        let mut body = json!({ "activityId": id, "activityName": name });
+        if !description.is_empty() {
+            body["description"] = json!(description);
+        }
+        let r = self
+            .client
+            .put(format!("{}/activity-service/activity/{id}", self.base))
+            .bearer_auth(self.token)
+            .header("NK", "NT")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            s => Err(format!("Garmin rename failed ({s})")),
         }
     }
-    None
+
+    /// Recover a local upload even after a restart. No FIT, rename, or photo can be sent here.
+    pub async fn check_activity(&self, store: &Store, ride_id: &str) -> Result<Value, String> {
+        let ride = Ride::resolve(store, &self.profile, ride_id)?;
+        let Some(mut evidence) = ride.evidence() else {
+            return Ok(json!({"status":"unresolved"}));
+        };
+        // An older receipt must never verify a different subsequent import.
+        if !ride.upload.is_null() {
+            let consistent = match ride.upload["importStatus"].as_str() {
+                Some("direct" | "duplicate") => {
+                    evidence.activity.is_some()
+                        && positive(&ride.upload["activityId"]) == evidence.activity
+                        && ride.upload["renameActivityId"].is_null()
+                }
+                Some("accepted") => evidence.basis == "accepted" || evidence.basis == "exact",
+                _ => false,
+            };
+            if !consistent {
+                return Ok(json!({"status":"unresolved"}));
+            }
+        }
+        if self.account().await != Some(evidence.account) {
+            return Ok(json!({"status":"unresolved"}));
+        }
+        let rows = if evidence.activity.is_none() { self.search(evidence.timing).await } else { None };
+        Ok(evidence.verify(&ride, rows.as_deref()))
+    }
+
+    /// The date filters use local days. Include both neighbours of the FIT's UTC date.
+    async fn search(&self, timing: Option<(i64, u32)>) -> Option<Vec<Value>> {
+        let query = if let Some((start, _)) = timing {
+            let date = |t| crate::state::iso_from_unix(t)[..10].to_string();
+            format!("start=0&limit=100&startDate={}&endDate={}", date(start - 86400), date(start + 86400))
+        } else {
+            "start=0&limit=10".to_string()
+        };
+        self.client
+            .get(format!("{}/activitylist-service/activities/search/activities?{query}", self.base))
+            .bearer_auth(self.token)
+            .header("NK", "NT")
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .json()
+            .await
+            .ok()
+    }
 }
 
 /// "2026-10-18 06:19:00" (UTC) → unix seconds.
@@ -374,3 +664,6 @@ mod tests {
         assert_eq!(cached_consumer(&json!({ "consumer": { "key": "k" } })), None, "incomplete pair");
     }
 }
+
+#[cfg(test)]
+mod verification_tests;

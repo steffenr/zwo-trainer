@@ -15,6 +15,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Action | Where |
 |---|---|
 | Upload to Garmin Connect | the **Garmin** button in the row (with Garmin set to *Manual* or after a failure) |
+| Check a Garmin activity | **Check activity again** under the workout title [checks the account and activity](/connections/garmin#check-a-garmin-activity) without repeating the FIT upload |
 | Upload to the other platforms | the row's **⋯** menu |
 | Export the FIT file | **FIT**: saves a copy wherever you choose |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |

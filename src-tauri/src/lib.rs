@@ -609,37 +609,40 @@ fn garmin_disconnect(app: State<'_, App>) -> Res<Value> {
 #[tauri::command]
 async fn garmin_upload(
     app: State<'_, App>,
+    ride_id: Option<String>,
     path: String,
     name: Option<String>,
     description: Option<String>,
     start: Option<i64>,
 ) -> Res<Value> {
-    let src = ride_file(&app, &path)?;
     let profile = app.store.active_id();
-    let mut rec = app.store.secret(&profile, "garmin");
-    let before = rec["oauth2"].clone();
+    let token = garmin_token(&app.store, &profile).await?;
+    garmin::Session::new(&token, profile)
+        .upload(&app.store, ride_id.as_deref(), &path, name.as_deref().unwrap_or("").trim(), description.as_deref().unwrap_or(""), start)
+        .await
+}
+
+#[tauri::command]
+async fn garmin_check_activity(app: State<'_, App>, ride_id: String) -> Res<Value> {
+    let profile = app.store.active_id();
+    let token = garmin_token(&app.store, &profile).await?;
+    garmin::Session::new(&token, profile).check_activity(&app.store, &ride_id).await
+}
+
+async fn garmin_token(store: &state::Store, profile: &str) -> Res<String> {
+    let before = store.secret(profile, "garmin");
+    let mut rec = before.clone();
     let token = garmin::bearer(&mut rec, state::unix_now()).await?;
-    if rec["oauth2"] != before {
-        app.store.set_secret(&profile, "garmin", rec)?;
-    }
-    let gsrc = src.with_extension("garmin.fit");
-    let file = if gsrc.exists() { gsrc } else { src };
-    let mut id = garmin::upload(&token, &file).await?;
-    // Name the activity after the workout (Garmin would call it "Indoor Cycling").
-    let mut renamed = false;
-    if let Some(name) = name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        if id.is_none() {
-            if let Some(t) = start {
-                id = garmin::find_by_start(&token, t).await;
+    if rec != before {
+        store.update_secrets(|s| {
+            if s["profiles"][profile]["garmin"] != before {
+                return Err("Garmin sign-in changed".into());
             }
-        }
-        if let Some(i) = id {
-            renamed = garmin::rename(&token, i, name, description.as_deref().unwrap_or("")).await.is_ok();
-        }
+            s["profiles"][profile]["garmin"] = rec;
+            Ok(())
+        })?;
     }
-    Ok(
-        json!({ "activityId": id, "renamed": renamed, "url": id.map_or_else(|| "https://connect.garmin.com/modern/activities".into(), |i| format!("https://connect.garmin.com/modern/activity/{i}")) }),
-    )
+    Ok(token)
 }
 
 // ---------------------------------------------------------------- system
@@ -868,6 +871,7 @@ pub fn run() {
             garmin_connect,
             garmin_disconnect,
             garmin_upload,
+            garmin_check_activity,
             keep_awake,
             ride_window,
             ride_window_bar,
