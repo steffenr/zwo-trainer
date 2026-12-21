@@ -5,6 +5,7 @@
 // Import cycle with actions.js (bindActions here; the Garmin action updates its row) and through app.js,
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
+import { garminPhoto, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
 import { fmtTime } from '../render.js';
 import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
@@ -62,7 +63,13 @@ export function imagePending({ riderId, rideId }, pending) {
   const key = riderId + ':' + rideId;
   if (pending) { encoding.add(key); return; }
   encoding.delete(key);
-  if (ride || state.id !== riderId || !$('#h-list')) return;
+  if (state.id !== riderId || (ride && !ride.ending)) return;
+  if (ride?.ending) {
+    const entry = state.history.find(h => h.rideId === rideId);
+    if (entry) refreshPhoto(entry);
+    return;
+  }
+  if (!$('#h-list')) return;
   const i = state.history.findIndex(h => h.rideId === rideId);
   if (i >= 0 && i < shown) imageActions(i, 1);
 }
@@ -73,6 +80,7 @@ async function imageActions(from, count) {
   if (!list) return;
   const rows = historyPage(state.history, from, count).filter(({ h }) => typeof h.rideId === 'string' && !encoding.has(state.id + ':' + h.rideId));
   if (!rows.length) return;
+  refreshPhotos(rows.map(({ h }) => h));
   const rideIds = rows.map(({ h }) => h.rideId);
   const local = await invoke('activity_images', { riderId: state.id, rideIds }).catch(() => ({}));
   if (!list.isConnected || ride) return;
@@ -125,7 +133,7 @@ function historyRow(h, i) {
   return html`<div class="hrow">
       <div class="hdate">${at.toLocaleDateString(fmtLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}<small>${at.toLocaleTimeString(fmtLocale(), { hour: '2-digit', minute: '2-digit' })}</small></div>
       <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
-        <span data-garmin-verification>${garminVerification(h, i)}</span></div>
+        <span data-garmin-verification>${garminVerification(h, i)}</span>${garminPhoto(h)}</div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>

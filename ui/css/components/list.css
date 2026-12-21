@@ -22,6 +22,7 @@
 .sl-row {
   display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; min-height: 44px;
   & + .sl-row { border-top: 1px solid var(--line); }
+  & .garmin-photo { grid-column: 2 / -1; }
   &.sl-file { grid-template-columns: 1fr auto; }
 }
 .sl-name { font-weight: 600; font-size: var(--fs-md); }
@@ -39,4 +40,10 @@
 .garmin-check {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
   & .link { font-size: inherit; }
+}
+
+.garmin-photo {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  &:empty { display: none; }
+  & .link { white-space: normal; text-align: left; }
 }

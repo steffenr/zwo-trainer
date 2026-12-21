@@ -31,6 +31,12 @@ After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or
 
 Sign in to the same Garmin account on the computer that uploaded the FIT and choose **Check activity again**. This only checks the association. It leaves the upload and its link intact and sends no files. You can also verify a new upload of an older recording from History. Browser imports and uploads made before this feature have no verification record. If Garmin reports a conflicting account during the upload, switching accounts later cannot verify it.
 
+## Attach a workout photo
+
+Choose **Attach photo to Garmin** in the ride summary or [history](/guide/history) to share the original workout image. It includes the workout title, date, power profile and ride statistics. You need the image on this computer, a verified activity, the same signed-in Garmin account and **Manual** or **Automatic** upload mode. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
+
+**Garmin photo attached** links to the activity. You can close the summary while the photo uploads. A photo error leaves the FIT upload and other services unchanged. If you see **Photo unconfirmed. Check Garmin**, open the activity and inspect its photos. The app blocks another send because the photo may already be there. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
+
 ## When it fails: manual FIT import
 
 zwoTrainer uses the same interface as the Garmin Connect mobile app, not Garmin's partner API, so Garmin can change it. If an upload fails:

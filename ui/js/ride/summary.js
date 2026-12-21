@@ -17,6 +17,7 @@ import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
 } from '../core.js';
 import { api } from '../app.js';
+import { garminPhoto } from '../garmin-photo.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
 import { refreshGarminHistory, imagePending } from '../views/history.js';
@@ -119,7 +120,7 @@ const summaryShortRide = (seconds, names) => html`<div class="short-ride" role="
  * Where the ride goes: Garmin (automatic, upload, or manual import), other platforms, the FIT file.
  * `hold`: automatic uploads wait for the short-ride question, so their rows show the manual buttons.
  */
-function summarySyncList({ garmin, autoGarmin, rideSvcs, hold = false }) {
+function summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold = false }) {
   const garminState = autoGarmin && !hold ? html`<span class="spinner"></span> ${tHtml('uploading')}`
     : garmin.connected && syncMode('garmin') !== 'off' ? html`<button class="btn ghost sm" data-act="garmin-up">${tHtml('upload')}</button>`
       : html`<button class="btn ghost sm" data-act="garmin">${tHtml('importDots')}</button>`;
@@ -131,7 +132,7 @@ function summarySyncList({ garmin, autoGarmin, rideSvcs, hold = false }) {
     return html`<div class="sl-row"><span class="svc-logo ext sm">${SVC_LOGO[sv.id]}</span><span class="sl-name">${sv.name}</span><span class="sl-state" id="svc-${sv.id}">${act}</span></div>`;
   };
   return html`<div class="sync-list">
-          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span><div id="garmin-verification" data-garmin-verification role="status"></div></div>
+          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span><div id="garmin-verification" data-garmin-verification role="status"></div>${garminPhoto(entry)}</div>
           ${rideSvcs.map(svcRow)}
           <div class="sl-row sl-file"><span class="sl-name muted">${tHtml('rideFile')}</span><span class="sl-state"><button class="btn ghost sm" data-act="fit">${tHtml('saveFit')}</button></span></div>
         </div>`;
@@ -263,7 +264,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       ${summaryStats(st, ride.ridden)}
       ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
       ${hold && summaryShortRide(entry.doneDuration ?? 0, autoNames)}
-      ${fit && summarySyncList({ garmin, autoGarmin, rideSvcs, hold })}
+      ${fit && summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold })}
       ${plan && summaryNext(plan, next)}
       <div class="modal-actions">
         <button class="btn ${next ? 'ghost' : 'primary'}" data-act="home">${tHtml('done')}</button>

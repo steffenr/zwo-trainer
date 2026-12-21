@@ -1,0 +1,90 @@
+// Exercise the real ride and PNG with synthetic Tauri responses. No external traffic.
+import assert from 'node:assert/strict';
+import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
+
+const server = await startServer();
+const browser = await loadPlaywright('scripts/shots/garmin-photo.mjs').chromium.launch();
+try {
+  const { page, context, errors } = await newShotPage(browser, {
+    fixture: loadFixture(), theme: 'dark', viewport: [1400, 900],
+    tweakRider(p) { p.history = []; },
+  });
+  const s = helpers(page, server.base, 'dark');
+  const button = name => page.getByRole('button', { name, exact: true }).last();
+  const attach = button('Attach photo to Garmin');
+  const done = page.getByRole('link', { name: 'Garmin photo attached' });
+  page.setDefaultTimeout(5000);
+  await s.open('', { speed: 40 });
+  await page.evaluate(() => {
+    const shots = window.__shots;
+    shots.holdImage = new Promise(resolve => { shots.releaseImage = resolve; });
+    shots.holdPhoto = new Promise(resolve => { shots.releasePhoto = resolve; });
+  });
+  await button('Details').click();
+  await button('Start workout').click();
+  await button('Start').click();
+  await s.tick(2000);
+  await button('End workout').click();
+  await button('Save as done').click();
+  await s.click('[data-act=short-up]');
+  await page.getByText('Garmin activity verified').waitFor();
+  assert.equal(await attach.count(), 0);
+  await page.evaluate(() => window.__shots.releaseImage());
+  await attach.press('Enter');
+  await page.getByText('Attaching photo…').waitFor();
+  assert.equal(await attach.count(), 0);
+  assert.match(await page.getByRole('dialog').innerText(), /Uploaded ✓/);
+  await page.evaluate(() => {
+    const shots = window.__shots;
+    shots.holdPhotoStatus = new Promise(resolve => { shots.releasePhotoStatus = resolve; });
+  });
+  await button('Done').click();
+  await page.evaluate(() => { location.hash = '#/history'; });
+  const row = page.locator('.hrow').nth(1);
+  await row.getByText('Attaching photo…').waitFor();
+  await page.evaluate(() => window.__shots.releasePhoto());
+  await done.waitFor();
+  await page.evaluate(() => window.__shots.releasePhotoStatus());
+  await s.tick(50);
+  assert.equal(await done.getAttribute('data-url'), 'https://connect.garmin.com/modern/activity/18273645');
+  assert.match(await row.innerText(), /Garmin ✓/);
+  assert.equal(await attach.count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
+    ['garmin_upload', 'attach_garmin_photo']);
+  assert.deepEqual(errors, []);
+  const { images, history } = await page.evaluate(async () => ({
+    images: [...window.__shots.images], history: (await window.__TAURI__.core.invoke('app_state')).profile.history,
+  }));
+  await context.close();
+
+  // An independent installation with a verified local recording. Preserve FIT and other service
+  // outcomes when the photo response is lost, including after navigating away and returning.
+  const manual = await newShotPage(browser, {
+    fixture: { ...loadFixture(), images }, theme: 'light', viewport: [1200, 800],
+    tweakRider(p) { p.history = history; p.settings.garmin = { mode: 'manual' }; },
+  });
+  const view = manual.page;
+  view.setDefaultTimeout(5000);
+  const historyView = helpers(view, server.base, 'light');
+  await historyView.open('#/history');
+  const action = view.getByRole('button', { name: 'Attach photo to Garmin' });
+  await view.evaluate(() => { window.__shots.lostPhoto = true; });
+  await action.evaluate(el => { el.focus(); el.click(); el.click(); });
+  const unknown = view.getByRole('link', { name: 'Photo unconfirmed. Check Garmin' });
+  await unknown.waitFor();
+  assert.ok(await unknown.evaluate(el => el.matches(':focus')));
+  assert.equal(await action.count(), 0);
+  await view.evaluate(() => { location.hash = '#/'; });
+  await view.locator('#h-list').waitFor({ state: 'detached' });
+  await view.evaluate(() => { location.hash = '#/history'; });
+  await unknown.waitFor();
+  assert.equal(await action.count(), 0);
+  assert.deepEqual(await view.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
+    ['attach_garmin_photo']);
+  assert.deepEqual(await view.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history), history);
+  assert.deepEqual(manual.errors, []);
+  await manual.context.close();
+} finally {
+  await browser.close();
+  server.close();
+}

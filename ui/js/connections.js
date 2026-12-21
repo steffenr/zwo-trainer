@@ -5,6 +5,7 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
+import { refreshPhoto } from './garmin-photo.js';
 import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
 import { garminVerification } from './components/list.js';
@@ -116,7 +117,7 @@ async function sendGarminFit(h, legacy) {
     if (!h.garmin?.url) h.garmin = { error: String(e) };
     throw e;
   } finally {
-    if (state.history.includes(h)) await api.saveState();
+    if (state.history.includes(h)) { await api.saveState(); refreshPhoto(h); }
   }
 }
 
@@ -130,7 +131,7 @@ async function checkGarminActivity(el, h) {
   } catch {
     h.garmin.verification = { status: 'unresolved' };
   }
-  if (state.history.includes(h)) await api.saveState();
+  if (state.history.includes(h)) { await api.saveState(); refreshPhoto(h); }
   if (!host.isConnected || host.closest('dialog:not([open])')) return;
   const focused = document.activeElement === el;
   mount(host, garminVerification(h, el.dataset.i));

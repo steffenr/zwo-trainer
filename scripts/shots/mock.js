@@ -23,6 +23,7 @@ export function tauriMock(data) {
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
   const images = shots.images = new Map(data.images);
   shots.imageBatches = [];
+  const photos = shots.photos = new Map(data.photos);
   const recording = new Map();
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
@@ -155,6 +156,27 @@ export function tauriMock(data) {
       };
     },
     garmin_check_activity: ({ rideId }) => shots.garminUnavailable ? { status: 'unresolved' } : ({ status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } }),
+    activity_photo_status: ({ riderId, rideIds }) => {
+      if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
+      const status = {};
+      for (const id of rideIds) {
+        const h = profile.history.find(row => row.rideId === id);
+        const association = h?.garmin?.verification?.association;
+        if (photos.has(id)) status[id] = photos.get(id);
+        else if (data.garmin.connected && profile.settings.garmin?.mode !== 'off' && association?.accountId === 99
+            && association.rideId === id && images.get(id)?.riderId === riderId) status[id] = { status: 'ready' };
+      }
+      return shots.holdPhotoStatus ? shots.holdPhotoStatus.then(() => status) : status;
+    },
+    attach_garmin_photo: async ({ riderId, rideId }) => {
+      if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
+      const h = profile.history.find(row => row.rideId === rideId);
+      const result = { ...h.garmin.verification.association, status: 'unknown' };
+      photos.set(rideId, result);
+      await shots.holdPhoto;
+      if (!shots.lostPhoto) Object.assign(result, { status: 'confirmed', imageId: '11111111111141118111111111111111', at: now() });
+      return result;
+    },
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
     update_check: () => null,

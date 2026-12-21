@@ -46,7 +46,7 @@ Ride to the end, or press ⏹ and choose what to do with a partial ride. In a pl
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
 
-After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
+After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again. Once the image and verified activity are ready, choose [**Attach photo to Garmin**](/connections/garmin#attach-a-workout-photo) to share the image.
 
 When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
 

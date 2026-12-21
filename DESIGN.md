@@ -86,6 +86,8 @@ In [history](ui/js/views/history.js), place **Image** beside **FIT** when a loca
 
 In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
+Keep the photo action and outcome below Garmin’s activity status in the ride summary and history. Wrap long translated actions. Show progress inline and leave the FIT result visible.
+
 Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
 
 The profile takes about half the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. With targets alone, place the localized no-power note beneath the profile. Leave out axes, legend, grid and secondary bars.
