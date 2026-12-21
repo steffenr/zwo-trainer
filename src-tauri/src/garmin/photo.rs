@@ -338,7 +338,14 @@ impl Session<'_> {
             let (store, profile, id) = (store.clone(), self.profile.clone(), id.to_owned());
             tokio::task::spawn_blocking(move || activity_image::read(&store, &profile, &id))
                 .await
-                .map_err(|_| "Image read interrupted")??
+                .map_err(|_| "Image read interrupted")?
+        };
+        let Ok(bytes) = bytes else {
+            // Batched lengths cannot detect a same-size damaged PNG. Preserve
+            // an earlier outcome while suppressing another send.
+            let mut status = previous.as_ref().map_or_else(|| json!({"status":"unavailable"}), Photo::status);
+            status["unavailable"] = json!(true);
+            return Ok(status);
         };
         if bytes.len() > PHOTO_LIMIT {
             return Ok(json!({"status":"oversize"}));

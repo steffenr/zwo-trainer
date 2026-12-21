@@ -161,6 +161,13 @@ try {
   await helpers(damagedView, server.base, 'light').open('#/history');
   await damagedView.getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
   await damagedView.evaluate(damage);
+  await damagedView.getByRole('button', { name: 'Attach photo to Garmin' }).click();
+  await damagedView.locator('[data-photo]').getByText('Image missing or damaged.').waitFor();
+  await damagedView.evaluate(() => { location.hash = '#/'; });
+  await damagedView.locator('#h-list').waitFor({ state: 'detached' });
+  await damagedView.evaluate(() => { location.hash = '#/history'; });
+  await damagedView.locator('[data-act=h-image]').waitFor();
+  assert.equal(await damagedView.locator('[data-act=garmin-photo], [data-act=photo-retry]').count(), 0);
   await damagedView.getByRole('button', { name: 'Image', exact: true }).press('Enter');
   await damagedView.locator('#h-list').getByText('Image missing or damaged.').waitFor();
   assert.equal(await damagedView.locator('[data-act=garmin-photo]').count(), 0);

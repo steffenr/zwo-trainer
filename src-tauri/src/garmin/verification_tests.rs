@@ -385,10 +385,10 @@ async fn manual_photo_requires_available_image_matching_session_and_garmin_mode(
     assert!(session.attach_photo(store, "../invalid").await.is_err());
     let path = store.activities_dir(&id).join("ride.png");
     std::fs::write(&path, vec![0; summary_png().len()]).unwrap();
-    assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    assert_eq!(session.attach_photo(store, RIDE_ID).await.unwrap()["status"], "unavailable");
     std::fs::remove_file(path).unwrap();
     assert!(!ready());
-    assert!(session.attach_photo(store, RIDE_ID).await.is_err());
+    assert_eq!(session.attach_photo(store, RIDE_ID).await.unwrap()["status"], "unavailable");
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
 }
 

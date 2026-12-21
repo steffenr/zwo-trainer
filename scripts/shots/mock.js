@@ -189,6 +189,7 @@ export function tauriMock(data) {
       if (automatic && (!settings?.imageNoticeSeen || settings.autoImage === false)) throw Error('Permission required');
       if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
       const h = profile.history.find(row => row.rideId === rideId);
+      if (!images.get(rideId)?.png.startsWith('iVBORw0KGgo')) return { status: 'unavailable' };
       const result = { ...h.garmin.verification.association, status: 'unknown' };
       photos.set(rideId, result);
       await shots.holdPhoto;

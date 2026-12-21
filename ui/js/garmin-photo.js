@@ -148,6 +148,7 @@ async function runPhoto(command, args) {
   } finally {
     sending.delete(job);
   }
+  if (result?.status === 'unavailable' || result?.unavailable) unavailable.add(job);
   show(riderId, rideId, result);
   return result;
 }
