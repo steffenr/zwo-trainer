@@ -12,7 +12,7 @@
 
 mod photo;
 pub(crate) mod shared;
-pub use photo::photo_status;
+pub use photo::{photo_status, PhotoRequest};
 
 use crate::state::Store;
 use base64::Engine;
@@ -312,11 +312,16 @@ impl<'a> Ride<'a> {
     }
 
     fn from_doc(store: &'a Store, profile: &'a str, id: &'a str, doc: &Value) -> Result<Self, String> {
-        if !uuid::Uuid::try_parse(id).is_ok_and(|uuid| uuid.to_string() == id) || !crate::state::is_profile_id(profile) {
-            return Err("Invalid ride".into());
-        }
         if doc["activeProfile"] != profile {
             return Err("Unknown ride".into());
+        }
+        Self::from_record(store, profile, id, doc)
+    }
+
+    // Only after a job has been authorized for the then-active rider.
+    fn from_record(store: &'a Store, profile: &'a str, id: &'a str, doc: &Value) -> Result<Self, String> {
+        if !uuid::Uuid::try_parse(id).is_ok_and(|uuid| uuid.to_string() == id) || !crate::state::is_profile_id(profile) {
+            return Err("Invalid ride".into());
         }
         let history = doc["profiles"][profile]["history"].as_array().ok_or("Unknown ride")?;
         let mut rows = history.iter().filter(|h| h["rideId"] == id);

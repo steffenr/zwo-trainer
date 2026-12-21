@@ -37,6 +37,9 @@
   &.ext { background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); font-weight: 800; letter-spacing: -.02em; outline: 1px solid var(--line-strong); }
 }
 
+.hrow > .garmin-photo { grid-column: 2 / -1; }
+.garmin-check button.link, .garmin-photo button.link { background: transparent; border: 0; padding: 0; }
+
 .garmin-check {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
   & .link { font-size: inherit; }

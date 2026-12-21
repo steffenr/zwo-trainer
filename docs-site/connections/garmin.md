@@ -35,7 +35,19 @@ Sign in to the same Garmin account on the computer that uploaded the FIT and cho
 
 Choose **Attach photo to Garmin** in the ride summary, [history](/guide/history) or image preview to share the original workout image. It includes the workout title, date, power profile and ride statistics. You need the image on this computer, a verified activity, the same signed-in Garmin account and **Manual** or **Automatic** upload mode. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
 
-**Garmin photo attached** links to the activity. You can close the summary while the photo uploads. A photo error leaves the FIT upload and other services unchanged. If you see **Photo unconfirmed. Check Garmin**, open the activity and inspect its photos. The app blocks another send because the photo may already be there. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
+**Garmin photo attached** links to the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
+
+### Recover a photo upload
+
+If Garmin rejects a photo, follow any sign-in or permission instructions and choose **Retry photo**. This sends only the image. For a temporary connection failure before sending or a rate limit, zwoTrainer can try up to three times in total.
+
+If the response was lost or the app closed during an upload, the photo may already be there. zwoTrainer stops automatically retrying. Use the summary or ride history to check the result.
+
+1. Follow **Photo unconfirmed. Check Garmin** and inspect the photos on the activity.
+2. Choose **Check photos** in zwoTrainer. This reads the photo list without sending anything. Only an exact match to a known image ID can confirm the upload. An empty list or a new unidentified photo is inconclusive.
+3. If you see your photo or are unsure, leave the upload alone. Only if you have checked that the photo is absent, select **I checked Garmin and the photo is missing** and choose **Retry photo**.
+
+Garmin can take time to show a photo. If you retry while it is already there, **you may create a duplicate**.
 
 ## When it fails: manual FIT import
 
