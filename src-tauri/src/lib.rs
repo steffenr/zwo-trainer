@@ -813,11 +813,8 @@ async fn photo_action(
         return Ok(result.clone());
     }
     let token = garmin_token(store, rider_id).await?;
-    let session = garmin::Session::new(&token, rider_id.into());
-    let outcome = match prepared {
-        Some(action) => session.send_prepared(store, ride_id, action).await,
-        None => session.check_photo(store, ride_id).await,
-    };
+    let session = garmin::Session::for_photos(&token, rider_id.into());
+    let outcome = session.photo_action(store, ride_id, prepared).await;
     // A replacement view can have missed the initiating promise. No authorization
     // tokens or image data travel with the notification.
     let _ = window.emit("garmin-photo-changed", json!({"riderId":rider_id,"rideId":ride_id}));

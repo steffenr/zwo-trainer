@@ -1,6 +1,6 @@
 //! An image POST cannot be replayed safely. Publish the uncertain outcome before sending,
 //! replacing it with a receipt only when Garmin returns an identifiable image.
-use super::{positive, verified, Receipt, Ride, Session, Store};
+use super::{positive, verified, Destination, Receipt, Ride, Session, Store};
 use crate::{activity_image, Res, StagedFile};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -49,19 +49,19 @@ impl Ride<'_> {
         Ok(self.store.checked_activities_dir(self.profile)?.join(format!("{}.photo.json", self.id)))
     }
 
-    fn permitted(&self, doc: &Value, secret: &Value) -> Option<(i64, i64)> {
+    fn permitted(&self, doc: &Value, secret: &Value) -> Option<Destination> {
         let mode = &doc["profiles"][self.profile]["settings"]["garmin"]["mode"];
         if !(mode.is_null() || matches!(mode.as_str(), Some("auto" | "manual"))) || !secret["oauth1"]["token"].is_string() {
             return None;
         }
         // Existing logins may predate the account cache. A manual request
         // for a synced upload can fetch it before reserving a send.
-        self.photo_target().filter(|(account, _)| {
-            positive(&secret["profileId"]) == Some(*account) || (secret["profileId"].is_null() && self.no_local_upload())
+        self.photo_target().filter(|target| {
+            positive(&secret["profileId"]) == Some(target.account) || (secret["profileId"].is_null() && self.no_local_upload())
         })
     }
 
-    fn photo_target(&self) -> Option<(i64, i64)> {
+    fn photo_target(&self) -> Option<Destination> {
         // Sync may have changed the history path before a local FIT upload.
         let (source, checksums) = activity_image::recorded_fit(self.store, self.profile, self.id)?;
         if source != std::path::Path::new(&self.source) {
@@ -70,17 +70,18 @@ impl Ride<'_> {
         if self.no_local_upload() {
             return self.synced_target();
         }
-        if !checksums.contains(&self.evidence()?.checksum) {
-            return None;
-        }
-        self.local_target()
+        self.local_target(Some(&checksums))
     }
 
-    pub(super) fn local_target(&self) -> Option<(i64, i64)> {
+    pub(super) fn local_target(&self, checksums: Option<&[[u8; 20]]>) -> Option<Destination> {
         let proof = self.evidence()?;
+        if checksums.is_some_and(|fits| !fits.contains(&proof.checksum)) {
+            return None;
+        }
         let Receipt::Confirmed { activity, basis, .. } = proof.receipt else { return None };
         let expected = self.with_conflict(verified(self.id, proof.account, activity, basis));
-        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == expected).then_some((proof.account, activity))
+        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == expected)
+            .then_some(Destination { account: proof.account, activity })
     }
 }
 
@@ -158,6 +159,10 @@ pub(super) fn image_id(id: &str) -> bool {
 }
 
 impl Photo {
+    fn destination(&self) -> Destination {
+        Destination { account: self.account_id, activity: self.activity_id }
+    }
+
     fn status(&self) -> Value {
         if let Some(reason) = self.failure {
             return json!({"status": reason});
@@ -235,7 +240,7 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
                 let mut status = photo.status();
                 if status["status"] == "confirmed" {
                     recovered.push(status.clone());
-                } else if ride.permitted(doc, secret) != Some((photo.account_id, photo.activity_id)) {
+                } else if ride.permitted(doc, secret) != Some(photo.destination()) {
                     status["blocked"] = json!(true);
                 } else if activity_image::local_size(store, &doc["profiles"][rider], rider, id).is_none() {
                     status["unavailable"] = json!(true);
@@ -257,7 +262,7 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
 }
 
 impl Session<'_> {
-    async fn activity_detail(&self, store: &Arc<Store>, ride: &Ride<'_>, account: i64, activity: i64) -> Option<Value> {
+    async fn activity_detail(&self, store: &Arc<Store>, ride: &Ride<'_>, Destination { account, activity }: Destination) -> Option<Value> {
         if self.account(store).await != Some(account) {
             return None;
         }
@@ -279,28 +284,21 @@ impl Session<'_> {
             .then_some(detail)
     }
 
-    pub async fn check_photo(&self, store: &Arc<Store>, id: &str) -> Res<Value> {
-        let ride = Ride::resolve(store, &self.profile, id)?;
-        let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
-            return Ok(json!({"status":"sending"}));
-        };
-        if let Some(status) = ride.synced_status() {
-            return Ok(status);
-        }
-        let mut photo = Photo::load(&ride)?.ok_or("Unknown attempt")?;
+    async fn inspect_photo(&self, store: &Arc<Store>, ride: &Ride<'_>, mut photo: Photo) -> Res<Value> {
+        let id = ride.id;
         if photo.image_id.is_some() || photo.failure.is_some() {
             return Ok(photo.status());
         }
-        let target = (photo.account_id, photo.activity_id);
+        let target = photo.destination();
         store.read_with_secret(&self.profile, "garmin", |doc, secret| {
             if secret["oauth2"]["accessToken"] != self.token || ride.permitted(doc, secret) != Some(target) {
                 return Err("Unverified Garmin activity".into());
             }
             Ok(())
         })?;
-        let detail = self.activity_detail(store, &ride, target.0, target.1).await.ok_or("Cannot check Garmin photos")?;
+        let detail = self.activity_detail(store, ride, target).await.ok_or("Cannot check Garmin photos")?;
         if photo.reconcile(&detail) {
-            return photo.publish(&ride);
+            return photo.publish(ride);
         }
         // Keep readback available if the local image disappeared, but never offer a resend.
         if store.read(|doc| activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id))?.is_none() {
@@ -311,13 +309,13 @@ impl Session<'_> {
         // Give this check a single-use token. A stale dialog cannot confirm absence
         // for an unrelated attempt, even if a second response was lost too.
         photo.review = Some(uuid::Uuid::new_v4().to_string());
-        let mut status = photo.publish(&ride)?;
+        let mut status = photo.publish(ride)?;
         status["review"] = json!(photo.review);
         Ok(status)
     }
 
-    pub async fn send_prepared(&self, store: &Arc<Store>, id: &str, prepared: PreparedPhoto<'_>) -> Res<Value> {
-        let request = prepared.request;
+    /// Reconcile confirmed results under the same lock for checks, sends and retries.
+    pub async fn photo_action(&self, store: &Arc<Store>, id: &str, action: Option<PreparedPhoto<'_>>) -> Res<Value> {
         let ride = Ride::resolve(store, &self.profile, id)?;
         let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
             return Ok(json!({"status":"sending"}));
@@ -326,6 +324,10 @@ impl Session<'_> {
             return Ok(status);
         }
         let mut previous = Photo::load(&ride)?;
+        let Some(prepared) = action else {
+            return self.inspect_photo(store, &ride, previous.ok_or("Unknown attempt")?).await;
+        };
+        let request = prepared.request;
         if let Some(photo) = &previous {
             let retry = match request {
                 PhotoRequest::Retry(Some(token)) => photo.review.as_deref() == Some(token),
@@ -353,15 +355,14 @@ impl Session<'_> {
             }
             current.permitted(doc, secret).ok_or_else(|| "Unverified Garmin activity".into())
         };
-        let (account, activity) = store.read_with_secret(&self.profile, "garmin", authorize)?;
-        if previous.as_ref().is_some_and(|p| (p.account_id, p.activity_id) != (account, activity)) {
+        let target = store.read_with_secret(&self.profile, "garmin", authorize)?;
+        let Destination { account, activity } = target;
+        if previous.as_ref().is_some_and(|p| p.destination() != target) {
             return Err("Garmin activity changed".into());
         }
         let bytes = {
             let (store, profile, id) = (store.clone(), self.profile.clone(), id.to_owned());
-            tokio::task::spawn_blocking(move || activity_image::read(&store, &profile, &id))
-                .await
-                .map_err(|_| "Image read interrupted")?
+            tokio::task::spawn_blocking(move || activity_image::read(&store, &profile, &id)).await.map_err(|_| "Image read interrupted")?
         };
         let Ok(bytes) = bytes else {
             // Batched lengths cannot detect a same-size damaged PNG. Preserve
@@ -373,7 +374,7 @@ impl Session<'_> {
         if bytes.len() > PHOTO_LIMIT {
             return Ok(json!({"status":"oversize"}));
         }
-        let detail = self.activity_detail(store, &ride, account, activity).await.ok_or("Unverified Garmin activity")?;
+        let detail = self.activity_detail(store, &ride, target).await.ok_or("Unverified Garmin activity")?;
         if let Some(photo) = &mut previous {
             if photo.reconcile(&detail) {
                 return photo.publish(&ride);
@@ -393,7 +394,7 @@ impl Session<'_> {
         };
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
-            Ok(authorize(doc, secret)? == (account, activity)
+            Ok(authorize(doc, secret)? == target
                 && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };
@@ -420,7 +421,7 @@ impl Session<'_> {
                     tokio::time::sleep(Duration::from_secs(delay.max(wait))).await;
                     let permitted = || store.read_with_secret(&self.profile, "garmin", authorized) == Ok(true);
                     if permitted() {
-                        if let Some(detail) = self.activity_detail(store, &ride, account, activity).await {
+                        if let Some(detail) = self.activity_detail(store, &ride, target).await {
                             if photo.reconcile(&detail) {
                                 break;
                             }

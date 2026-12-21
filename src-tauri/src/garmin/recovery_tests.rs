@@ -315,7 +315,7 @@ async fn switching_off_during_token_refresh_revokes_the_first_post() {
         // Changes between accepting the IPC request and receiving a fresh bearer.
         mode("off");
         mode("auto");
-        assert!(fixture.session().send_prepared(store, RIDE_ID, pending).await.is_err());
+        assert!(fixture.session().photo_action(store, RIDE_ID, Some(pending)).await.is_err());
         assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
     }
 }

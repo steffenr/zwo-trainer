@@ -14,7 +14,11 @@ impl Session<'_> {
     }
 
     async fn send_photo(&self, store: &Arc<Store>, id: &str, request: PhotoRequest<'_>) -> crate::Res<Value> {
-        self.send_prepared(store, id, request.prepare(store, &self.profile)?).await
+        self.photo_action(store, id, Some(request.prepare(store, &self.profile)?)).await
+    }
+
+    async fn check_photo(&self, store: &Arc<Store>, id: &str) -> crate::Res<Value> {
+        self.photo_action(store, id, None).await
     }
 }
 
@@ -81,7 +85,7 @@ impl Fixture {
     }
 
     fn session(&self) -> Session<'_> {
-        Session { base: &self.endpoint, ..Session::new("synthetic", self.store.active_id()) }
+        Session { base: &self.endpoint, ..Session::for_photos("synthetic", self.store.active_id()) }
     }
 
     async fn upload(&self) -> Value {
@@ -306,12 +310,13 @@ fn summary_png() -> &'static [u8] {
     })
 }
 
+fn successful_fit() -> Vec<(u16, Value)> {
+    vec![(201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})), (200, json!({"profileId":99}))]
+}
+
 async fn recording(extra: Vec<(u16, Value)>, png: &[u8]) -> Fixture {
-    let mut replies = vec![
-        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
-        (200, json!({"profileId":99})),
-        (200, Value::Null),
-    ];
+    let mut replies = successful_fit();
+    replies.push((200, Value::Null));
     replies.extend(extra);
     let fixture = Fixture::new(replies);
     let store = &fixture.store;

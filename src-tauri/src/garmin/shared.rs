@@ -1,6 +1,6 @@
 //! Verified FIT associations and successful photos are the only photo-related history
 //! data exchanged between installations. A synced association still needs live proof.
-use super::{photo::image_id, positive, Basis, ImportStatus, Receipt, Store};
+use super::{photo::image_id, positive, Basis, Destination, ImportStatus, Receipt, Store};
 use crate::Res;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ pub(crate) fn preserve_image_choice(profile: &mut Value, other: &Value) {
     }
 }
 
-fn target(id: &str, upload: &Value) -> Option<(i64, i64)> {
+fn target(id: &str, upload: &Value) -> Option<Destination> {
     let v = &upload["verification"];
     let a = &v["association"];
     if v["status"] != "verified" || a["rideId"] != id || uuid::Uuid::try_parse(id).ok()?.to_string() != id {
@@ -40,7 +40,7 @@ fn target(id: &str, upload: &Value) -> Option<(i64, i64)> {
     if receipt.status() == ImportStatus::Accepted && upload["renameActivityId"] != upload["activityId"] {
         return None;
     }
-    receipt.consistent(upload).then_some((account, activity))
+    receipt.consistent(upload).then_some(Destination { account, activity })
 }
 
 fn conflict_id(upload: &Value) -> Option<uuid::Uuid> {
@@ -48,7 +48,7 @@ fn conflict_id(upload: &Value) -> Option<uuid::Uuid> {
 }
 
 fn confirmed(id: &str, upload: &Value, status: &Value) -> Option<Value> {
-    let (account, activity) = target(id, upload)?;
+    let Destination { account, activity } = target(id, upload)?;
     let image = status["imageId"].as_str().filter(|s| image_id(s))?;
     let at = status["at"].as_str()?;
     if status["status"] != "confirmed"
@@ -165,7 +165,7 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
             {
                 let source = row["fitPath"].as_str().unwrap_or_default().into();
                 let ride = super::Ride { store, profile: rider, id: &id, source, upload: upload.clone() };
-                if new_target.is_none() || ride.local_target().is_none() {
+                if new_target.is_none() || ride.local_target(None).is_none() {
                     row["garmin"]["verification"] = json!({"status":"unresolved"});
                 }
             }
@@ -234,7 +234,7 @@ impl super::Ride<'_> {
         self.path().symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     }
 
-    pub(super) fn synced_target(&self) -> Option<(i64, i64)> {
+    pub(super) fn synced_target(&self) -> Option<Destination> {
         target(self.id, &self.upload)
     }
 
@@ -291,7 +291,7 @@ pub(crate) fn sanitize(profile: &mut Value) {
         let Some(upload) = row.get_mut("garmin").filter(|v| v.is_object()) else { continue };
         let conflict = conflict_id(upload);
         let photo = confirmed(&id, upload, &upload["photo"]);
-        let verification = target(&id, upload).map(|(account, activity)| {
+        let verification = target(&id, upload).map(|Destination { account, activity }| {
             let basis = &upload["verification"]["association"]["basis"];
             json!({"status":"verified","association":{"rideId":id,"accountId":account,"activityId":activity,"basis":basis}})
         });

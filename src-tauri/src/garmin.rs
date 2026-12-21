@@ -225,6 +225,12 @@ pub struct Session<'a> {
     client: reqwest::Client,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Destination {
+    account: i64,
+    activity: i64,
+}
+
 fn positive(v: &Value) -> Option<i64> {
     v.as_i64().filter(|id| (1..=9_007_199_254_740_991).contains(id))
 }
@@ -456,6 +462,11 @@ impl Evidence {
 
 impl<'a> Session<'a> {
     pub fn new(token: &'a str, profile: String) -> Self {
+        Self { base: CONNECT_API, token, profile, client: http() }
+    }
+
+    /// Keep the strict no-replay policy on photo requests and their ownership lookups.
+    pub fn for_photos(token: &'a str, profile: String) -> Self {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
             .user_agent(USER_AGENT)

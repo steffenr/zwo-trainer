@@ -9,10 +9,7 @@ struct Devices {
 
 impl Devices {
     async fn upload_on_b(replies: Vec<(u16, Value)>) -> Self {
-        let mut responses = vec![
-            (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
-            (200, json!({"profileId":99})),
-        ];
+        let mut responses = successful_fit();
         responses.extend(replies);
         let a = Fixture::new(responses);
         let b = Arc::new(Store::new(&a.dir.join("b")));
