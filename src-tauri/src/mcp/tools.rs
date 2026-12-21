@@ -318,18 +318,16 @@ impl Tools {
         })?;
         // The workout it rode, when it is still in the library, and how the TSS compares.
         let mut planned = Value::Null;
-        let mut compliance = Value::Null;
+        let mut ratio = Value::Null;
         if let (Some(file), Ok(root)) = (out["file"].as_str(), self.ctx.library_root()) {
             if let Ok(loaded) = library::load(&root, file) {
                 let tss = zwo::estimate_tss(&loaded.workout.segments);
                 planned = json!({ "duration": loaded.workout.duration, "tss": tss });
-                if let (Some(ridden), true) = (out["tss"].as_f64(), tss > 0) {
-                    compliance = json!((ridden / f64::from(tss) * 100.0).round());
-                }
+                ratio = compliance(out["tss"].as_f64(), tss);
             }
         }
         out["planned"] = planned;
-        out["compliance"] = compliance;
+        out["compliance"] = ratio;
         Ok(out)
     }
 
@@ -351,10 +349,11 @@ impl Tools {
         let dir = library::inside_root(&root, &folder)?;
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = crate::builder::filename(&workout.name);
-        let base = if name.is_empty() { "ai-workout".to_string() } else { name };
+        let base = if name.trim_matches('_').is_empty() { "ai-workout".to_string() } else { name };
         let stem = crate::free_stem(&dir, &base, &[".zwo"]);
         let final_path = dir.join(format!("{stem}.zwo"));
-        let tmp = dir.join(format!(".{stem}.zwo.tmp"));
+        // Per process: a second server adding the same title must not share (and truncate) it.
+        let tmp = dir.join(format!(".{stem}.{}.zwo.tmp", std::process::id()));
         let staged = std::fs::File::create(&tmp).and_then(|mut f| {
             use std::io::Write;
             f.write_all(xml.as_bytes())?;
@@ -399,10 +398,12 @@ impl Tools {
         let id = self.ctx.profile()?["id"].as_str().ok_or("No rider profile")?.to_string();
         let next = self.ctx.store().update(|doc| {
             let p = &mut doc["profiles"][&id];
+            let at = crate::state::now_iso();
             p["nextWorkout"] = match &file {
-                Some(f) => json!({ "file": f, "at": crate::state::now_iso() }),
+                Some(f) => json!({ "file": f, "at": &at }),
                 None => Value::Null,
             };
+            p["updatedAt"] = json!(at);
             Ok(p["nextWorkout"].clone())
         })?;
         Ok(json!({ "nextWorkout": next }))
@@ -457,6 +458,14 @@ impl Handler for Tools {
 
 fn tool(name: &str, description: &str, schema: &Value) -> Value {
     json!({ "name": name, "description": description, "inputSchema": schema })
+}
+
+/// Ridden TSS as a percentage of the planned TSS; null unless both are positive.
+fn compliance(ridden: Option<f64>, planned: u32) -> Value {
+    match ridden {
+        Some(r) if r > 0.0 && planned > 0 => json!((r / f64::from(planned) * 100.0).round()),
+        _ => Value::Null,
+    }
 }
 
 // ---------------------------------------------------------------- arguments
@@ -524,7 +533,7 @@ mod tests {
         write_zwo(&lib.join(F_SOLO), "Solo Endurance", 2700, 0.8);
         std::fs::create_dir_all(&data).unwrap();
         let state = format!(
-            r#"{{"version":2,"activeProfile":"p_a","profiles":{{"p_a":{{"id":"p_a","name":"Lena",
+            r#"{{"version":2,"activeProfile":"p_a","profiles":{{"p_a":{{"id":"p_a","name":"Lena","updatedAt":"2020-01-01T00:00:00Z",
             "settings":{{"ftp":250,"weight":68,"maxHr":188,"zones":[55,75,90,105],"zwoDir":"{lib}"}},
             "activePlan":"base-6wk",
             "plans":{{"base-6wk":{{"startedAt":"2026-01-01T00:00:00Z","entries":{{"{F_A}":{{"status":"done","at":"2026-01-02T00:00:00Z"}}}}}}}},
@@ -681,12 +690,45 @@ mod tests {
         let r = t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         assert_eq!(r["nextWorkout"]["file"], F_A);
         assert!(r["nextWorkout"]["at"].as_str().unwrap().len() > 10);
-        assert_eq!(crate::state::Store::new(&d).active_profile()["nextWorkout"]["file"], F_A);
+        let saved = crate::state::Store::new(&d).active_profile();
+        assert_eq!(saved["nextWorkout"]["file"], F_A);
+        // The profile's timestamp follows the queue, so profile sync carries it.
+        assert_eq!(saved["updatedAt"], saved["nextWorkout"]["at"]);
         let r = t.call("set_next_workout", &json!({})).unwrap();
         assert_eq!(r["nextWorkout"], Value::Null);
         assert!(
             matches!(t.call("set_next_workout", &json!({ "file": "nope.zwo" })), Err(CallError::Failed(ref m)) if m.contains("nope.zwo"))
         );
+    }
+
+    #[test]
+    fn add_workout_names_an_unnamed_workout() {
+        let (d, l) = fixture("wr5");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        let xml = r#"<workout_file><name></name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#;
+        let r = t.call("add_workout", &json!({ "xml": xml })).unwrap();
+        assert_eq!(r["file"], "My Workouts/ai-workout.zwo");
+        assert!(l.join("My Workouts/ai-workout.zwo").is_file());
+    }
+
+    #[test]
+    fn add_workout_does_not_touch_another_process_tmp() {
+        let (d, l) = fixture("wr6");
+        let foreign = l.join("My Workouts/.AI Name.zwo.tmp");
+        std::fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+        std::fs::write(&foreign, "other process").unwrap();
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        t.call("add_workout", &json!({ "xml": MINI })).unwrap();
+        assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "other process");
+        assert!(l.join("My Workouts/AI Name.zwo").is_file());
+    }
+
+    #[test]
+    fn compliance_needs_positive_tss() {
+        assert_eq!(compliance(None, 100), Value::Null);
+        assert_eq!(compliance(Some(0.0), 100), Value::Null);
+        assert_eq!(compliance(Some(50.0), 0), Value::Null);
+        assert_eq!(compliance(Some(62.0), 100).as_f64(), Some(62.0));
     }
 
     #[test]
