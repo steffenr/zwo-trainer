@@ -79,7 +79,13 @@ pub fn serve<R: BufRead, W: Write>(mut input: R, mut output: W, handler: &mut dy
             reply(&mut output, &error(None, &RpcError::invalid_request("Request too large")))?;
             continue;
         }
-        let line = std::str::from_utf8(buf.trim_ascii()).unwrap_or("");
+        let line = match std::str::from_utf8(buf.trim_ascii()) {
+            Ok(l) => l,
+            Err(_) => {
+                reply(&mut output, &error(None, &RpcError::parse_error()))?;
+                continue;
+            }
+        };
         if line.is_empty() {
             continue;
         }
@@ -173,10 +179,14 @@ mod tests {
         }
     }
 
-    fn run(input: &str) -> Vec<Value> {
+    fn run_bytes(input: &[u8]) -> Vec<Value> {
         let mut out = Vec::new();
-        serve(input.as_bytes(), &mut out, &mut Fake).unwrap();
+        serve(input, &mut out, &mut Fake).unwrap();
         String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn run(input: &str) -> Vec<Value> {
+        run_bytes(input.as_bytes())
     }
 
     fn one(input: &str) -> Value {
@@ -249,6 +259,14 @@ mod tests {
         let r = one("{nope");
         assert_eq!(r["id"], Value::Null);
         assert_eq!(r["error"]["code"], -32700);
+    }
+
+    #[test]
+    fn invalid_utf8_line_is_parse_error() {
+        let v = run_bytes(b"\xff\xfe\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
+        assert_eq!(v.len(), 2, "{v:?}");
+        assert_eq!(v[0]["error"]["code"], -32700);
+        assert_eq!(v[1]["result"], json!({}));
     }
 
     #[test]
