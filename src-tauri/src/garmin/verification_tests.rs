@@ -479,3 +479,6 @@ async fn manual_photo_rejects_redirected_identity_even_with_matching_fields() {
     assert!(fixture.session().attach_photo(&fixture.store, RIDE_ID).await.is_err());
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT]);
 }
+
+#[path = "sync_tests.rs"]
+mod sync_tests;

@@ -263,6 +263,7 @@ impl Store {
             }
             let mut p = profile;
             normalize_profile(&mut p, &id);
+            crate::garmin::shared::preserve_uploads(&mut p, &doc["profiles"][&id], Some(self));
             p["updatedAt"] = json!(now_iso());
             doc["profiles"][&id] = p;
             Ok(())
