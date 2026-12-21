@@ -54,10 +54,18 @@ impl Ride<'_> {
         if !(mode.is_null() || matches!(mode.as_str(), Some("auto" | "manual"))) || !secret["oauth1"]["token"].is_string() {
             return None;
         }
-        self.photo_target().filter(|(account, _)| positive(&secret["profileId"]) == Some(*account))
+        // Existing logins may predate the account cache. A manual request
+        // for a synced upload can fetch it before reserving a send.
+        self.photo_target().filter(|(account, _)| {
+            positive(&secret["profileId"]) == Some(*account) || (secret["profileId"].is_null() && self.no_local_upload())
+        })
     }
 
     fn photo_target(&self) -> Option<(i64, i64)> {
+        // Sync may have changed the history path before a local FIT upload.
+        if activity_image::recorded_fit(self.store, self.profile, self.id)? != std::path::Path::new(&self.source) {
+            return None;
+        }
         if self.no_local_upload() {
             return self.synced_target();
         }
@@ -67,8 +75,8 @@ impl Ride<'_> {
     pub(super) fn local_target(&self) -> Option<(i64, i64)> {
         let proof = self.evidence()?;
         let Receipt::Confirmed { activity, basis, .. } = proof.receipt else { return None };
-        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == verified(self.id, proof.account, activity, basis))
-            .then_some((proof.account, activity))
+        let expected = self.with_conflict(verified(self.id, proof.account, activity, basis));
+        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == expected).then_some((proof.account, activity))
     }
 }
 
@@ -126,6 +134,7 @@ impl Photo {
             return false;
         }
         self.image_id = self.candidate.take();
+        self.failure = None;
         self.review = None;
         true
     }
@@ -341,13 +350,15 @@ impl Session<'_> {
             activity_id: activity,
             image_id: None,
             failure: None,
-            candidate: None,
+            // The first response can become visible during a retry or after restart.
+            candidate: previous.as_mut().and_then(|p| p.candidate.take()),
             review: None,
             at: crate::state::now_iso(),
         };
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
             Ok(authorize(doc, secret)? == (account, activity, choice)
+                && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };
         // Create the reservation without overwriting a competing application's record.
@@ -372,8 +383,15 @@ impl Session<'_> {
                 Outcome::Retry(wait) if delay > 0 => {
                     tokio::time::sleep(Duration::from_secs(delay.max(wait))).await;
                     let permitted = || store.read_with_secret(&self.profile, "garmin", authorized) == Ok(true);
-                    if permitted() && self.activity_detail(store, &ride, account, activity).await.is_some() && permitted() {
-                        continue;
+                    if permitted() {
+                        if let Some(detail) = self.activity_detail(store, &ride, account, activity).await {
+                            if photo.reconcile(&detail) {
+                                break;
+                            }
+                            if permitted() {
+                                continue;
+                            }
+                        }
                     }
                     photo.failure = Some(Failure::Failed);
                 }
