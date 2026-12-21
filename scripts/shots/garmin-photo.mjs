@@ -65,12 +65,12 @@ try {
   assert.equal(await attach.count(), 0);
   assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
     ['garmin_upload', 'attach_garmin_photo']);
-  assert.deepEqual(errors, []);
   const { images, history } = await page.evaluate(async () => ({
     images: [...window.__shots.images], history: (await window.__TAURI__.core.invoke('app_state')).profile.history,
   }));
   const photos = await page.evaluate(() => [...window.__shots.photos]);
   await checkReceipt(page, done);
+  assert.deepEqual(errors, []);
   await context.close();
 
   // A second computer has the FIT and sees a confirmed receipt after sync.
@@ -118,8 +118,16 @@ try {
   assert.deepEqual(await view.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
     ['attach_garmin_photo']);
   assert.deepEqual(await view.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history), history);
-  assert.deepEqual(manual.errors, []);
+  const checkPhotos = view.getByRole('button', { name: 'Check photos' });
+  await checkPhotos.press('Enter');
+  const retry = view.getByRole('button', { name: 'Retry photo' });
+  await retry.waitFor();
   await checkReceipt(view, unknown);
+  assert.equal(await retry.count(), 0);
+  await checkPhotos.press('Enter');
+  await unknown.waitFor();
+  assert.equal(await retry.count(), 0);
+  assert.deepEqual(manual.errors, []);
   await manual.context.close();
 
   for (const changeFile of [() => window.__shots.images.clear(), damage]) {

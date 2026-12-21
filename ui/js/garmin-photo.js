@@ -11,9 +11,9 @@ export function garminPhoto(entry) {
   return entry.rideId && html`<span class="garmin-photo small" tabindex="-1" data-photo="${entry.rideId}" data-rider="${state.id}" role="status"></span>`;
 }
 
-function content(photo) {
+function content(photo, missing) {
   switch (photo?.status) {
-    case 'ready': return html`<button class="link small" data-act="garmin-photo">${tHtml('photoAttach')}</button>`;
+    case 'ready': return !missing && html`<button class="link small" data-act="garmin-photo">${tHtml('photoAttach')}</button>`;
     case 'checking': return html`<span class="spinner"></span> ${tHtml('photoChecking')}`;
     case 'sending': return html`<span class="spinner"></span> ${tHtml('photoSending')}`;
     case 'confirmed':
@@ -26,7 +26,7 @@ function content(photo) {
         <button class="link small" data-act="photo-check">${tHtml('photoCheck')}</button>
         ${photo.unavailable && tHtml('imageUnavailable')}
         ${photo.checkFailed && html`<span class="danger-text">${tHtml('photoCheckFailed')}</span>`}
-        ${photo.review && html`<span>${tHtml('photoDuplicate')}</span>
+        ${photo.review && !missing && html`<span>${tHtml('photoDuplicate')}</span>
           <label><input type="checkbox" data-act="photo-absent"> ${tHtml('photoAbsent')}</label>
           <button class="btn ghost sm" data-act="photo-retry" data-review="${photo.review}" disabled>${tHtml('photoRetry')}</button>`}`;
     }
@@ -35,7 +35,7 @@ function content(photo) {
     case 'denied':
     case 'failed': {
       if (photo.blocked) return tHtml('photoConnection');
-      if (photo.unavailable) return tHtml('imageUnavailable');
+      if (photo.unavailable || missing) return tHtml('imageUnavailable');
       const message = photo.status === 'login' ? 'photoLogin' : photo.status === 'denied' ? 'photoDenied' : 'photoFailed';
       return html`<span class="danger-text">${tHtml(message)}</span>
         <button class="link small" data-act="${photo.unreserved ? 'garmin-photo' : 'photo-retry'}">${tHtml('photoRetry')}</button>`;
@@ -53,23 +53,28 @@ function photoHosts(riderId, rideId) {
 
 // Full reads can detect corruption that the batched file-length check misses.
 // Keep the result off the profile and leave existing upload outcomes intact.
-const unavailable = new WeakSet();
+const unavailable = new Set();
+const displayed = new WeakMap();
 
 export function setPhotoImageAvailable(entry, available) {
-  if (available) { unavailable.delete(entry); return; }
   if (!state.history.includes(entry)) return;
-  unavailable.add(entry);
-  for (const host of photoHosts(state.id, entry.rideId)) {
-    host.querySelector('[data-act=garmin-photo]')?.remove();
-  }
+  const id = key(state.id, entry.rideId);
+  if (available) { unavailable.delete(id); return; }
+  unavailable.add(id);
+  for (const host of photoHosts(state.id, entry.rideId)) renderPhoto(host, displayed.get(host));
+}
+
+function renderPhoto(host, photo) {
+  displayed.set(host, photo);
+  const focused = host.contains(document.activeElement);
+  mount(host, content(photo, unavailable.has(key(host.dataset.rider, host.dataset.photo))));
+  if (focused) (host.querySelector('button, a') || host).focus({ preventScroll: true });
 }
 
 function show(riderId, rideId, photo) {
   for (const host of photoHosts(riderId, rideId)) {
     pending.delete(host);
-    const focused = host.contains(document.activeElement);
-    mount(host, content(photo));
-    if (focused) (host.querySelector('button, a') || host).focus({ preventScroll: true });
+    renderPhoto(host, photo);
   }
 }
 
@@ -91,9 +96,7 @@ export async function refreshPhotos(entries) {
   for (const host of hosts) {
     if (!host.isConnected || pending.get(host) !== lookup) continue;
     const id = host.dataset.photo;
-    const result = sending.has(key(riderId, id)) ? { status: 'sending' } : results[id];
-    if (result?.status === 'ready' && unavailable.has(entries.find(h => h.rideId === id))) continue;
-    show(riderId, id, result);
+    show(riderId, id, sending.has(key(riderId, id)) ? { status: 'sending' } : results[id]);
   }
 }
 
