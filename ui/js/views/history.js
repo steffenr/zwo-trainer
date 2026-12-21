@@ -55,6 +55,16 @@ export function refreshGarminHistory(h) {
   mount($('[data-garmin-verification]', action.closest('.hrow')), garminVerification(h, i));
 }
 
+// A service upload can finish while the rider is previewing a different image on page two.
+export function refreshServiceHistory(h) {
+  if (ride) return;
+  const i = state.history.indexOf(h);
+  const badges = $(`#h-list [data-service-badges="${i}"]`);
+  if (!badges) return;
+  mount(badges, html`${svcBadges(h)}`);
+  mount($('[data-service-menu]', badges.parentElement), historyMenu(h, i));
+}
+
 // A pending local record becomes a failed generation only once this encoder has stopped.
 const encoding = new Set();
 
@@ -120,7 +130,9 @@ function historyRow(h, i) {
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>
-      <div class="hact">${garmin}${svcBadges(h)}${h.fitPath && html`<button class="btn ghost sm" data-act="h-fit" data-i="${i}" title="${tText('saveFitFile')}">FIT</button>`}<span data-image="${i}"></span>${h.fitPath && historyMenu(h, i)}</div>
+      <div class="hact">${garmin}<span data-service-badges="${i}">${svcBadges(h)}</span>
+        ${h.fitPath && html`<button class="btn ghost sm" data-act="h-fit" data-i="${i}" title="${tText('saveFitFile')}">FIT</button>`}
+        <span data-image="${i}"></span><span data-service-menu>${h.fitPath && historyMenu(h, i)}</span></div>
     </div>`;
 }
 

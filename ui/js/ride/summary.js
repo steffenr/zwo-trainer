@@ -20,7 +20,7 @@ import {
 import { api } from '../app.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
-import { refreshGarminHistory, imagePending } from '../views/history.js';
+import { refreshGarminHistory, refreshServiceHistory, imagePending } from '../views/history.js';
 import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
@@ -299,7 +299,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     rowState(`svc-${id}`, html`<span class="spinner"></span> ${tHtml('uploading')}`);
     try { rowState(`svc-${id}`, uploaded((await uploadToService(entry, id)).url)); } catch (err) {
       rowState(`svc-${id}`, html`<span class="danger-text" title="${String(err)}">${tHtml('failed')}</span> <button class="btn ghost sm" data-act="svc-up" data-id="${id}">${tHtml('retry')}</button>`);
-    }
+    } finally { refreshServiceHistory(entry); }
   };
   const leave = () => { closeModal(); return ride.close(); };
   const startAutoUploads = () => {

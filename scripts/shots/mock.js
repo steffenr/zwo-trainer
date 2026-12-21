@@ -60,7 +60,10 @@ export function tauriMock(data) {
     trainer_set_power: ({ watts }) => { ride.target = watts; return null; },
     trainer_free_ride: () => { ride.target = null; return null; },
     trainer_resume: () => null,
-    service_upload: () => ({ id: 'i12345', url: 'https://intervals.icu/activities/i12345' }),
+    service_upload: async () => {
+      await shots.holdService;
+      return { id: 'i12345', url: 'https://intervals.icu/activities/i12345' };
+    },
     app_state: appState,
     save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
     switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },

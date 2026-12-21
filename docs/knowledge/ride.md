@@ -18,7 +18,7 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 [Render](../../ui/js/ride/summary-image.js) once for a saved recording with samples. The completion dialog opens and starts authorized uploads independently. Retry image encoding from the same captured data. Closing the dialog releases its thumbnail without cancelling work or letting a late result change the next ride. Check [both themes and all three languages](../../scripts/shots/summary-image.mjs) against the [layout](../../DESIGN.md#workout-summary-image).
 
-[Preview](../../ui/js/components/summary-image.js) hides the summary inside the sticky dialog. Keep it mounted so pending FTP decisions and upload rows survive. Opening another modal ends the summary and releases its handlers. On Back or Escape restore the original scroll position, accessible name and trigger focus.
+[Preview](../../ui/js/components/summary-image.js) hides the summary inside the sticky dialog. Keep it mounted so pending FTP decisions and upload rows survive. Opening another modal ends the summary and releases its handlers. On Back or Escape restore the original scroll position, accessible name and trigger focus. On [history](../../ui/js/views/history.js), update only the affected service controls when an upload finishes. Rebuilding the list discards the original image button and paging.
 
 ### Trainer control
 
