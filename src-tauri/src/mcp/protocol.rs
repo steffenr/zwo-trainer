@@ -58,7 +58,24 @@ pub fn serve<R: BufRead, W: Write>(mut input: R, mut output: W, handler: &mut dy
             return Ok(());
         }
         if buf.len() as u64 > MAX_MESSAGE && !buf.ends_with(b"\n") {
-            input.read_until(b'\n', &mut Vec::new())?;
+            // Drain the rest of the oversized line without buffering it: discard the reader's
+            // own bounded buffer, stopping right after the newline.
+            loop {
+                let available = input.fill_buf()?;
+                if available.is_empty() {
+                    break;
+                }
+                match available.iter().position(|b| *b == b'\n') {
+                    Some(i) => {
+                        input.consume(i + 1);
+                        break;
+                    }
+                    None => {
+                        let n = available.len();
+                        input.consume(n);
+                    }
+                }
+            }
             reply(&mut output, &error(None, &RpcError::invalid_request("Request too large")))?;
             continue;
         }
@@ -247,6 +264,16 @@ mod tests {
     #[test]
     fn oversized_line_is_rejected() {
         let input = format!("{}\n{}", " ".repeat(MAX_MESSAGE as usize + 1), r#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#);
+        let v = run(&input);
+        assert_eq!(v.len(), 2, "{v:?}");
+        assert_eq!(v[0]["error"]["code"], -32600);
+        assert_eq!(v[1]["result"], json!({}));
+    }
+
+    #[test]
+    fn oversized_line_drains_in_chunks() {
+        // Several chunks past the cap: the drain must keep answering afterwards.
+        let input = format!("{}\n{}", " ".repeat(MAX_MESSAGE as usize * 2), r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#);
         let v = run(&input);
         assert_eq!(v.len(), 2, "{v:?}");
         assert_eq!(v[0]["error"]["code"], -32600);
