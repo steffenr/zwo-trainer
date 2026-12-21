@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use crate::state;
 
+mod protocol;
+
 /// Where the tools read from: the app's data dir, an optional workouts folder override and an
 /// optional rider (id or name) instead of the active one.
 pub struct Context {
