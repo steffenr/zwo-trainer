@@ -8,6 +8,7 @@
 // which import app.js. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
 import { cancelAutomaticPhotos, choicePending, imageEnabled, imageNotice, saveImageChoice } from '../garmin-choice.js';
+import { refreshHistoryPhotos } from './history.js';
 import { ZONES } from '../render.js';
 import { invoke } from '../ble.js';
 import { t, LOCALES, systemLocale, coerceLocale, fmtLocale } from '../i18n/index.js';
@@ -422,6 +423,7 @@ function settingsActions(svcs) {
         const st = await busy(el, t('signInWindow'), () => invoke('garmin_connect'));
         state.settings.garmin = { mode: 'auto', ...state.settings.garmin };
         await api.saveState();
+        refreshHistoryPhotos();
         toast(`${t('garminLinked')}${st.name ? ` — ${st.name}` : ''}`);
         await openSettings('sync');
         $('[data-act=photo-disable]', modal)?.focus();
@@ -431,6 +433,7 @@ function settingsActions(svcs) {
       if (await confirmDialog(t('garminSignOutQ'), t('garminSignOutText'), t('signOut'), true)) {
         cancelAutomaticPhotos();
         await invoke('garmin_disconnect').catch((err) => toast(String(err)));
+        refreshHistoryPhotos();
       }
       openSettings('sync');
     },

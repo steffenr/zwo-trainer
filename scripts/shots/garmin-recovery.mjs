@@ -85,6 +85,10 @@ try {
   assert.ok((await view.locator('.hrow').nth(1).boundingBox()).height <= 320, 'recovery should fit in half the minimum window');
   assert.ok(await retry.isDisabled());
   await absent.press('Space');
+  await view.getByRole('button', { name: 'Image', exact: true }).press('Enter');
+  await view.getByRole('button', { name: 'Back' }).press('Enter');
+  await view.locator('.image-panel').waitFor({ state: 'detached' });
+  assert.ok(await absent.isChecked());
   assert.ok(await retry.isEnabled());
   await retry.press('Enter');
   await view.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
@@ -96,6 +100,21 @@ try {
 
   // A new view joins a still-running job. The native notification refreshes just this row.
   const [rideId, previous] = photos[0];
+  const interrupted = await newShotPage(browser, {
+    fixture: { ...loadFixture(), images, photos: [[rideId, { ...previous, blocked: true }]] }, theme: 'dark', viewport: [900, 640],
+    tweakRider(p) {
+      p.history = structuredClone(history);
+      p.history[0].garmin.verification = { status: 'unresolved' };
+    },
+  });
+  const blocked = interrupted.page;
+  blocked.setDefaultTimeout(4000);
+  await helpers(blocked, server.base, 'dark').open('#/history');
+  await blocked.getByRole('link', { name: 'Photo unconfirmed. Check Garmin' }).waitFor();
+  assert.equal(await blocked.locator('[data-act=photo-check], [data-act=photo-retry], [data-act=garmin-photo]').count(), 0);
+  assert.deepEqual(interrupted.errors, []);
+  await interrupted.context.close();
+
   const waiting = await newShotPage(browser, {
     fixture: { ...loadFixture(), images, photos: [[rideId, { status: 'sending' }]] }, theme: 'light', viewport: [900, 640],
     tweakRider(p) { p.history = history; },

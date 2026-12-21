@@ -115,6 +115,12 @@ function imageFinished(riderId, rideId) {
   if (i >= 0 && i < shown) imageActions(i, 1);
 }
 
+// A Garmin sign-in change updates only the mounted rows, preserving paging.
+export function refreshHistoryPhotos() {
+  if (ride || !$('#h-list')) return;
+  for (let i = 0; i < shown; i += HISTORY_PAGE) refreshPhotos(state.history.slice(i, Math.min(shown, i + HISTORY_PAGE)));
+}
+
 // Check only the just-mounted rows. The list may be replaced before Rust replies.
 async function imageActions(from, count) {
   const list = $('#h-list');

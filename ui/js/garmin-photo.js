@@ -74,6 +74,11 @@ function renderPhoto(host, photo) {
 function show(riderId, rideId, photo) {
   for (const host of photoHosts(riderId, rideId)) {
     pending.delete(host);
+    const current = displayed.get(host);
+    // Opening Preview reads status without the single-use review token.
+    // Keep an unchanged review mounted, including its checkbox and focus.
+    if (current?.review && photo?.status === 'unknown' && !photo.review && !photo.blocked && !photo.unavailable
+        && current.accountId === photo.accountId && current.activityId === photo.activityId && current.at === photo.at) continue;
     renderPhoto(host, photo);
   }
 }
@@ -82,7 +87,7 @@ export function refreshPhoto(entry) { return refreshPhotos([entry]); }
 
 export async function refreshPhotos(entries) {
   const riderId = state.id;
-  const rideIds = entries.filter(h => h.rideId && h.garmin?.verification?.status === 'verified').map(h => h.rideId);
+  const rideIds = entries.map(h => h.rideId).filter(Boolean);
   if (!rideIds.length) return;
   // A slow history lookup must never replace a newer photo result or another rider's controls.
   const hosts = [...document.querySelectorAll('[data-photo]')].filter(el => el.dataset.rider === riderId && rideIds.includes(el.dataset.photo));
