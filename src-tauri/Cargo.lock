@@ -5910,6 +5910,7 @@ dependencies = [
  "futures",
  "hmac",
  "percent-encoding",
+ "png",
  "reqwest",
  "roxmltree",
  "serde",

@@ -1,0 +1,484 @@
+//! Original summary PNGs and their local ownership records. Only FITs participate in file sync.
+use crate::{
+    state::{self, Store},
+    write_bytes, Res,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha1::{Digest, Sha1};
+use std::collections::HashMap;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+pub const MAX_PNG_BYTES: usize = 32 * 1024 * 1024;
+
+fn validate(bytes: &[u8]) -> Res<()> {
+    let invalid = "Invalid workout image";
+    if bytes.len() > MAX_PNG_BYTES || !bytes.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82") {
+        return Err(invalid.into());
+    }
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let mut reader = decoder.read_info().map_err(|_| invalid)?;
+    if reader.info().size() != (2160, 2700) || reader.info().animation_control.is_some() {
+        return Err(invalid.into());
+    }
+    // Check IDAT and the end marker without allocating the whole decoded image.
+    while reader.next_row().map_err(|_| invalid)?.is_some() {}
+    reader.finish().map_err(|_| invalid.to_string())
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    rider: String,
+    ride: String,
+    stem: String,
+    state: ImageState,
+}
+
+#[derive(Serialize, Deserialize)]
+enum ImageState {
+    Pending { token: String },
+    Saved { length: u64, checksum: [u8; 20] },
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Ready,
+    Failed,
+}
+
+struct Recording {
+    record: PathBuf,
+    base: String,
+}
+
+fn recording(store: &Store, doc: &Value, rider: &str, ride: &str) -> Res<Recording> {
+    if !state::is_profile_id(rider) {
+        return Err("Invalid rider".into());
+    }
+    let history = doc["profiles"][rider]["history"].as_array().ok_or("Unknown rider")?;
+    let mut rows = history.iter().filter(|h| h["rideId"] == ride);
+    let row = rows.next().ok_or("Unknown ride")?;
+    if rows.next().is_some() {
+        return Err("Ambiguous ride".into());
+    }
+    paths_for_row(store, rider, ride, row)
+}
+
+fn paths_for_row(store: &Store, rider: &str, ride: &str, row: &Value) -> Res<Recording> {
+    if !Uuid::try_parse(ride).is_ok_and(|id| id.to_string() == ride) {
+        return Err("Invalid ride".into());
+    }
+    let dir = store.checked_activities_dir(rider)?;
+    let stem = if row["fitPath"].is_null() {
+        ride
+    } else {
+        let path = Path::new(row["fitPath"].as_str().ok_or("Invalid FIT name")?);
+        let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("Invalid FIT name")?;
+        if path != dir.join(format!("{stem}.fit")) || !stem.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
+            return Err("Invalid FIT path".into());
+        }
+        stem
+    };
+    Ok(Recording { record: dir.join(format!("{ride}.image.json")), base: stem.into() })
+}
+
+fn bounded_read(path: &Path, max: usize) -> Res<Vec<u8>> {
+    use std::io::Read;
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= max as u64) {
+        return Err("File unavailable".into());
+    }
+    let mut buf = vec![];
+    fs::File::open(path).and_then(|f| f.take(max as u64 + 1).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
+    if buf.len() > max {
+        return Err("File too large".into());
+    }
+    Ok(buf)
+}
+
+fn load(paths: &Recording, rider: &str, ride: &str) -> Res<(Record, PathBuf)> {
+    let record: Record = serde_json::from_slice(&bounded_read(&paths.record, 4096)?).map_err(|e| e.to_string())?;
+    // The FIT stem is fixed. With no FIT, allow only the ride UUID and a collision suffix.
+    let fallback =
+        paths.base == ride && record.stem.strip_prefix(ride).and_then(|s| s.strip_prefix('-')).is_some_and(|s| s.parse::<u32>().is_ok());
+    if record.ride != ride || record.rider != rider || !(record.stem == paths.base || fallback) {
+        return Err("Invalid recording".into());
+    }
+    let png = paths.record.with_file_name(format!("{}.png", record.stem));
+    Ok((record, png))
+}
+
+// Only the active rider can start. The opaque token authorizes this one late write
+// even if the rider has left the summary and switched profiles during encoding.
+pub fn begin(store: &Store, rider: &str, ride: &str) -> Res<String> {
+    store.read(|doc| {
+        if doc["activeProfile"] != rider {
+            return Err("Rider changed".into());
+        }
+        let paths = recording(store, doc, rider, ride)?;
+        let dir = store.activities_dir(rider);
+        let stem = if paths.base == ride { crate::free_stem(&dir, ride, crate::ACTIVITY_SUFFIXES) } else { paths.base.clone() };
+        if paths.record.symlink_metadata().is_ok() || dir.join(format!("{stem}.png")).symlink_metadata().is_ok() {
+            return Err("Image already exists".into());
+        }
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let token = Uuid::new_v4().to_string();
+        let record = Record { rider: rider.into(), ride: ride.into(), stem, state: ImageState::Pending { token: token.clone() } };
+        write_record(&paths, &record)?;
+        Ok(token)
+    })?
+}
+
+fn write_record(paths: &Recording, record: &Record) -> Res<()> {
+    write_bytes(&paths.record, &serde_json::to_vec(record).map_err(|e| e.to_string())?)
+}
+
+pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -> Res<()> {
+    validate(bytes)?;
+    // Detect accidental replacement by another valid PNG, including a reused FIT stem.
+    let checksum = Sha1::digest(bytes).into();
+    store.read(|doc| {
+        let paths = recording(store, doc, rider, ride)?;
+        let (mut record, png) = load(&paths, rider, ride)?;
+        if !matches!(&record.state, ImageState::Pending { token: expected } if expected == token) || png.symlink_metadata().is_ok() {
+            return Err("Invalid image write".into());
+        }
+        // Publish the immutable PNG last. No crash can leave a completed file without its binding.
+        let pending = std::mem::replace(&mut record.state, ImageState::Saved { length: bytes.len() as u64, checksum });
+        write_record(&paths, &record)?;
+        if let Err(e) = write_bytes(&png, bytes) {
+            record.state = pending;
+            let _ = write_record(&paths, &record);
+            return Err(e);
+        }
+        Ok(())
+    })?
+}
+
+pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
+    let (path, checksum) = store.read(|doc| -> Res<_> {
+        if doc["activeProfile"] != rider {
+            return Err("Rider changed".into());
+        }
+        let paths = recording(store, doc, rider, ride)?;
+        let (record, png) = load(&paths, rider, ride)?;
+        let ImageState::Saved { checksum, .. } = record.state else { return Err("Image unavailable".into()) };
+        Ok((png, checksum))
+    })??;
+    let bytes = bounded_read(&path, MAX_PNG_BYTES)?;
+    if Sha1::digest(&bytes)[..] != checksum {
+        return Err("Image changed".into());
+    }
+    validate(&bytes)?;
+    Ok(bytes)
+}
+
+// One profile read per page. Opening a preview does the full PNG and checksum validation.
+pub fn available(store: &Store, rider: &str, rides: &[String]) -> Res<HashMap<String, Status>> {
+    if rides.len() > 50 {
+        return Err("Too many rides".into());
+    }
+    store.read(|doc| {
+        if doc["activeProfile"] != rider {
+            return Err("Rider changed".into());
+        }
+        let status = |ride: &String| {
+            let paths = recording(store, doc, rider, ride).ok()?;
+            let (record, png) = load(&paths, rider, ride).ok()?;
+            let result = match record.state {
+                ImageState::Pending { .. } => Status::Failed,
+                ImageState::Saved { length, .. } => {
+                    let meta = png.symlink_metadata().ok()?;
+                    if !meta.is_file() || meta.len() != length || length > MAX_PNG_BYTES as u64 {
+                        return None;
+                    }
+                    Status::Ready
+                }
+            };
+            Some((ride.clone(), result))
+        };
+        Ok(rides.iter().filter_map(status).collect())
+    })?
+}
+
+pub fn main_window(label: &str) -> Res<()> {
+    if label != "main" {
+        return Err("Only available in the main window".into());
+    }
+    Ok(())
+}
+
+/// A sync tombstone may remove internal images, never a file named by the remote profile.
+/// Require both the old local row and its matching local record. Leave unrelated copies alone.
+pub fn remove_deleted(store: &Store, rider: &str, profile: &Value) {
+    for row in profile["history"].as_array().into_iter().flatten() {
+        let Some(ride) = row["rideId"].as_str() else { continue };
+        let Ok(paths) = paths_for_row(store, rider, ride, row) else { continue };
+        let Ok((record, png)) = load(&paths, rider, ride) else { continue };
+        if let ImageState::Saved { checksum, .. } = record.state {
+            if bounded_read(&png, MAX_PNG_BYTES).is_ok_and(|bytes| Sha1::digest(bytes)[..] == checksum) {
+                let _ = fs::remove_file(png);
+            }
+        }
+        let _ = fs::remove_file(paths.record);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fit;
+    use serde_json::json;
+    use std::sync::OnceLock;
+
+    const RIDE: &str = "c7171926-5936-4355-862f-4571ef4e6d10";
+
+    #[test]
+    fn fit_saves_reserve_orphan_images_and_both_fit_variants() {
+        let root = std::env::temp_dir().join(format!("zt-image-{}", Uuid::new_v4()));
+        let store = Store::new(&root);
+        let id = store.active_id();
+        let dir = store.activities_dir(&id);
+        fs::create_dir_all(&dir).unwrap();
+        let ride: fit::Ride = serde_json::from_value(json!({"name":"Hill","samples":[{"wall":1767225600000_i64}]})).unwrap();
+        let orphan = dir.join("2026-01-01-00-00_Hill.png");
+        fs::write(&orphan, b"keep").unwrap();
+        for n in [2, 3] {
+            let fit = crate::save_fit(&store, &ride).unwrap();
+            let stem = format!("2026-01-01-00-00_Hill-{n}");
+            assert_eq!(PathBuf::from(fit["path"].as_str().unwrap()), dir.join(format!("{stem}.fit")));
+            assert!(dir.join(format!("{stem}.garmin.fit")).is_file());
+        }
+        assert_eq!(fs::read(orphan).unwrap(), b"keep");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn png() -> &'static [u8] {
+        static PNG: OnceLock<Vec<u8>> = OnceLock::new();
+        PNG.get_or_init(|| {
+            let mut out = vec![];
+            let encoder = png::Encoder::new(&mut out, 2160, 2700);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![128; 2160 * 2700]).unwrap();
+            writer.finish().unwrap();
+            out
+        })
+    }
+
+    fn recording(fit: bool) -> (PathBuf, Store, String) {
+        let root = std::env::temp_dir().join(format!("zt-image-{}", Uuid::new_v4()));
+        let store = Store::new(&root);
+        let id = store.active_id();
+        let mut p = store.active_profile();
+        let path = fit.then(|| {
+            let ride: fit::Ride = serde_json::from_value(json!({"name":"Hill","samples":[{"wall":1767225600000_i64}]})).unwrap();
+            crate::save_fit(&store, &ride).unwrap()["path"].clone()
+        });
+        p["history"] = json!([{"rideId":RIDE, "fitPath":path, "at":"2026-01-01T00:01:00Z"}]);
+        store.save_profile(p).unwrap();
+        (root, store, id)
+    }
+
+    #[test]
+    fn original_bytes_reopen_after_restart_with_or_without_fit() {
+        for fit in [true, false] {
+            let (root, store, id) = recording(fit);
+            let before = store.active_profile();
+            let token = begin(&store, &id, RIDE).unwrap();
+            save(&store, &id, RIDE, &token, png()).unwrap();
+            let restarted = Store::new(&root);
+            assert_eq!(read(&restarted, &id, RIDE).unwrap(), png());
+            if fit {
+                assert_eq!(fs::read(store.activities_dir(&id).join("2026-01-01-00-00_Hill.png")).unwrap(), png());
+            }
+            assert_eq!(restarted.active_profile(), before);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_damaged_oversize_or_wrong_size_png_and_preserves_a_successful_retry() {
+        let (root, store, id) = recording(true);
+        let token = begin(&store, &id, RIDE).unwrap();
+        let mut tiny = vec![];
+        png::Encoder::new(&mut tiny, 1, 1).write_header().unwrap().write_image_data(&[128]).unwrap();
+        let mut corrupt = png().to_vec();
+        let mid = corrupt.len() / 2;
+        corrupt[mid] ^= 0xff;
+        for bad in [&b"not a png"[..], &tiny, &corrupt, &png()[..png().len() - 8], &vec![0; 32 * 1024 * 1024 + 1]] {
+            assert!(save(&store, &id, RIDE, &token, bad).is_err());
+        }
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        assert!(save(&store, &id, RIDE, &token, png()).is_err());
+        let path = store.activities_dir(&id).join("2026-01-01-00-00_Hill.png");
+        fs::write(&path, corrupt).unwrap();
+        assert!(read(&store, &id, RIDE).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_ambiguous_or_untrusted_history() {
+        let (root, store, id) = recording(true);
+        let mut p = store.active_profile();
+        let row = p["history"][0].clone();
+        for history in
+            [json!([row, row]), json!([{"rideId":RIDE, "fitPath":"../../other.fit"}]), json!([{"rideId":"../escape", "fitPath":null}])]
+        {
+            p["history"] = history.clone();
+            store.save_profile(p.clone()).unwrap();
+            assert!(begin(&store, &id, history[0]["rideId"].as_str().unwrap()).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinks_in_activity_paths_and_local_records() {
+        use std::os::unix::fs::symlink;
+        let (root, store, id) = recording(true);
+        let dir = store.activities_dir(&id);
+        let token = begin(&store, &id, RIDE).unwrap();
+        let outside = root.join("outside.png");
+        fs::write(&outside, png()).unwrap();
+        let path = dir.join("2026-01-01-00-00_Hill.png");
+        symlink(&outside, &path).unwrap();
+        assert!(read(&store, &id, RIDE).is_err());
+        assert!(save(&store, &id, RIDE, &token, png()).is_err());
+        fs::remove_file(&path).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        for path in [dir.join(format!("{RIDE}.image.json")), dir, root.join("activities")] {
+            let target = root.join("redirect");
+            fs::rename(&path, &target).unwrap();
+            symlink(&target, &path).unwrap();
+            assert!(read(&store, &id, RIDE).is_err());
+            fs::remove_file(&path).unwrap();
+            fs::rename(target, path).unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn distinguishes_local_failure_from_missing_files_and_rejects_replaced_images() {
+        let (root, store, id) = recording(true);
+        let path = store.activities_dir(&id).join("2026-01-01-00-00_Hill.png");
+        let status = || available(&store, &id, &[RIDE.into(), "invalid".into()]).unwrap().remove(RIDE);
+        assert_eq!(status(), None);
+        let token = begin(&store, &id, RIDE).unwrap();
+        assert_eq!(status(), Some(Status::Failed));
+        fs::create_dir(&path).unwrap();
+        assert!(save(&store, &id, RIDE, &token, png()).is_err());
+        assert_eq!(status(), Some(Status::Failed));
+        fs::remove_dir(&path).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        assert_eq!(status(), Some(Status::Ready));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(status(), None);
+        assert!(read(&store, &id, RIDE).is_err());
+        let mut other = vec![];
+        png::Encoder::new(&mut other, 2160, 2700).write_header().unwrap().write_image_data(&vec![0; 2160 * 2700]).unwrap();
+        fs::write(&path, other).unwrap();
+        assert!(read(&store, &id, RIDE).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_main_window_recording_can_finish_after_a_profile_switch() {
+        let (root, store, id) = recording(false);
+        assert!(main_window("login").is_err());
+        main_window("main").unwrap();
+        let token = begin(&store, &id, RIDE).unwrap();
+        let other = store.create_profile("Other rider").unwrap()["activeProfile"].as_str().unwrap().to_string();
+        let mut p = store.active_profile();
+        p["history"] = json!([{"rideId":RIDE, "fitPath":null}]);
+        store.save_profile(p).unwrap();
+        assert!(begin(&store, &id, RIDE).is_err());
+        assert!(save(&store, &id, RIDE, "wrong token", png()).is_err());
+        assert!(save(&store, &other, RIDE, &token, png()).is_err());
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        assert!(read(&store, &id, RIDE).is_err());
+        assert!(read(&store, &other, RIDE).is_err());
+        assert!(available(&store, &other, &[RIDE.into()]).unwrap().is_empty());
+        let exported = root.join("copy.png");
+        fs::copy(store.activities_dir(&id).join(format!("{RIDE}.png")), &exported).unwrap();
+        store.delete_profile(&id).unwrap();
+        assert!(save(&store, &id, RIDE, &token, png()).is_err());
+        assert!(!store.activities_dir(&id).exists());
+        assert_eq!(fs::read(exported).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_recordings_with_long_unicode_names_keep_distinct_files() {
+        let root = std::env::temp_dir().join(format!("zt-image-{}", Uuid::new_v4()));
+        let store = Store::new(&root);
+        let ride: fit::Ride = serde_json::from_value(json!({"name":"𐐒".repeat(60),"samples":[{"wall":1767225600000_i64}]})).unwrap();
+        let save = || crate::save_fit(&store, &ride).unwrap();
+        std::thread::scope(|scope| {
+            let one = scope.spawn(save);
+            let two = scope.spawn(save);
+            let (a, b) = (one.join().unwrap(), two.join().unwrap());
+            assert_ne!(a["path"], b["path"]);
+            assert_ne!(a["garminPath"], b["garminPath"]);
+        });
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_fit_syncs_and_remote_deletion_removes_owned_images_only() {
+        let (root, store, id) = recording(true);
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        let other = Store::new(&root.join("other"));
+        let cloud = root.join("cloud");
+        fs::create_dir_all(&cloud).unwrap();
+        for computer in [&store, &other] {
+            computer
+                .update(|doc| {
+                    doc["sync"] = json!({"dir": cloud});
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let dir = store.activities_dir(&id);
+        let path = dir.join("2026-01-01-00-00_Hill.png");
+        let copy = dir.join("other.png");
+        fs::copy(&path, &copy).unwrap();
+        store.create_profile("Second rider").unwrap();
+        assert_eq!(crate::sync::run(&store).unwrap()["filesUp"], 2);
+        crate::sync::run(&other).unwrap();
+        other.switch_profile(&id).unwrap();
+        assert!(available(&other, &id, &[RIDE.into()]).unwrap().is_empty());
+        assert_eq!(fs::read_dir(other.activities_dir(&id)).unwrap().count(), 2);
+        assert!(other.activities_dir(&id).join("2026-01-01-00-00_Hill.fit").is_file());
+        other.delete_profile(&id).unwrap();
+        crate::sync::run(&other).unwrap();
+        crate::sync::run(&store).unwrap();
+        assert!(!path.exists());
+        assert!(!dir.join(format!("{RIDE}.image.json")).exists());
+        assert!(path.with_extension("fit").exists());
+        assert_eq!(fs::read(copy).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fit_failure_chooses_a_free_name_without_claiming_an_orphan() {
+        let (root, store, id) = recording(false);
+        let dir = store.activities_dir(&id);
+        fs::create_dir_all(&dir).unwrap();
+        let orphan = dir.join(format!("{RIDE}.png"));
+        fs::write(&orphan, b"keep me").unwrap();
+        fs::write(dir.join(format!("{RIDE}-2.garmin.fit")), b"other").unwrap();
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        assert_eq!(fs::read(orphan).unwrap(), b"keep me");
+        assert_eq!(fs::read(dir.join(format!("{RIDE}-3.png"))).unwrap(), png());
+        assert_eq!(read(&store, &id, RIDE).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

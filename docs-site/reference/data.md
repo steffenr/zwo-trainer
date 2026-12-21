@@ -19,6 +19,7 @@ Inside it:
 | `state.json` | all riders: settings, plan progress, favourites, ride history, FTP tests; plus the sync, update and compact-window settings of this computer |
 | `secrets.json` | Garmin session tokens (with the OAuth consumer pair, downloaded once per Garmin sign-in) and Intervals.icu API keys, per rider. Owner-only: mode `0600` on macOS/Linux, an owner-only ACL on Windows. Never synced. |
 | `activities/<rider id>/*.fit` | ride files: `*.fit` and `*.garmin.fit` |
+| `activities/<rider id>/*.png` and `*.image.json` | Original workout images and their local records. Keep both when backing up. Profile sync skips these files. |
 
 Your **workouts** stay in your workouts folder. The builder writes to a **My Workouts** subfolder there; plans go into new folders next to it.
 

@@ -391,8 +391,9 @@ impl<'a> Ride<'a> {
         // Serialize writes with profile deletion. Never create an activities folder on late completion.
         self.store
             .read(|doc| {
-                let tmp = path.with_file_name(format!(".{}.garmin.json.tmp", self.id));
-                !doc["profiles"][self.profile].is_null() && !tmp.is_symlink() && crate::write_bytes(&path, &bytes).is_ok()
+                !doc["profiles"][self.profile].is_null()
+                    && self.store.checked_activities_dir(self.profile).is_ok()
+                    && crate::write_bytes(&path, &bytes).is_ok()
             })
             .unwrap_or(false)
     }

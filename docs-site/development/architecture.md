@@ -20,7 +20,7 @@ flowchart TB
     ST["state · sync<br/>JSON files"]
     LB["library · zwo<br/>builder · plan<br/>scan, parse, write"]
     BLE["ble · shifter<br/>obc · battery<br/>Bluetooth"]
-    NET["fit · garmin<br/>services · updater<br/>files, network"]
+    NET["fit · activity_image · garmin<br/>services · updater<br/>files, network"]
     ST ~~~ LB ~~~ BLE ~~~ NET
   end
   UI -- "invoke(cmd, args)" --> L
@@ -62,6 +62,8 @@ sequenceDiagram
 - `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.
 - `render()` runs every tick, so it never queries the DOM directly; it uses cached elements and writes only changed values.
 - `finish()` runs once (`ride.ending`); while it's set, buttons, keys, controllers and new targets are ignored.
+
+For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths.
 
 ## State
 

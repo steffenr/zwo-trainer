@@ -1,6 +1,7 @@
 // Tests may unwrap; production code may not (Cargo.toml enables the lint).
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+mod activity_image;
 mod battery;
 mod ble;
 mod builder;
@@ -256,12 +257,19 @@ fn trash_in_library(app: State<'_, App>, rel: String) -> Res<()> {
 
 fn safe_name(s: &str) -> String {
     let n: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    n.trim_matches('_').chars().take(60).collect()
+    // Leave room under 255 bytes for the timestamp, a collision suffix and .garmin.fit.
+    let mut name: String = n.trim_matches('_').chars().take(60).collect();
+    while name.len() > 200 {
+        name.pop();
+    }
+    name
 }
+
+const ACTIVITY_SUFFIXES: &[&str] = &[".fit", ".garmin.fit", ".png"];
 
 /// First of `base`, `base-2`, `base-3`… for which no `dir/<stem><suffix>` exists yet.
 fn free_stem(dir: &Path, base: &str, suffixes: &[&str]) -> String {
-    let taken = |stem: &str| suffixes.iter().any(|x| dir.join(format!("{stem}{x}")).exists());
+    let taken = |stem: &str| suffixes.iter().any(|x| dir.join(format!("{stem}{x}")).symlink_metadata().is_ok());
     if !taken(base) {
         return base.to_string();
     }
@@ -286,11 +294,10 @@ fn garmin_copy_path(folder: &Path, name: &str, bytes: &[u8]) -> PathBuf {
 /// Write a file completely or not at all: tmp file, fsync, rename (like `state::write_json`).
 fn write_bytes(path: &Path, bytes: &[u8]) -> Res<()> {
     use std::io::Write;
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid file name")?;
-    // dot-prefixed, so FIT sync and folder listings never pick up a half-written file
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
+    // A short, unique file in the same directory avoids following stale temp links.
+    let tmp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let mut f = std::fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
     let res = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         std::fs::rename(&tmp, path)
@@ -326,21 +333,80 @@ fn in_activities(dir: &Path, path: &Path) -> Res<PathBuf> {
 /// Encode a finished ride as FIT and store it with the profile: a generic file
 /// (export) plus a Garmin-flavoured copy for Garmin Connect. Returns { path, garminPath, summary }.
 #[tauri::command]
-async fn save_activity(app: State<'_, App>, ride: fit::Ride) -> Res<Value> {
-    let (bytes, summary) = fit::encode(&ride, fit::Flavor::Generic)?;
-    let (garmin, _) = fit::encode(&ride, fit::Flavor::Garmin)?;
-    let profile = app.store.active_id();
-    let dir = app.store.activities_dir(&profile);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let start = state::iso_from_unix(ride.samples[0].wall / 1000);
-    let base = format!("{}_{}", start[..16].replace([':', 'T'], "-"), safe_name(&ride.name));
-    // two rides started in the same minute must not share (and overwrite) one file
-    let stem = free_stem(&dir, &base, &[".fit", ".garmin.fit"]);
-    let path = dir.join(format!("{stem}.fit"));
-    let gpath = dir.join(format!("{stem}.garmin.fit"));
-    write_bytes(&path, &bytes)?;
-    write_bytes(&gpath, &garmin)?;
-    Ok(json!({ "path": path.display().to_string(), "garminPath": gpath.display().to_string(), "summary": summary }))
+async fn save_activity(window: tauri::WebviewWindow, app: State<'_, App>, ride: fit::Ride) -> Res<Value> {
+    activity_image::main_window(window.label())?;
+    save_fit(&app.store, &ride)
+}
+
+fn save_fit(store: &state::Store, ride: &fit::Ride) -> Res<Value> {
+    let (bytes, summary) = fit::encode(ride, fit::Flavor::Generic)?;
+    let (garmin, _) = fit::encode(ride, fit::Flavor::Garmin)?;
+    // Serialize stem allocation with concurrent recordings and profile deletion.
+    store.read(|doc| {
+        let profile = doc["activeProfile"].as_str().ok_or("Unknown rider")?;
+        let dir = store.checked_activities_dir(profile)?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let start = state::iso_from_unix(ride.samples[0].wall / 1000);
+        let base = format!("{}_{}", start[..16].replace([':', 'T'], "-"), safe_name(&ride.name));
+        // two rides started in the same minute must not share (and overwrite) one file
+        let stem = free_stem(&dir, &base, ACTIVITY_SUFFIXES);
+        let path = dir.join(format!("{stem}.fit"));
+        let gpath = dir.join(format!("{stem}.garmin.fit"));
+        write_bytes(&path, &bytes)?;
+        write_bytes(&gpath, &garmin)?;
+        Ok(json!({ "path": path.display().to_string(), "garminPath": gpath.display().to_string(), "summary": summary }))
+    })?
+}
+
+/// A ride ID is only useful together with the active profile and a local recording.
+#[tauri::command]
+async fn begin_activity_image(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<String> {
+    activity_image::main_window(window.label())?;
+    activity_image::begin(&app.store, &rider_id, &ride_id)
+}
+
+#[tauri::command]
+async fn save_activity_image(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    token: String,
+    png: String,
+) -> Res<()> {
+    use base64::prelude::*;
+    activity_image::main_window(window.label())?;
+    if png.len() > activity_image::MAX_PNG_BYTES.div_ceil(3) * 4 {
+        return Err("Image too large".into());
+    }
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let bytes = BASE64_STANDARD.decode(png).map_err(|_| "Invalid image encoding")?;
+        activity_image::save(&store, &rider_id, &ride_id, &token, &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn read_activity_image(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<String> {
+    use base64::prelude::*;
+    activity_image::main_window(window.label())?;
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || activity_image::read(&store, &rider_id, &ride_id).map(|bytes| BASE64_STANDARD.encode(bytes)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn activity_images(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_ids: Vec<String>,
+) -> Res<std::collections::HashMap<String, activity_image::Status>> {
+    activity_image::main_window(window.label())?;
+    activity_image::available(&app.store, &rider_id, &ride_ids)
 }
 
 /// Save a copy of a stored activity via the native save dialog.
@@ -855,6 +921,10 @@ pub fn run() {
             save_plan,
             pick_zwo_dir,
             save_activity,
+            begin_activity_image,
+            save_activity_image,
+            read_activity_image,
+            activity_images,
             reveal_in_library,
             trash_in_library,
             export_activity,

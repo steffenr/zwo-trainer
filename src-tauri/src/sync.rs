@@ -352,6 +352,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
     let pending = request_icloud_downloads(&pdir);
     let (remote, blocked) = read_remote(&pdir)?;
 
+    let mut deleted = vec![];
     let (writes, ids, mut out) = store.update(|doc| {
         let first_sync = doc["sync"]["lastSync"].is_null();
         // First sync on this Mac and the folder already has riders: drop untouched default
@@ -398,7 +399,9 @@ pub fn run(store: &Store) -> Result<Value, String> {
                 let del_at = r.expect("r_deleted implies a remote profile")["updatedAt"].as_str().unwrap_or("");
                 if let Some(l) = &local {
                     if ts(l) <= del_at && doc["profiles"].as_object().expect("profiles is an object").len() > 1 {
-                        doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id);
+                        if let Some(profile) = doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id) {
+                            deleted.push((id.clone(),profile));
+                        }
                         if !doc["tombstones"].is_object() {
                             doc["tombstones"] = json!({});
                         }
@@ -472,6 +475,10 @@ pub fn run(store: &Store) -> Result<Value, String> {
         Ok((writes, ids, out))
     })?;
 
+    // Only after the profile deletion has been committed successfully.
+    for (id, profile) in deleted {
+        crate::activity_image::remove_deleted(store, &id, &profile);
+    }
     for (id, v) in &writes {
         state::write_json(&pdir.join(format!("{id}.json")), v, false)?;
     }

@@ -28,6 +28,14 @@ Keep credentials per profile in `secrets.json`. Apply owner-only access before r
 
 Preserve both [FIT encodings](../../src-tauri/src/fit.rs), CRC and local message definitions. The Garmin variant identifies as an Edge 500. Store the workout name within 63 bytes. Above 100 steps retain only the name. Power targets use watts plus 1,000.
 
+### Local workout images
+
+[Image storage](../../src-tauri/src/activity_image.rs) resolves a unique history row by rider and ride UUID. Keep its ownership record in `activities/<rider>/<ride UUID>.image.json` on the recording computer. The PNG and the two FIT files share the first free stem across all three extensions. A FIT failure uses the ride UUID with a collision suffix if needed.
+
+Begin while the original rider is active. The pending record authorizes one late save by token after the rider leaves the dialog. Publish the binding before the PNG so an interrupted save cannot expose an unowned image. Keep the token, failure state, PNG and samples out of profile JSON. Sync copies only FIT files. A synced deletion checks the original local record and checksum before removing an internal image.
+
+Check up to 50 local records and file lengths per history request. Verify the checksum and decode the image on open. The 32 MiB local limit accommodates a 2160 × 2700 RGBA image even with poor compression. Linking the already locked `png` decoder into the app may increase binary size, but it checks compressed data and chunk integrity without a custom parser or another image framework.
+
 ### Integrations
 
 [Garmin](../../src-tauri/src/garmin.rs) owns password and MFA entry. Read only the service ticket. Keep IPC restricted to the main window. Preserve the sign-in navigation scheme checks. Host pinning here would also block embedded identity and captcha frames because the handler cannot distinguish them.

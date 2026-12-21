@@ -129,6 +129,15 @@ impl Store {
         self.dir.join("activities").join(profile)
     }
 
+    /// Both path components below the app's data root must be real directories.
+    pub fn checked_activities_dir(&self, profile: &str) -> Result<PathBuf, String> {
+        let dir = self.activities_dir(profile);
+        if !is_profile_id(profile) || self.dir.join("activities").is_symlink() || dir.is_symlink() {
+            return Err("Invalid activities folder".into());
+        }
+        Ok(dir)
+    }
+
     /// Load (and migrate) the whole document: a valid v2 doc with ≥1 profile. A damaged state.json
     /// is moved aside first (`read_json_object`); if that isn't possible this fails, so no write
     /// can replace the rider's data with a fresh profile.
@@ -325,8 +334,8 @@ impl Store {
             }
             Ok(())
         });
-        if is_profile_id(id) {
-            let _ = std::fs::remove_dir_all(self.activities_dir(id));
+        if let Ok(dir) = self.checked_activities_dir(id) {
+            let _ = std::fs::remove_dir_all(dir);
         }
         Ok(out)
     }
