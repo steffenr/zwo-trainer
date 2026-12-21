@@ -61,6 +61,35 @@ impl Tools {
                 &json!({ "type": "object", "properties": {} }),
             ),
             tool(
+                "get_rider_profile",
+                "The active rider: FTP, weight, W/kg, max heart rate, zone boundaries and their watts, \
+                 personal bests, the last five FTP tests, the active plan and the queued next workout.",
+                &json!({ "type": "object", "properties": {} }),
+            ),
+            tool(
+                "list_rides",
+                "Recent rides from the rider's history, newest first: duration ridden, average and normalised \
+                 power, heart rate, cadence, TSS and completion. `doneDuration` is in seconds.",
+                &json!({
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum results (default 20)" },
+                        "since": { "type": "string", "description": "Only rides at or after this ISO date, e.g. '2026-01-01'" },
+                        "plan": { "type": "string", "description": "Only rides of this plan id" }
+                    }
+                }),
+            ),
+            tool(
+                "get_ride_summary",
+                "One ride from the history by its `at` timestamp (from list_rides), plus the planned workout's \
+                 duration and TSS when it is still in the library, and the compliance (ridden TSS / planned TSS in %).",
+                &json!({
+                    "type": "object",
+                    "properties": { "at": { "type": "string", "description": "ISO timestamp of the history entry" } },
+                    "required": ["at"]
+                }),
+            ),
+            tool(
                 "get_plan_progress",
                 "Progress of one plan: done/skipped/total, the next workout and every completed entry. Defaults to the active plan.",
                 &json!({
@@ -77,6 +106,9 @@ impl Tools {
             "get_workout" => self.get_workout(args),
             "list_plans" => self.list_plans(args),
             "get_plan_progress" => self.get_plan_progress(args),
+            "get_rider_profile" => self.get_rider_profile(args),
+            "list_rides" => self.list_rides(args),
+            "get_ride_summary" => self.get_ride_summary(args),
             _ => return Err(CallError::UnknownTool),
         };
         out.map_err(CallError::Failed)
@@ -177,6 +209,99 @@ impl Tools {
             })
             .collect();
         Ok(json!({ "activePlan": profile["activePlan"], "plans": plans }))
+    }
+
+    fn get_rider_profile(&mut self, _args: &Value) -> Result<Value, String> {
+        let p = self.ctx.profile()?;
+        let ftp = p["settings"]["ftp"].as_f64().unwrap_or(250.0);
+        let weight = p["settings"]["weight"].as_f64().unwrap_or(0.0);
+        let zones: Vec<f64> = p["settings"]["zones"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+        let active = match p["activePlan"].as_str() {
+            Some(id) => {
+                let name = self.scan()?.plans.iter().find(|pl| pl.id == id).map(|pl| pl.name.clone());
+                json!({ "id": id, "name": name })
+            }
+            None => Value::Null,
+        };
+        let tests: Vec<Value> = p["tests"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .rev()
+                    .take(5)
+                    .map(|t| {
+                        json!({
+                            "at": t["at"], "protocol": t["protocol"], "ftp": t["ftp"],
+                            "prevFtp": t["prevFtp"], "vo2": t["vo2"], "accepted": t["accepted"],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(json!({
+            "name": p["name"],
+            "ftp": ftp,
+            "weightKg": p["settings"]["weight"],
+            "wPerKg": if weight > 0.0 { json!((ftp / weight * 100.0).round() / 100.0) } else { Value::Null },
+            "maxHr": p["settings"]["maxHr"],
+            "zones": zones,
+            "zoneWatts": zones.iter().map(|z| z * ftp / 100.0).collect::<Vec<f64>>(),
+            "bests": p["settings"]["bests"],
+            "tests": tests,
+            "activePlan": active,
+            "favorites": p["favorites"],
+            "nextWorkout": p["nextWorkout"],
+        }))
+    }
+
+    fn list_rides(&mut self, args: &Value) -> Result<Value, String> {
+        let p = self.ctx.profile()?;
+        let limit = opt_u32(args, "limit")?.map_or(20, |n| n.clamp(1, 200)) as usize;
+        let since = opt_str(args, "since")?;
+        let plan = opt_str(args, "plan")?;
+        let rides: Vec<Value> = p["history"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|h| since.as_ref().is_none_or(|s| h["at"].as_str().is_some_and(|at| at >= s.as_str())))
+                    .filter(|h| plan.as_ref().is_none_or(|pl| h["plan"].as_str() == Some(pl.as_str())))
+                    .take(limit)
+                    .map(|h| {
+                        json!({
+                            "at": h["at"], "title": h["title"], "plan": h["plan"], "doneDuration": h["doneDuration"],
+                            "avgPower": h["avgPower"], "np": h["np"], "avgHr": h["avgHr"], "maxHr": h["maxHr"],
+                            "avgCadence": h["avgCadence"], "tss": h["tss"], "status": h["status"], "completed": h["completed"],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(json!({ "count": rides.len(), "rides": rides }))
+    }
+
+    fn get_ride_summary(&mut self, args: &Value) -> Result<Value, String> {
+        let at = req_str(args, "at")?;
+        let p = self.ctx.profile()?;
+        let history = p["history"].as_array().cloned().unwrap_or_default();
+        let mut out = history.iter().find(|h| h["at"].as_str() == Some(at.as_str())).cloned().ok_or_else(|| {
+            let times: Vec<&str> = history.iter().filter_map(|h| h["at"].as_str()).take(10).collect();
+            format!("Unknown ride: {at}. Available: {}", times.join(", "))
+        })?;
+        // The workout it rode, when it is still in the library, and how the TSS compares.
+        let mut planned = Value::Null;
+        let mut compliance = Value::Null;
+        if let (Some(file), Ok(root)) = (out["file"].as_str(), self.ctx.library_root()) {
+            if let Ok(loaded) = library::load(&root, file) {
+                let tss = zwo::estimate_tss(&loaded.workout.segments);
+                planned = json!({ "duration": loaded.workout.duration, "tss": tss });
+                if let (Some(ridden), true) = (out["tss"].as_f64(), tss > 0) {
+                    compliance = json!((ridden / f64::from(tss) * 100.0).round());
+                }
+            }
+        }
+        out["planned"] = planned;
+        out["compliance"] = compliance;
+        Ok(out)
     }
 
     fn get_plan_progress(&mut self, args: &Value) -> Result<Value, String> {
@@ -299,7 +424,14 @@ mod tests {
             "settings":{{"ftp":250,"weight":68,"maxHr":188,"zones":[55,75,90,105],"zwoDir":"{lib}"}},
             "activePlan":"base-6wk",
             "plans":{{"base-6wk":{{"startedAt":"2026-01-01T00:00:00Z","entries":{{"{F_A}":{{"status":"done","at":"2026-01-02T00:00:00Z"}}}}}}}},
-            "history":[],"tests":[],"favorites":["{F_SOLO}"]}}}}}}"#,
+            "history":[
+              {{"file":"{F_SOLO}","plan":null,"title":"Solo Endurance","at":"2026-01-05T10:00:00Z","doneDuration":2700,
+                "avgPower":180,"np":185,"avgHr":135,"maxHr":150,"avgCadence":88,"tss":70,"status":"done","completed":true}},
+              {{"file":"{F_A}","plan":"base-6wk","title":"Aerobic A","at":"2026-01-03T10:00:00Z","doneDuration":1800,
+                "avgPower":190,"np":200,"avgHr":140,"maxHr":160,"avgCadence":90,"tss":62,"status":"done","completed":true}}
+            ],
+            "tests":[{{"at":"2026-01-01T10:00:00Z","protocol":"ramp","name":"Ramp Test","ftp":250,"prevFtp":240,"vo2":52.1,"accepted":true}}],
+            "favorites":["{F_SOLO}"]}}}}}}"#,
             lib = lib.display()
         );
         std::fs::write(data.join("state.json"), state).unwrap();
@@ -367,6 +499,40 @@ mod tests {
         assert_eq!(r["entries"].as_array().unwrap().len(), 1);
         assert_eq!(r["entries"][0]["file"], F_A);
         assert!(matches!(t.call("get_plan_progress", &json!({ "plan": "nope" })), Err(CallError::Failed(_))));
+    }
+
+    #[test]
+    fn rider_profile_has_zones_and_wkg() {
+        let (d, _l) = fixture("rp");
+        let mut t = tools(d);
+        let p = t.call("get_rider_profile", &json!({})).unwrap();
+        assert_eq!(p["name"], "Lena");
+        assert_eq!(p["ftp"], 250.0);
+        assert_eq!(p["wPerKg"], 3.68);
+        assert_eq!(p["zoneWatts"][0], 137.5);
+        assert_eq!(p["tests"].as_array().unwrap().len(), 1);
+        assert_eq!(p["activePlan"]["id"], "base-6wk");
+        assert_eq!(p["activePlan"]["name"], "Base 6wk");
+        assert_eq!(p["nextWorkout"], Value::Null);
+    }
+
+    #[test]
+    fn rides_filter_and_summary() {
+        let (d, _l) = fixture("rr");
+        let mut t = tools(d);
+        assert_eq!(t.call("list_rides", &json!({})).unwrap()["count"], 2);
+        assert_eq!(t.call("list_rides", &json!({ "since": "2026-01-04" })).unwrap()["count"], 1);
+        assert_eq!(t.call("list_rides", &json!({ "plan": "base-6wk" })).unwrap()["count"], 1);
+        let one = t.call("list_rides", &json!({ "limit": 1 })).unwrap();
+        assert_eq!(one["rides"][0]["title"], "Solo Endurance");
+
+        let r = t.call("get_ride_summary", &json!({ "at": "2026-01-03T10:00:00Z" })).unwrap();
+        assert_eq!(r["title"], "Aerobic A");
+        assert_eq!(r["planned"]["duration"], 1800);
+        assert!(r["planned"]["tss"].as_u64().unwrap() > 0);
+        assert!(r["compliance"].is_number());
+        let e = t.call("get_ride_summary", &json!({ "at": "2000-01-01T00:00:00Z" })).unwrap_err();
+        assert!(matches!(e, CallError::Failed(ref m) if m.contains("2026-01-05T10:00:00Z")));
     }
 
     #[test]
