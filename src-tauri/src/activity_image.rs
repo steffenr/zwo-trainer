@@ -298,6 +298,14 @@ pub fn export(
     if !dst.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("png")) {
         return Ok(Export::Extension);
     }
+    // A cached preview must never recreate an internal PNG. Anchor both
+    // staging and publication to the chosen directory after resolving aliases.
+    let folder = dst.parent().ok_or("Missing destination")?.canonicalize().map_err(|e| e.to_string())?;
+    let managed = store.activities_dir("").canonicalize().map_err(|e| e.to_string())?;
+    if folder.starts_with(managed) {
+        return Err("Choose a folder outside the managed activities directory".into());
+    }
+    let dst = folder.join(dst.file_name().ok_or("Missing destination")?);
     let Ok(bytes) = original(store, rider, ride, cached) else { return Ok(Export::Unavailable) };
     let staged = StagedFile::new(&dst, &bytes)?;
     // An atomic link never overwrites a file, even one created while writing the temporary copy.
@@ -508,6 +516,20 @@ mod tests {
         .unwrap();
         assert_eq!(vanished, Export::Unavailable);
         assert!(!dst.exists());
+
+        let managed = store.activities_dir(&id);
+        let reject = |path: PathBuf| {
+            assert!(export(&store, &id, RIDE, Some(png().to_vec()), |_| Some(path.clone())).is_err());
+            assert!(!path.exists());
+        };
+        reject(managed.join(format!("{RIDE}.png")));
+        reject(managed.join("copy.png"));
+        #[cfg(unix)]
+        {
+            let alias = root.join("alias");
+            std::os::unix::fs::symlink(managed, &alias).unwrap();
+            reject(alias.join("copy.png"));
+        }
 
         let retry = |data| export(&store, &id, RIDE, Some(data), |_| Some(dst.clone()));
         let mut other = vec![];
