@@ -199,14 +199,16 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
 }
 
 /// A shared history path must never select the ride used to authorize a photo.
+pub(crate) fn recorded_fit(store: &Store, rider: &str, ride: &str) -> Option<PathBuf> {
+    let (record, png) = Recording::new(store, rider, ride).ok()?.load().ok()?;
+    record.state.checksum()?;
+    Some(png.with_extension("fit"))
+}
+
 /// Resolve the same FIT variant as the uploader, using the original local image stem.
 pub(crate) fn recorded_time(store: &Store, rider: &str, ride: &str, source: &Path) -> Option<(i64, u32)> {
-    let (record, png) = Recording::new(store, rider, ride).ok()?.load().ok()?;
-    let fit = png.with_extension("fit");
-    if record.state.checksum().is_none() || fit != source {
-        return None;
-    }
-    let twin = png.with_extension("garmin.fit");
+    let fit = recorded_fit(store, rider, ride).filter(|path| path == source)?;
+    let twin = fit.with_extension("garmin.fit");
     let path = match twin.symlink_metadata() {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => fit,
         _ => twin,

@@ -54,10 +54,18 @@ impl Ride<'_> {
         if !(mode.is_null() || matches!(mode.as_str(), Some("auto" | "manual"))) || !secret["oauth1"]["token"].is_string() {
             return None;
         }
-        self.photo_target().filter(|(account, _)| positive(&secret["profileId"]) == Some(*account))
+        // Existing logins may predate the account cache. A manual request
+        // for a synced upload can fetch it before reserving a send.
+        self.photo_target().filter(|(account, _)| {
+            positive(&secret["profileId"]) == Some(*account) || (secret["profileId"].is_null() && self.no_local_upload())
+        })
     }
 
     fn photo_target(&self) -> Option<(i64, i64)> {
+        // Sync may have changed the history path before a local FIT upload.
+        if activity_image::recorded_fit(self.store, self.profile, self.id)? != std::path::Path::new(&self.source) {
+            return None;
+        }
         if self.no_local_upload() {
             return self.synced_target();
         }
@@ -347,6 +355,7 @@ impl Session<'_> {
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
             Ok(authorize(doc, secret)? == (account, activity)
+                && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };
         // Create the reservation without overwriting a competing application's record.

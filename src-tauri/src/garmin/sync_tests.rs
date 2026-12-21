@@ -303,3 +303,69 @@ async fn a_synced_destination_requires_the_original_utc_second_timer_duration_an
         assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT, ACCOUNT, DETAIL], "{field}");
     }
 }
+
+#[tokio::test]
+async fn a_different_fit_after_sync_cannot_receive_the_original_image_even_after_a_local_upload() {
+    let source = Fixture::new(vec![
+        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
+        (200, json!({"profileId":99})),
+        (200, Value::Null),
+        (200, json!({"profileId":99})),
+        (200, detail()),
+        (201, json!({"imageId":IMAGE_ID})),
+    ]);
+    let store = &source.store;
+    let rider = store.active_id();
+    store.set_secret(&rider, "garmin", json!({"oauth1":{"token":"signed-in"},"oauth2":{"accessToken":"synthetic"}})).unwrap();
+    let folder = store.activities_dir(&rider);
+    paused_fit(&source);
+    let token = activity_image::begin(store, &rider, RIDE_ID).unwrap();
+    activity_image::save(store, &rider, RIDE_ID, &token, summary_png()).unwrap();
+    let other: crate::fit::Ride = serde_json::from_value(json!({"name":"Other ride","samples":[{"wall":1792394341999i64}]})).unwrap();
+    let (bytes, _) = crate::fit::encode(&other, crate::fit::Flavor::Garmin).unwrap();
+    std::fs::write(folder.join("other.fit"), bytes).unwrap();
+
+    let mut profile = store.active_profile();
+    profile["history"][0]["fitPath"] = json!(r"C:\Activities\other.fit");
+    profile["updatedAt"] = json!("2099");
+    let cloud = source.dir.join("cloud");
+    let profiles = cloud.join("zwoTrainer/profiles");
+    std::fs::create_dir_all(&profiles).unwrap();
+    std::fs::write(profiles.join(format!("{rider}.json")), json!({"profile":profile}).to_string()).unwrap();
+    store
+        .update(|d| {
+            d["sync"] = json!({"dir":cloud});
+            Ok(())
+        })
+        .unwrap();
+    sync::run(store).unwrap();
+    let mut p = store.active_profile();
+    assert_eq!(p["history"][0]["fitPath"], json!(folder.join("other.fit")));
+    p["history"][0]["garmin"] = source.upload().await;
+    store.save_profile(p).unwrap();
+    assert!(source.session().attach_photo(store, RIDE_ID).await.is_err());
+    assert!(photo_status(store, &rider, &[RIDE_ID.into()]).unwrap().is_empty());
+    assert_eq!(*source.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+}
+
+#[tokio::test]
+async fn an_existing_login_without_a_cached_account_can_verify_on_manual_attachment_only() {
+    for account in [99, 100] {
+        let Devices { a, rider, .. } =
+            Devices::upload_on_b(vec![(200, json!({"profileId":account})), (200, detail()), (201, json!({"imageId":IMAGE_ID}))]).await;
+        let store = &a.store;
+        store.set_secret(&rider, "garmin", json!({"oauth1":{"token":"signed-in"},"oauth2":{"accessToken":"synthetic"}})).unwrap();
+        assert_eq!(photo_status(store, &rider, &[RIDE_ID.into()]).unwrap()[RIDE_ID]["status"], "ready");
+        assert!(a.session().send_photo(store, RIDE_ID, PhotoRequest::Automatic).await.is_err());
+        assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT]);
+        let result = a.session().attach_photo(store, RIDE_ID).await;
+        if account == 99 {
+            assert_eq!(result.unwrap()["imageId"], IMAGE_ID);
+            assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT, ACCOUNT, DETAIL, PHOTO]);
+        } else {
+            assert!(result.is_err());
+            assert!(photo_status(store, &rider, &[RIDE_ID.into()]).unwrap().is_empty());
+            assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT, ACCOUNT]);
+        }
+    }
+}
