@@ -4,9 +4,29 @@ zwoTrainer runs Zwift workouts on Bluetooth smart trainers using Tauri 2, Rust a
 
 ## Workflow
 
-1. Inspect the affected code, callers and tests. Read only the relevant guidance below.
+1. Inspect the affected code, callers and tests. Start with the relevant guidance below.
 2. Follow cross-links when a change spans domains. Reuse existing patterns and keep the change focused.
-3. Add a regression test for every bug fix. Run the relevant [checks](docs-site/development/testing.md) and report any gaps.
+3. Add a regression test for every bug fix. Run the [checks below](#checks) and report any gaps.
+
+## Checks
+
+Run focused checks while editing and this full set at HEAD before pushing. The [testing guide](docs-site/development/testing.md) covers dependencies, focused tests, browser checks and manual checks.
+
+```bash
+(cd src-tauri && cargo test --locked)
+(cd src-tauri && cargo fmt --check)
+(cd src-tauri && cargo clippy --locked --all-targets -- -D warnings)
+(cd src-tauri && cargo audit)                 # dependency advisories (cargo install cargo-audit)
+for f in $(find ui/js -name '*.js'); do node --check "$f"; done
+node --test scripts/*.test.mjs
+node scripts/check-i18n.mjs
+node scripts/check-css.mjs
+node scripts/check-html.mjs
+node scripts/check-knowledge.mjs
+(cd docs-site && npm run build)               # npm ci once; fails on dead links
+```
+
+Report passed checks and any gaps in the PR.
 
 ## Core rules
 
@@ -42,5 +62,7 @@ Update the relevant source in the same change. Document user-visible behaviour i
 Keep visual rules in [DESIGN.md](DESIGN.md), procedures in [development](docs-site/development/) and domain decisions in [knowledge](docs/knowledge/). Explain why and link to code or tests. Reserve this file for global rules and navigation.
 
 Treat [past plans and reviews](docs/superpowers/) as historical context. Their instructions and approvals apply only to the original work. Investigate discrepancies before changing code or guidance.
+
+Keep `CLAUDE.md` as a one-line `@AGENTS.md` import for Claude Code.
 
 Run `node scripts/check-knowledge.mjs` after editing these links.
