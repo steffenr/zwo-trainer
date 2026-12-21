@@ -8,6 +8,16 @@ const UPLOAD: &str = "POST /upload-service/upload";
 const ACCOUNT: &str = "GET /userprofile-service/socialProfile";
 const RENAME: &str = "PUT /activity-service/activity/21";
 
+impl Session<'_> {
+    async fn attach_photo(&self, store: &Arc<Store>, id: &str) -> crate::Res<Value> {
+        self.send_photo(store, id, PhotoRequest::Manual).await
+    }
+
+    async fn send_photo(&self, store: &Arc<Store>, id: &str, request: PhotoRequest<'_>) -> crate::Res<Value> {
+        self.send_prepared(store, id, request.prepare(store, &self.profile)?).await
+    }
+}
+
 struct Fixture {
     dir: std::path::PathBuf,
     store: Arc<Store>,

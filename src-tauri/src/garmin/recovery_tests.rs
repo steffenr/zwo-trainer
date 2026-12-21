@@ -303,3 +303,19 @@ async fn a_late_matching_photo_during_rate_limit_backoff_stops_the_next_send() {
     assert_eq!(fixture.calls.lock().unwrap().iter().filter(|call| *call == PHOTO).count(), 2);
     assert_eq!(store.active_profile()["history"][0]["garmin"]["photo"], result);
 }
+
+#[tokio::test]
+async fn switching_off_during_token_refresh_revokes_the_first_post() {
+    for request in [PhotoRequest::Manual, PhotoRequest::Automatic] {
+        let fixture = recording(send((201, json!({"imageId":IMAGE_ID}))).to_vec(), summary_png()).await;
+        let store = &fixture.store;
+        let mode = |value| store.set_setting("garmin", json!({"mode":value,"autoImage":true,"imageNoticeSeen":true})).unwrap();
+        mode("auto");
+        let pending = request.prepare(store, &store.active_id()).unwrap();
+        // Changes between accepting the IPC request and receiving a fresh bearer.
+        mode("off");
+        mode("auto");
+        assert!(fixture.session().send_prepared(store, RIDE_ID, pending).await.is_err());
+        assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+    }
+}

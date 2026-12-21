@@ -801,6 +801,7 @@ async fn photo_action(
     request: Option<garmin::PhotoRequest<'_>>,
 ) -> Res<Value> {
     activity_image::main_window(window.label())?;
+    let prepared = request.map(|action| action.prepare(store, rider_id)).transpose()?;
     let status = garmin::photo_status(store, rider_id, &[ride_id.into()])?;
     let result = status.get(ride_id).ok_or("Cannot attach Garmin photo")?;
     let allowed = match request {
@@ -813,9 +814,8 @@ async fn photo_action(
     }
     let token = garmin_token(store, rider_id).await?;
     let session = garmin::Session::new(&token, rider_id.into());
-    let outcome = match request {
-        Some(garmin::PhotoRequest::Manual) => session.attach_photo(store, ride_id).await,
-        Some(action) => session.send_photo(store, ride_id, action).await,
+    let outcome = match prepared {
+        Some(action) => session.send_prepared(store, ride_id, action).await,
         None => session.check_photo(store, ride_id).await,
     };
     // A replacement view can have missed the initiating promise. No authorization

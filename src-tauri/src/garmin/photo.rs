@@ -84,10 +84,44 @@ impl Ride<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum PhotoRequest<'a> {
     Manual,
     Automatic,
     Retry(Option<&'a str>),
+}
+
+pub struct PreparedPhoto<'a> {
+    request: PhotoRequest<'a>,
+    permission: Permission,
+}
+
+#[derive(PartialEq)]
+struct Permission {
+    revocation: Option<uuid::Uuid>,
+    choice: Option<u64>,
+}
+
+impl<'a> PhotoRequest<'a> {
+    /// Capture the decision before even a token refresh can yield control.
+    pub fn prepare(self, store: &Store, rider: &str) -> Res<PreparedPhoto<'a>> {
+        let permission = store.read(|doc| self.permission(doc, rider))??;
+        Ok(PreparedPhoto { request: self, permission })
+    }
+
+    fn permission(self, doc: &Value, rider: &str) -> Res<Permission> {
+        let settings = &doc["profiles"][rider]["settings"]["garmin"];
+        let choice = if matches!(self, Self::Automatic) {
+            if settings["imageNoticeSeen"] != true || settings["autoImage"] != true {
+                return Err("Automatic photos not authorized".into());
+            }
+            Some(settings["imageChoiceAt"].as_u64().unwrap_or_default())
+        } else {
+            None
+        };
+        let revocation = doc["photoRevocations"][rider].as_str().and_then(|id| uuid::Uuid::try_parse(id).ok());
+        Ok(Permission { revocation, choice })
+    }
 }
 
 enum Outcome {
@@ -282,11 +316,8 @@ impl Session<'_> {
         Ok(status)
     }
 
-    pub async fn attach_photo(&self, store: &Arc<Store>, id: &str) -> Res<Value> {
-        self.send_photo(store, id, PhotoRequest::Manual).await
-    }
-
-    pub async fn send_photo(&self, store: &Arc<Store>, id: &str, request: PhotoRequest<'_>) -> Res<Value> {
+    pub async fn send_prepared(&self, store: &Arc<Store>, id: &str, prepared: PreparedPhoto<'_>) -> Res<Value> {
+        let request = prepared.request;
         let ride = Ride::resolve(store, &self.profile, id)?;
         let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
             return Ok(json!({"status":"sending"}));
@@ -315,22 +346,14 @@ impl Session<'_> {
             if current.synced_status().is_some() {
                 return Err("Photo already attached".into());
             }
-            let settings = &doc["profiles"][&self.profile]["settings"]["garmin"];
-            if matches!(request, PhotoRequest::Automatic)
-                && (current.no_local_upload()
-                    || settings["imageNoticeSeen"] != true
-                    || !matches!(settings.get("autoImage"), None | Some(Value::Bool(true))))
+            if request.permission(doc, &self.profile)? != prepared.permission
+                || (matches!(request, PhotoRequest::Automatic) && current.no_local_upload())
             {
-                return Err("Automatic photos not authorized".into());
+                return Err("Photo permission changed".into());
             }
-            let (account, activity) = current.permitted(doc, secret).ok_or("Unverified Garmin activity")?;
-            // A new decision during a retry delay only applies to future FIT uploads.
-            let stamp = settings["imageChoiceAt"].as_u64().unwrap_or_default();
-            let choice = matches!(request, PhotoRequest::Automatic).then_some(stamp);
-            let revoked = doc["photoRevocations"][&self.profile].as_str().and_then(|id| uuid::Uuid::try_parse(id).ok());
-            Ok((account, activity, choice, revoked))
+            current.permitted(doc, secret).ok_or_else(|| "Unverified Garmin activity".into())
         };
-        let (account, activity, choice, revoked) = store.read_with_secret(&self.profile, "garmin", authorize)?;
+        let (account, activity) = store.read_with_secret(&self.profile, "garmin", authorize)?;
         if previous.as_ref().is_some_and(|p| (p.account_id, p.activity_id) != (account, activity)) {
             return Err("Garmin activity changed".into());
         }
@@ -370,7 +393,7 @@ impl Session<'_> {
         };
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
-            Ok(authorize(doc, secret)? == (account, activity, choice, revoked)
+            Ok(authorize(doc, secret)? == (account, activity)
                 && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };
