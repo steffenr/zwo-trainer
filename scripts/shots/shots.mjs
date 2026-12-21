@@ -236,4 +236,14 @@ export default [
     viewport: [1400, 1400], scale: 2,
     async run(s) { await s.open(); await s.click('#btn-settings'); await s.click('[data-tab="sync"]'); return '#modal'; },
   },
+  {
+    name: 'garmin-card', about: 'Garmin Connect settings before the first automatic photo',
+    viewport: [1400, 1400], scale: 2,
+    async run(s) {
+      await s.open();
+      await s.click('#btn-settings');
+      await s.click('[data-tab="sync"]');
+      return '#pane-sync .svc:has([data-act=photo-keep])';
+    },
+  },
 ];

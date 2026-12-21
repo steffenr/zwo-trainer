@@ -2,7 +2,7 @@
 
 Open **Ride history** with the calendar icon in the top bar to see your rides, uploads and available files.
 
-<Shot name="history-card" card wide alt="Ride history table: date, workout, duration, average power and heart rate, with Garmin upload marks" />
+<Shot name="history-card" card wide alt="Ride history with FIT and Image buttons for Tempo Surges and confirmation that Garmin attached the photo" />
 
 ## What a row shows
 

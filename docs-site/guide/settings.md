@@ -31,7 +31,7 @@ Settings belong to the current rider unless marked *this computer*.
 
 ## Connections
 
-<Shot name="sync-card" card alt="Settings → Connections tab: profile sync and Garmin Connect" />
+<Shot name="garmin-card" card alt="Garmin Connect settings with automatic workout images checked and a choice to disable or keep them enabled" />
 
 | Setting | Notes |
 |---|---|

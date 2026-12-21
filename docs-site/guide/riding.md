@@ -42,7 +42,7 @@ Keyboard: [Keyboard shortcuts](/reference/keyboard). Controller buttons: [Contro
 
 Ride to the end, or press ⏹ and choose what to do with a partial ride. In a plan, ending early offers **Save as done**, **Count as skipped** or **Discard**.
 
-<Shot name="summary-card" card alt="Ride summary with six statistics, a workout image, a verified Garmin activity, an Intervals.icu upload and the Save .fit button" />
+<Shot name="summary-card" card alt="Tempo Surges ride summary with Preview and Save PNG buttons and an option to attach the photo to a verified Garmin activity" />
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
 
