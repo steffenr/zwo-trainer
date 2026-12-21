@@ -1,6 +1,6 @@
 # Architecture
 
-zwoTrainer is two halves that talk through one narrow channel: a Rust core that owns files, Bluetooth and the network, and a plain-JavaScript interface that owns the screens and the ride loop. This page is the map; [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md) has the full file list and the rules that keep it this way.
+The Rust core owns files, Bluetooth and network access. The plain JavaScript interface owns the screens and the ride loop. [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md) links to implementation guidance by task.
 
 ## The big picture
 
@@ -103,4 +103,15 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 
 ## Commands and events
 
-The full, current list of commands and events, with payloads, is kept in [AGENTS.md → Architecture](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md#architecture), next to the code it describes.
+Check `generate_handler!` and the corresponding command signatures in [lib.rs](https://github.com/steffenr/zwo-trainer/blob/develop/src-tauri/src/lib.rs) for the current IPC surface. Register each new command there. Keep `Result<T, String>` errors short and actionable because the UI displays them directly.
+
+Match event producers to the listeners in [ble.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/ble.js) and [updates.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/updates.js).
+
+| Event | Payload |
+|---|---|
+| `device-status` | Device kind, connection and reconnect state, name, ERG availability and denial warning, or controller count and IDs |
+| `sensor` | Partial readings for power, cadence, speed and heart rate |
+| `battery` | Device kind, ID and level (0–100) |
+| `button` | Button, device and optional alternative action for ERG |
+| `ctrl-raw` | Device and hexadecimal payload |
+| `update-progress` | Downloaded and total bytes, emitted on percentage changes |

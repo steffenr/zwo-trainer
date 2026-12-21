@@ -117,7 +117,7 @@ const targetWord = (v) => (v.kind === 'range' ? `${v.a}–${v.b} W` : v.kind ===
 
 class Ride {
   /** A ride: owns the clock, the target power, recording, auto-pause, controller input and the ride screen.
-   * Lives from startRide() until close(); while it exists nothing else may re-render or block (see AGENTS.md). */
+   * Lives from startRide() until close(); defer unrelated redraws and blocking work (see docs/knowledge/ride.md). */
   constructor(workout, file, planId, test = null, info = workoutInfo(file)) {
     this.test = test;
     this.lowCount = 0;

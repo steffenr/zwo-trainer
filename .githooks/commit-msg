@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enforces the commit subject rules of AGENTS.md ("Commit & PR hygiene"): `type(scope): imperative summary`,
+# Enforces the commit subject rules in docs/knowledge/contributing.md: `type(scope): imperative summary`,
 # no wip/more/"fix review". Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 
@@ -28,7 +28,7 @@ case "${lower%.}" in
     fail "the summary says nothing; name the change." ;;
 esac
 
-# AGENTS.md says "about 72": hard limit 100 (issue references push it over), warning from 73.
+# Hard limit 100 (issue references push it over), warning from 73.
 len=${#subject}
 if [ "$len" -gt 100 ]; then
   fail "the subject is $len characters; keep it to about 72 (hard limit 100)."
