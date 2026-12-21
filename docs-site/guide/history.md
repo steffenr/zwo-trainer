@@ -33,7 +33,7 @@ Rides shorter than 15 minutes aren't uploaded automatically. The summary asks fi
 
 **Image** appears beside **FIT**, or on its own if the FIT save failed. You can close the summary while the image is being created. If creation fails, use **Retry** before leaving the summary. History keeps the original PNG, so changing your FTP, workout, language or theme won't change the image.
 
-Choose **Save PNG** in the preview or ride summary to save an identical copy offline. The system’s **Save As** dialog starts in Downloads when available. The suggested name uses the ride’s local start date, even if you finished after midnight, and a shortened, filename-safe title. For example, `2026-12-20_Threshold-Steps.png`. Keep the `.png` extension and choose an unused name. Cancelling leaves your files untouched.
+Choose **Save PNG** in the preview or ride summary to save an identical copy offline. The system’s **Save As** dialog starts in Downloads when available. The suggested name uses the ride’s local start date, even if you finished after midnight, and a shortened, filename-safe title. For example, `2026-12-20_Threshold-Steps.png`. Keep the `.png` extension and choose an unused name outside the app’s managed activities folder. Cancelling leaves your files untouched.
 
 If zwoTrainer detects a missing or damaged original, it hides **Attach photo to Garmin** and **Retry photo**. If the image is still open, choose **Save PNG** again to copy the image on screen. Once you close it, history can’t recreate a missing image. If saving fails, try another folder. Some drives, including FAT and exFAT, don’t support the file links used to protect existing copies. Save to your computer first and copy the exported PNG to the drive.
 

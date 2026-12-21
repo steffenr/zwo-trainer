@@ -21,7 +21,7 @@ Inside it:
 | `activities/<rider id>/*.fit` | ride files: `*.fit` and `*.garmin.fit` |
 | `activities/<rider id>/*.png` and `*.image.json` | Original workout images and their local records. Keep both when backing up. Profile sync skips these files. |
 
-Local `*.garmin.json` and `*.photo.json` records in the rider's activities folder track Garmin uploads and interrupted attempts. [Profile sync](/how-it-works/sync#upload-a-ride-and-its-photo-from-different-computers) shares verified activity details and successful photo receipts through history.
+Local `*.garmin.json` and `*.photo.json` records in the rider's activities folder track Garmin uploads and interrupted attempts. Each `*.photo.lock` file lets only one app instance check or send that photo at a time. The lock releases automatically when the app exits. The file stays in place. [Profile sync](/how-it-works/sync#upload-a-ride-and-its-photo-from-different-computers) shares verified activity details and successful photo receipts through history.
 
 Your **workouts** stay in your workouts folder. The builder writes to a **My Workouts** subfolder there; plans go into new folders next to it.
 

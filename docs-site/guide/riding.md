@@ -58,7 +58,7 @@ Select the thumbnail or **Preview** to enlarge the image. **Back** or <kbd>Esc</
 
 Use **Save PNG** here or in the preview to [save a copy](/guide/history#workout-images) without a Garmin account or internet access.
 
-The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat any uploads.
+The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat the FIT upload. A photo you already approved can follow once the image is saved.
 
 For rides **under 15 minutes** after rounding to the nearest second, the summary asks once about all automatic destinations. To include a photo on first use, choose **Keep enabled** and wait for **Garmin Connect with photo** before selecting **Upload**. To send just the FIT, select **Upload** while the photo choice is still open.
 

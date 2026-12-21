@@ -24,7 +24,7 @@ flowchart TB
     ST ~~~ LB ~~~ BLE ~~~ NET
   end
   UI -- "invoke(cmd, args)" --> L
-  L -. "events: device-status, sensor,<br/>button, battery, ctrl-raw, update-progress" .-> UI
+  L -. "events: device-status, sensor,<br/>button, battery, ctrl-raw, update-progress,<br/>garmin-photo-changed" .-> UI
   L --> RS
 ```
 
@@ -133,7 +133,7 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 
 Check `generate_handler!` and the corresponding command signatures in [lib.rs](https://github.com/steffenr/zwo-trainer/blob/develop/src-tauri/src/lib.rs) for the current IPC surface. Register each new command there. Keep `Result<T, String>` errors short and actionable because the UI displays them directly.
 
-Match event producers to the listeners in [ble.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/ble.js) and [updates.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/updates.js).
+Match event producers to the listeners in [ble.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/ble.js), [garmin-photo.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/garmin-photo.js) and [updates.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/updates.js).
 
 | Event | Payload |
 |---|---|
@@ -142,4 +142,5 @@ Match event producers to the listeners in [ble.js](https://github.com/steffenr/z
 | `battery` | Device kind, ID and level (0–100) |
 | `button` | Button, device and optional alternative action for ERG |
 | `ctrl-raw` | Device and hexadecimal payload |
+| `garmin-photo-changed` | Rider and ride IDs (`riderId`, `rideId`) for a completed photo operation. The main window queries the current result. |
 | `update-progress` | Downloaded and total bytes, emitted on percentage changes |
