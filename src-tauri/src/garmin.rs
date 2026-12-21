@@ -224,7 +224,61 @@ fn positive(v: &Value) -> Option<i64> {
     v.as_i64().filter(|id| (1..=9_007_199_254_740_991).contains(id))
 }
 
-fn verified(ride: &str, account: i64, activity: i64, basis: &str) -> Value {
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ImportStatus {
+    Direct,
+    Accepted,
+    Duplicate,
+}
+
+struct Import {
+    status: ImportStatus,
+    activity: Option<i64>,
+    owner: Option<i64>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Basis {
+    Direct,
+    Exact,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum Receipt {
+    Pending { start: i64, seconds: u32 },
+    Confirmed { activity: i64, basis: Basis, duplicate: bool },
+}
+
+impl Receipt {
+    fn status(self) -> ImportStatus {
+        match self {
+            Self::Confirmed { duplicate: true, .. } => ImportStatus::Duplicate,
+            Self::Confirmed { basis: Basis::Direct, .. } => ImportStatus::Direct,
+            _ => ImportStatus::Accepted,
+        }
+    }
+
+    fn consistent(self, upload: &Value) -> bool {
+        if upload.is_null() {
+            return true; // Local receipt survived a restart before the UI saved the result.
+        }
+        let status = self.status();
+        if serde_json::from_value::<ImportStatus>(upload["importStatus"].clone()).ok() != Some(status) {
+            return false;
+        }
+        // An accepted import can have an unrelated approximate rename target.
+        match self {
+            Self::Confirmed { activity, .. } if status != ImportStatus::Accepted => {
+                positive(&upload["activityId"]) == Some(activity) && upload["renameActivityId"].is_null()
+            }
+            _ => true,
+        }
+    }
+}
+
+fn verified(ride: &str, account: i64, activity: i64, basis: Basis) -> Value {
     json!({"status":"verified","association":{"rideId": ride,"accountId":account,"activityId":activity,"basis":basis}})
 }
 
@@ -236,9 +290,7 @@ struct Evidence {
     ride: String,
     source: String,
     account: i64,
-    activity: Option<i64>,
-    basis: String,
-    timing: Option<(i64, u32)>,
+    receipt: Receipt,
 }
 
 struct Ride<'a> {
@@ -290,42 +342,50 @@ impl<'a> Ride<'a> {
         {
             return None;
         }
-        match (proof.basis.as_str(), proof.activity, proof.timing) {
-            ("direct" | "exact", Some(id), _) if id > 0 => Some(proof),
-            ("accepted", None, Some((start, duration))) if (0..=u32::MAX as i64 + 631_065_600).contains(&start) && duration > 0 => {
-                Some(proof)
-            }
+        match proof.receipt {
+            Receipt::Confirmed { activity, .. } if activity > 0 => Some(proof),
+            Receipt::Pending { start, seconds } if (0..=u32::MAX as i64 + 631_065_600).contains(&start) && seconds > 0 => Some(proof),
             _ => None,
         }
     }
 
-    /// Persist the upload's owner even if the profile endpoint is temporarily unavailable.
-    /// A duplicate can reuse matching proof, but cannot create or replace it.
-    fn record(&self, result: &Value, kind: &str, activity: Option<i64>, timing: Option<(i64, u32)>) -> Option<Evidence> {
-        let account = positive(&result["owner"])?;
-        let successes = result["successes"].as_array()?.len();
-        let failures = result["failures"].as_array()?.len();
-        match (kind, successes, failures) {
-            ("direct", 1, 0) | ("accepted", 0, 0) => {
-                let proof = Evidence {
-                    profile: self.profile.into(),
-                    ride: self.id.into(),
-                    source: Path::new(&self.source).file_name()?.to_str()?.into(),
-                    account,
-                    activity,
-                    basis: kind.into(),
-                    timing,
-                };
-                self.save(&proof).then_some(proof)
-            }
-            ("duplicate", 0, 1) if activity.is_some() => self.evidence().filter(|p| p.account == account && p.activity == activity),
-            _ => None,
+    /// An unavailable profile can be retried. A contradictory owner or ambiguous response
+    /// invalidates any older receipt, even if the latest activity ID happens to match.
+    fn record(&self, import: &Import, signed_in: Option<i64>, timing: Option<(i64, u32)>) -> Option<Evidence> {
+        let proof = import.owner.filter(|&account| signed_in.is_none_or(|id| id == account)).and_then(|account| {
+            let receipt = match import.status {
+                ImportStatus::Direct => Receipt::Confirmed { activity: import.activity?, basis: Basis::Direct, duplicate: false },
+                ImportStatus::Accepted => {
+                    let (start, seconds) = timing?;
+                    Receipt::Pending { start, seconds }
+                }
+                ImportStatus::Duplicate => {
+                    let prior = self.evidence()?;
+                    let Receipt::Confirmed { activity, basis, .. } = prior.receipt else { return None };
+                    if prior.account != account || Some(activity) != import.activity {
+                        return None;
+                    }
+                    Receipt::Confirmed { activity, basis, duplicate: true }
+                }
+            };
+            Some(Evidence {
+                profile: self.profile.into(),
+                ride: self.id.into(),
+                source: Path::new(&self.source).file_name()?.to_str()?.into(),
+                account,
+                receipt,
+            })
+        });
+        if self.save(proof.as_ref()) {
+            proof
+        } else {
+            None
         }
     }
 
-    fn save(&self, evidence: &Evidence) -> bool {
+    fn save(&self, evidence: Option<&Evidence>) -> bool {
         let path = self.path();
-        let Ok(bytes) = serde_json::to_vec(evidence) else {
+        let Ok(bytes) = serde_json::to_vec(&evidence) else {
             return false;
         };
         // Serialize writes with profile deletion. Never create an activities folder on late completion.
@@ -340,13 +400,12 @@ impl<'a> Ride<'a> {
 
 impl Evidence {
     fn verify(&mut self, ride: &Ride<'_>, activities: Option<&[Value]>) -> Value {
-        if let Some(activity) = self.activity {
-            return verified(ride.id, self.account, activity, &self.basis);
-        }
         let unresolved = json!({"status":"unresolved"});
-        let (Some((start, seconds)), Some(rows)) = (self.timing, activities) else {
-            return unresolved;
+        let (start, seconds) = match self.receipt {
+            Receipt::Confirmed { activity, basis, .. } => return verified(ride.id, self.account, activity, basis),
+            Receipt::Pending { start, seconds } => (start, seconds),
         };
+        let Some(rows) = activities else { return unresolved };
         // A truncated page cannot establish uniqueness.
         if rows.len() >= 100 {
             return unresolved;
@@ -371,12 +430,11 @@ impl Evidence {
         if matches.next().is_some() || row.get("beginTimestamp").is_some_and(|t| t != start * 1000) {
             return unresolved;
         }
-        self.basis = "exact".into();
-        self.activity = Some(id);
-        if !ride.save(self) {
+        self.receipt = Receipt::Confirmed { activity: id, basis: Basis::Exact, duplicate: false };
+        if !ride.save(Some(self)) {
             return unresolved;
         }
-        verified(ride.id, self.account, id, "exact")
+        verified(ride.id, self.account, id, Basis::Exact)
     }
 }
 
@@ -428,10 +486,10 @@ impl<'a> Session<'a> {
         }
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let timing = crate::fit::recorded_time(&bytes);
-        let (kind, mut activity, res) = self.post_fit(path, bytes).await?;
+        let import = self.post_fit(path, bytes).await?;
         let account = if ride.is_some() { self.account().await } else { None };
-        let original = activity;
-        let mut proof = ride.as_ref().and_then(|ride| ride.record(&res, kind, activity, timing));
+        let mut activity = import.activity;
+        let mut proof = ride.as_ref().and_then(|ride| ride.record(&import, account, timing));
         let mut rows = None;
         if activity.is_none() && (start.is_some() && !name.is_empty() || proof.is_some()) {
             for attempt in 0..6 {
@@ -460,7 +518,7 @@ impl<'a> Session<'a> {
             (Some(_), _) => json!({"status":"unresolved"}),
             _ => Value::Null,
         };
-        let rename_id = if original.is_none() { activity } else { None };
+        let rename_id = if import.activity.is_none() { activity } else { None };
         let renamed =
             if let Some(id) = activity.filter(|_| !name.is_empty()) { self.rename(id, name, description).await.is_ok() } else { false };
         let url = activity.map_or_else(
@@ -469,11 +527,11 @@ impl<'a> Session<'a> {
         );
         Ok(json!({
             "activityId": activity, "url": url, "renamed": renamed, "renameActivityId": rename_id,
-            "importStatus": kind, "verification": verification,
+            "importStatus": import.status, "verification": verification,
         }))
     }
 
-    async fn post_fit(&self, path: &Path, bytes: Vec<u8>) -> Result<(&'static str, Option<i64>, Value), String> {
+    async fn post_fit(&self, path: &Path, bytes: Vec<u8>) -> Result<Import, String> {
         let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("ride.fit").replace(".garmin.fit", ".fit");
         let form = reqwest::multipart::Form::new().part(
             "file",
@@ -497,18 +555,23 @@ impl<'a> Session<'a> {
 
         let id = positive(&res["successes"][0]["internalId"]);
         let failure = res["failures"][0]["messages"][0]["content"].as_str().unwrap_or_default();
-        let (kind, activity) = match status {
-            409 => ("duplicate", positive(&res["failures"][0]["internalId"])),
-            200..=202 if id.is_some() => ("direct", id),
+        let (kind, activity, successes, failures) = match status {
+            409 => (ImportStatus::Duplicate, positive(&res["failures"][0]["internalId"]), 0, 1),
+            200..=202 if id.is_some() => (ImportStatus::Direct, id, 1, 0),
             200..=202 if failure.to_lowercase().contains("duplicate") || res["failures"][0]["messages"][0]["code"] == 202 => {
-                ("duplicate", positive(&res["failures"][0]["internalId"]))
+                (ImportStatus::Duplicate, positive(&res["failures"][0]["internalId"]), 0, 1)
             }
             200..=202 if !failure.is_empty() => return Err(format!("Garmin: {failure}")),
-            200..=202 => ("accepted", None),
+            200..=202 => (ImportStatus::Accepted, None, 0, 0),
             401 | 403 => return Err("Garmin session expired — please sign in to Garmin again".into()),
             s => return Err(format!("Garmin upload failed ({s}) {failure}")),
         };
-        Ok((kind, activity, v["detailedImportResult"].clone()))
+        // Preserve the FIT result and link even when there is no unique owner evidence.
+        let owner = positive(&res["owner"]).filter(|_| {
+            res["successes"].as_array().is_some_and(|s| s.len() == successes)
+                && res["failures"].as_array().is_some_and(|f| f.len() == failures)
+        });
+        Ok(Import { status: kind, activity, owner })
     }
 
     /// Give an uploaded activity the workout's name (and a short description). Garmin derives
@@ -540,25 +603,13 @@ impl<'a> Session<'a> {
         let Some(mut evidence) = ride.evidence() else {
             return Ok(json!({"status":"unresolved"}));
         };
-        // An older receipt must never verify a different subsequent import.
-        if !ride.upload.is_null() {
-            let consistent = match ride.upload["importStatus"].as_str() {
-                Some("direct" | "duplicate") => {
-                    evidence.activity.is_some()
-                        && positive(&ride.upload["activityId"]) == evidence.activity
-                        && ride.upload["renameActivityId"].is_null()
-                }
-                Some("accepted") => evidence.basis == "accepted" || evidence.basis == "exact",
-                _ => false,
-            };
-            if !consistent {
-                return Ok(json!({"status":"unresolved"}));
-            }
-        }
-        if self.account().await != Some(evidence.account) {
+        if !evidence.receipt.consistent(&ride.upload) || self.account().await != Some(evidence.account) {
             return Ok(json!({"status":"unresolved"}));
         }
-        let rows = if evidence.activity.is_none() { self.search(evidence.timing).await } else { None };
+        let rows = match evidence.receipt {
+            Receipt::Pending { start, seconds } => self.search(Some((start, seconds))).await,
+            Receipt::Confirmed { .. } => None,
+        };
         Ok(evidence.verify(&ride, rows.as_deref()))
     }
 

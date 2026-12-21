@@ -27,7 +27,9 @@ impl Fixture {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(&stream);
                 let mut request = String::new();
-                reader.read_line(&mut request).unwrap();
+                if reader.read_line(&mut request).unwrap() == 0 {
+                    return;
+                }
                 requests.lock().unwrap().push(request.split(" HTTP").next().unwrap().into());
                 let mut length = 0;
                 for line in reader.by_ref().lines() {
@@ -68,6 +70,8 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
+        // Wake a waiting server when verification rejected a receipt without a profile lookup.
+        let _ = std::net::TcpStream::connect(self.endpoint.trim_start_matches("http://"));
         std::fs::remove_dir_all(&self.dir).unwrap();
     }
 }
@@ -227,4 +231,40 @@ async fn recheck_needs_original_upload_and_matching_account_and_cannot_reuse_pro
     fixture.store.save_profile(profile).unwrap();
     assert_eq!(session.check_activity(&fixture.store, RIDE_ID).await.unwrap()["status"], "unresolved");
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, ACCOUNT]);
+}
+
+#[tokio::test]
+async fn recheck_after_restart_requires_consistent_upload_and_duplicate_ownership() {
+    let direct = json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}});
+    let duplicate = |owner: Value| json!({"detailedImportResult":{"owner":owner,"successes":[],"failures":[{"internalId":21}]}});
+    // A prior direct receipt for the very same activity must not rescue a contradictory upload.
+    for (status, import, signed_in, expected) in [
+        (201, direct.clone(), json!(98), "unresolved"),
+        (409, duplicate(json!(98)), json!(98), "unresolved"),
+        (409, duplicate(json!(99)), json!(98), "unresolved"),
+        (409, duplicate(Value::Null), Value::Null, "unresolved"),
+        (409, duplicate(json!(99)), Value::Null, "verified"),
+    ] {
+        let fixture = Fixture::new(vec![
+            (201, direct.clone()),
+            (200, json!({"profileId":99})),
+            (200, Value::Null),
+            (status, import),
+            (200, json!({"profileId":signed_in})),
+            (200, Value::Null),
+            (200, json!({"profileId":99})),
+        ]);
+        assert_eq!(fixture.upload().await["verification"]["status"], "verified");
+        let mut profile = fixture.store.active_profile();
+        profile["history"][0]["garmin"] = fixture.upload().await;
+        assert_eq!(profile["history"][0]["garmin"]["verification"]["status"], "unresolved");
+        fixture.store.save_profile(profile).unwrap();
+        let reopened = Store::new(&fixture.dir);
+        assert_eq!(fixture.session().check_activity(&reopened, RIDE_ID).await.unwrap()["status"], expected);
+        let mut calls = vec![UPLOAD, ACCOUNT, RENAME, UPLOAD, ACCOUNT, RENAME];
+        if expected == "verified" {
+            calls.push(ACCOUNT);
+        }
+        assert_eq!(*fixture.calls.lock().unwrap(), calls);
+    }
 }
