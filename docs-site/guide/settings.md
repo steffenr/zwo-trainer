@@ -37,6 +37,7 @@ Settings belong to the current rider unless marked *this computer*.
 |---|---|
 | **Profile sync** | iCloud Drive, Dropbox, Nextcloud or another folder; **Sync now**. See [Profile sync](/how-it-works/sync). |
 | **Garmin Connect** | sign in, upload mode (Off, Manual, Automatic), manual FIT import folder (*this computer*). See [Garmin](/connections/garmin). |
+| **Attach workout image automatically** | Checked by default in this fork. Choose **Keep enabled** or **Disable** before the first [automatic Garmin photo](/connections/garmin#attach-a-workout-photo). Changes save immediately for this rider. **Off** makes the checkbox inactive. |
 | **Strava** | a note on how rides reach Strava. See [Strava](/connections/strava). |
 | **More platforms** | Intervals.icu API key and upload mode; COROS import button. See [Intervals.icu and COROS](/connections/intervals-coros). |
 
