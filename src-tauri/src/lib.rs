@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -766,15 +766,62 @@ async fn activity_photo_status(
 }
 
 #[tauri::command]
-async fn attach_garmin_photo(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<Value> {
+async fn attach_garmin_photo(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    automatic: Option<bool>,
+) -> Res<Value> {
+    let request = if automatic == Some(true) { garmin::PhotoRequest::Automatic } else { garmin::PhotoRequest::Manual };
+    photo_action(&window, &app.store, &rider_id, &ride_id, Some(request)).await
+}
+
+#[tauri::command]
+async fn check_garmin_photo(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<Value> {
+    photo_action(&window, &app.store, &rider_id, &ride_id, None).await
+}
+
+#[tauri::command]
+async fn retry_garmin_photo(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    review: Option<String>,
+) -> Res<Value> {
+    photo_action(&window, &app.store, &rider_id, &ride_id, Some(garmin::PhotoRequest::Retry(review.as_deref()))).await
+}
+
+async fn photo_action(
+    window: &tauri::WebviewWindow,
+    store: &Arc<state::Store>,
+    rider_id: &str,
+    ride_id: &str,
+    request: Option<garmin::PhotoRequest<'_>>,
+) -> Res<Value> {
     activity_image::main_window(window.label())?;
-    let status = garmin::photo_status(&app.store, &rider_id, std::slice::from_ref(&ride_id))?;
-    let result = status.get(&ride_id).ok_or("Cannot attach Garmin photo")?;
-    if result["status"] != "ready" {
+    let status = garmin::photo_status(store, rider_id, &[ride_id.into()])?;
+    let result = status.get(ride_id).ok_or("Cannot attach Garmin photo")?;
+    let allowed = match request {
+        Some(garmin::PhotoRequest::Retry(None)) => matches!(result["status"].as_str(), Some("failed" | "login" | "denied")),
+        Some(garmin::PhotoRequest::Retry(Some(_))) | None => result["status"] == "unknown",
+        _ => result["status"] == "ready",
+    };
+    if !allowed || result["blocked"] == true {
         return Ok(result.clone());
     }
-    let token = garmin_token(&app.store, &rider_id).await?;
-    garmin::Session::new(&token, rider_id).attach_photo(&app.store, &ride_id).await
+    let token = garmin_token(store, rider_id).await?;
+    let session = garmin::Session::new(&token, rider_id.into());
+    let outcome = match request {
+        Some(garmin::PhotoRequest::Manual) => session.attach_photo(store, ride_id).await,
+        Some(action) => session.send_photo(store, ride_id, action).await,
+        None => session.check_photo(store, ride_id).await,
+    };
+    // A replacement view can have missed the initiating promise. No authorization
+    // tokens or image data travel with the notification.
+    let _ = window.emit("garmin-photo-changed", json!({"riderId":rider_id,"rideId":ride_id}));
+    outcome
 }
 
 async fn garmin_token(store: &state::Store, profile: &str) -> Res<String> {
@@ -1027,6 +1074,8 @@ pub fn run() {
             garmin_check_activity,
             activity_photo_status,
             attach_garmin_photo,
+            check_garmin_photo,
+            retry_garmin_photo,
             keep_awake,
             ride_window,
             ride_window_bar,

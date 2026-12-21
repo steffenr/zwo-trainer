@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const PHOTO_LIMIT: usize = 10_000_000;
 
@@ -13,17 +14,33 @@ const PHOTO_LIMIT: usize = 10_000_000;
 // guard across both ownership checks and the POST, never the mutex itself.
 static SENDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-struct Sending(PathBuf);
+struct Sending {
+    path: PathBuf,
+    _lock: std::fs::File,
+}
 
 impl Sending {
-    fn begin(path: PathBuf) -> Option<Self> {
-        SENDING.lock().expect("photo lock").insert(path.clone()).then(|| Self(path))
+    fn begin(path: PathBuf) -> Res<Option<Self>> {
+        // The reservation itself is replaced on retry, so lock a stable neighbour
+        // across application instances. The OS releases this lock after a crash.
+        let name = path.with_extension("lock");
+        if name.is_symlink() {
+            return Err("Invalid photo lock".into());
+        }
+        let file = std::fs::File::options().create(true).truncate(false).write(true).open(name).map_err(|e| e.to_string())?;
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+            Ok(()) => (),
+        }
+        SENDING.lock().expect("photo lock").insert(path.clone());
+        Ok(Some(Self { path, _lock: file }))
     }
 }
 
 impl Drop for Sending {
     fn drop(&mut self) {
-        SENDING.lock().expect("photo lock").remove(&self.0);
+        SENDING.lock().expect("photo lock").remove(&self.path);
     }
 }
 
@@ -48,6 +65,27 @@ impl Ride<'_> {
     }
 }
 
+pub enum PhotoRequest<'a> {
+    Manual,
+    Automatic,
+    Retry(Option<&'a str>),
+}
+
+enum Outcome {
+    Uploaded(String),
+    Unknown(Option<String>),
+    Retry(u64),
+    Rejected(Failure),
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Failure {
+    Failed,
+    Login,
+    Denied,
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Photo {
@@ -56,6 +94,9 @@ struct Photo {
     account_id: i64,
     activity_id: i64,
     image_id: Option<String>,
+    failure: Option<Failure>,
+    candidate: Option<String>,
+    review: Option<String>,
     at: String,
 }
 
@@ -65,8 +106,32 @@ fn image_id(id: &str) -> bool {
 
 impl Photo {
     fn status(&self) -> Value {
+        if let Some(reason) = self.failure {
+            return json!({"status": reason});
+        }
         let status = if self.image_id.as_deref().is_some_and(image_id) { "confirmed" } else { "unknown" };
         json!({"status":status, "rideId":self.ride_id, "accountId":self.account_id, "activityId":self.activity_id, "imageId":self.image_id,"at":self.at})
+    }
+
+    fn reconcile(&mut self, detail: &Value) -> bool {
+        let Some(id) = &self.candidate else { return false };
+        if !detail["metadataDTO"]["activityImages"].as_array().is_some_and(|images| images.iter().any(|img| img["imageId"] == *id)) {
+            return false;
+        }
+        self.image_id = self.candidate.take();
+        self.review = None;
+        true
+    }
+
+    fn publish(&self, ride: &Ride<'_>) -> Res<Value> {
+        let saved = self.stage(ride)?;
+        ride.store.read(|doc| -> Res<()> {
+            if doc["profiles"][ride.profile].is_null() || Self::load(ride)?.is_none() {
+                return Err("Ride removed".into());
+            }
+            saved.publish()
+        })??;
+        Ok(self.status())
     }
 
     fn stage(&self, ride: &Ride<'_>) -> Res<StagedFile> {
@@ -85,6 +150,7 @@ impl Photo {
             || photo.ride_id != ride.id
             || photo.activity_id <= 0
             || photo.account_id <= 0
+            || photo.candidate.as_deref().is_some_and(|id| !image_id(id))
             || photo.image_id.as_deref().is_some_and(|id| !image_id(id))
         {
             return Err("Invalid photo record".into());
@@ -104,7 +170,11 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
                 return Some((id.clone(), json!({"status":"sending"})));
             }
             if let Some(photo) = Photo::load(&ride).ok()? {
-                return Some((id.clone(), photo.status()));
+                let mut status = photo.status();
+                if photo.image_id.is_none() && ride.permitted(doc, secret) != Some((photo.account_id, photo.activity_id)) {
+                    status["blocked"] = json!(true);
+                }
+                return Some((id.clone(), status));
             }
             ride.permitted(doc, secret)?;
             let bytes = activity_image::local_size(store, &doc["profiles"][rider], rider, id)?;
@@ -116,43 +186,92 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
 }
 
 impl Session<'_> {
-    async fn owns_activity(&self, store: &Store, account: i64, activity: i64) -> bool {
+    async fn activity_detail(&self, store: &Arc<Store>, _ride: &Ride<'_>, account: i64, activity: i64) -> Option<Value> {
         if self.account(store).await != Some(account) {
-            return false;
+            return None;
         }
-        let Ok(response) = self
+        let response = self
             .client
             .get(format!("{}/activity-service/activity/{activity}", self.base))
             .bearer_auth(self.token)
-            .timeout(std::time::Duration::from_secs(8))
+            .timeout(Duration::from_secs(8))
             .send()
             .await
-        else {
-            return false;
-        };
+            .ok()?;
         if !response.status().is_success() {
-            return false;
+            return None;
         }
-        let Ok(detail) = response.json::<Value>().await else { return false };
-        positive(&detail["activityId"]) == Some(activity) && positive(&detail["userProfileId"]) == Some(account)
+        let detail = response.json::<Value>().await.ok()?;
+        (positive(&detail["activityId"]) == Some(activity) && positive(&detail["userProfileId"]) == Some(account)).then_some(detail)
+    }
+
+    pub async fn check_photo(&self, store: &Arc<Store>, id: &str) -> Res<Value> {
+        let ride = Ride::resolve(store, &self.profile, id)?;
+        let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
+            return Ok(json!({"status":"sending"}));
+        };
+        let mut photo = Photo::load(&ride)?.ok_or("Unknown attempt")?;
+        if photo.image_id.is_some() || photo.failure.is_some() {
+            return Ok(photo.status());
+        }
+        let target = (photo.account_id, photo.activity_id);
+        store.read_with_secret(&self.profile, "garmin", |doc, secret| {
+            if secret["oauth2"]["accessToken"] != self.token || ride.permitted(doc, secret) != Some(target) {
+                return Err("Unverified Garmin activity".into());
+            }
+            Ok(())
+        })?;
+        let detail = self.activity_detail(store, &ride, target.0, target.1).await.ok_or("Cannot check Garmin photos")?;
+        if photo.reconcile(&detail) {
+            return photo.publish(&ride);
+        }
+        // Give this check a single-use token. A stale dialog cannot confirm absence
+        // for an unrelated attempt, even if a second response was lost too.
+        photo.review = Some(uuid::Uuid::new_v4().to_string());
+        let mut status = photo.publish(&ride)?;
+        status["review"] = json!(photo.review);
+        Ok(status)
     }
 
     pub async fn attach_photo(&self, store: &Arc<Store>, id: &str) -> Res<Value> {
+        self.send_photo(store, id, PhotoRequest::Manual).await
+    }
+
+    pub async fn send_photo(&self, store: &Arc<Store>, id: &str, request: PhotoRequest<'_>) -> Res<Value> {
         let ride = Ride::resolve(store, &self.profile, id)?;
-        let Some(_sending) = Sending::begin(ride.photo_path()?) else {
+        let Some(_sending) = Sending::begin(ride.photo_path()?)? else {
             return Ok(json!({"status":"sending"}));
         };
-        if let Some(photo) = Photo::load(&ride)? {
-            return Ok(photo.status());
+        let mut previous = Photo::load(&ride)?;
+        if let Some(photo) = &previous {
+            let retry = match request {
+                PhotoRequest::Retry(Some(token)) => photo.review.as_deref() == Some(token),
+                PhotoRequest::Retry(None) => photo.failure.is_some(),
+                _ => false,
+            };
+            if !retry || photo.image_id.is_some() {
+                return Ok(photo.status());
+            }
+        } else if matches!(request, PhotoRequest::Retry(_)) {
+            return Err("Unknown attempt".into());
         }
         let authorize = |doc: &Value, secret: &Value| -> Res<_> {
             if secret["oauth2"]["accessToken"] != self.token {
                 return Err("Garmin sign-in changed".into());
             }
-            let current = Ride::from_doc(store, &self.profile, id, doc)?;
+            let settings = &doc["profiles"][&self.profile]["settings"]["garmin"];
+            if matches!(request, PhotoRequest::Automatic)
+                && (settings["imageNoticeSeen"] != true || !matches!(settings.get("autoImage"), None | Some(Value::Bool(true))))
+            {
+                return Err("Automatic photos not authorized".into());
+            }
+            let current = Ride::from_record(store, &self.profile, id, doc)?;
             current.permitted(doc, secret).ok_or_else(|| "Unverified Garmin activity".into())
         };
         let (account, activity) = store.read_with_secret(&self.profile, "garmin", authorize)?;
+        if previous.as_ref().is_some_and(|p| (p.account_id, p.activity_id) != (account, activity)) {
+            return Err("Garmin activity changed".into());
+        }
         let bytes = {
             let (store, profile, id) = (store.clone(), self.profile.clone(), id.to_owned());
             tokio::task::spawn_blocking(move || activity_image::read(&store, &profile, &id))
@@ -162,8 +281,11 @@ impl Session<'_> {
         if bytes.len() > PHOTO_LIMIT {
             return Ok(json!({"status":"oversize"}));
         }
-        if !self.owns_activity(store, account, activity).await {
-            return Err("Unverified Garmin activity".into());
+        let detail = self.activity_detail(store, &ride, account, activity).await.ok_or("Unverified Garmin activity")?;
+        if let Some(photo) = &mut previous {
+            if photo.reconcile(&detail) {
+                return photo.publish(&ride);
+            }
         }
         let mut photo = Photo {
             rider_id: self.profile.clone(),
@@ -171,6 +293,9 @@ impl Session<'_> {
             account_id: account,
             activity_id: activity,
             image_id: None,
+            failure: None,
+            candidate: None,
+            review: None,
             at: crate::state::now_iso(),
         };
         let staged = photo.stage(&ride)?;
@@ -181,24 +306,39 @@ impl Session<'_> {
             {
                 return Err("Garmin activity changed".into());
             }
-            std::fs::hard_link(&staged.tmp, ride.photo_path()?).map_err(|_| "Cannot reserve photo upload".into())
+            if previous.is_some() {
+                staged.publish()
+            } else {
+                std::fs::hard_link(&staged.tmp, ride.photo_path()?).map_err(|_| "Cannot reserve photo upload".into())
+            }
         })?;
-        drop(staged);
-        if let Some(image) = self.post_photo(activity, bytes).await {
-            photo.image_id = Some(image);
-            photo.at = crate::state::now_iso();
-            let saved = photo.stage(&ride)?;
-            store.read(|doc| -> Res<()> {
-                if doc["profiles"][&self.profile].is_null() || Photo::load(&ride)?.is_none() {
-                    return Err("Ride removed".into());
+        // Keep the reservation through the entire job. A crash during a delay is
+        // conservative too. Restart never resumes a POST.
+        for delay in [2, 5, 0] {
+            match self.post_photo(activity, bytes.clone()).await {
+                Outcome::Uploaded(image) => photo.image_id = Some(image),
+                Outcome::Unknown(None) => return Ok(photo.status()),
+                Outcome::Unknown(candidate) => photo.candidate = candidate,
+                Outcome::Rejected(reason) => photo.failure = Some(reason),
+                Outcome::Retry(wait) if delay > 0 => {
+                    tokio::time::sleep(Duration::from_secs(delay.max(wait))).await;
+                    let authorized = || store.read_with_secret(&self.profile, "garmin", authorize).ok() == Some((account, activity));
+                    if authorized() && self.activity_detail(store, &ride, account, activity).await.is_some() && authorized() {
+                        continue;
+                    }
+                    photo.failure = Some(Failure::Failed);
                 }
-                saved.publish()
-            })??;
+                Outcome::Retry(_) => photo.failure = Some(Failure::Failed),
+            }
+            break;
         }
-        Ok(photo.status())
+        photo.at = crate::state::now_iso();
+        // The POST may have succeeded even if publication failed. Report the
+        // durable reservation to the UI, exactly as reopening history would.
+        photo.publish(&ride).or_else(|error| Photo::load(&ride)?.map(|p| p.status()).ok_or(error))
     }
 
-    async fn post_photo(&self, activity: i64, bytes: Vec<u8>) -> Option<String> {
+    async fn post_photo(&self, activity: i64, bytes: Vec<u8>) -> Outcome {
         let file = reqwest::multipart::Part::bytes(bytes).file_name("workout.png").mime_str("image/png").expect("valid image type");
         let response = self
             .client
@@ -206,15 +346,35 @@ impl Session<'_> {
             .bearer_auth(self.token)
             .multipart(reqwest::multipart::Form::new().part("file", file))
             .send()
-            .await
-            .ok()?;
-        if !response.status().is_success() {
-            return None;
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(error) if error.is_connect() => return Outcome::Retry(0),
+            Err(_) => return Outcome::Unknown(None),
+        };
+        match response.status().as_u16() {
+            429 => {
+                // Don't guess at non-numeric Retry-After values or keep long-lived jobs.
+                let wait =
+                    response.headers().get(reqwest::header::RETRY_AFTER).map_or(Some(0), |value| value.to_str().ok()?.parse::<u64>().ok());
+                return wait.filter(|s| *s <= 300).map_or(Outcome::Rejected(Failure::Failed), Outcome::Retry);
+            }
+            401 => return Outcome::Rejected(Failure::Login),
+            403 => return Outcome::Rejected(Failure::Denied),
+            408 => return Outcome::Unknown(None),
+            400..=499 => return Outcome::Rejected(Failure::Failed),
+            200..=299 | 500..=599 => (),
+            _ => return Outcome::Unknown(None),
         }
-        let result = response.json::<Value>().await.ok()?;
+        let success = response.status().is_success();
+        let Ok(result) = response.json::<Value>().await else { return Outcome::Unknown(None) };
         if result.get("activityId").is_some_and(|id| positive(id) != Some(activity)) {
-            return None;
+            return Outcome::Unknown(None);
         }
-        result["imageId"].as_str().filter(|id| image_id(id)).map(str::to_owned)
+        let candidate = result["imageId"].as_str().filter(|id| image_id(id)).map(str::to_owned);
+        match candidate {
+            Some(id) if success => Outcome::Uploaded(id),
+            _ => Outcome::Unknown(candidate),
+        }
     }
 }

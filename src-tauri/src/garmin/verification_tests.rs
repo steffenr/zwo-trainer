@@ -52,8 +52,10 @@ impl Fixture {
                 if status == 0 {
                     continue;
                 } // Simulate losing the response after the full request.
+                let retry = data["retryAfter"].as_str().map_or_else(String::new, |s| format!("Retry-After: {s}\r\n"));
                 let body = data.to_string();
-                write!(stream, "HTTP/1.1 {status} Response\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+                write!(stream, "HTTP/1.1 {status} Response\r\n{retry}Connection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+                    .unwrap();
             }
         });
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
@@ -479,3 +481,6 @@ async fn manual_photo_rejects_redirected_identity_even_with_matching_fields() {
     assert!(fixture.session().attach_photo(&fixture.store, RIDE_ID).await.is_err());
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT]);
 }
+
+#[path = "recovery_tests.rs"]
+mod recovery_tests;
