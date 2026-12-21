@@ -17,6 +17,14 @@ pub fn default_zwo_dir() -> String {
         .map_or_else(|| "zwo".into(), |d| d.join("zwo").display().to_string())
 }
 
+/// The app's data directory without a running app: Tauri's `app_data_dir()` is the platform data
+/// dir plus the bundle identifier. Keep in sync with `identifier` in `tauri.conf.json`.
+pub const APP_IDENTIFIER: &str = "dev.steffenr.zwotrainer";
+
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_IDENTIFIER)
+}
+
 fn default_settings() -> Value {
     json!({
         "ftp": 250,
@@ -227,6 +235,22 @@ impl Store {
         let doc = self.load_or_fresh();
         let a = doc["activeProfile"].as_str().unwrap_or_default().to_string();
         doc["profiles"][a].clone()
+    }
+
+    /// A rider by id (exact) or name (case-insensitive), e.g. for the MCP server's `--profile`.
+    pub fn profile(&self, id_or_name: &str) -> Result<Value, String> {
+        self.read(|doc| {
+            let profiles = doc["profiles"].as_object().cloned().unwrap_or_default();
+            if let Some(p) = profiles.values().find(|p| p["id"] == id_or_name) {
+                return Ok(p.clone());
+            }
+            let wanted = id_or_name.to_lowercase();
+            profiles
+                .values()
+                .find(|p| p["name"].as_str().is_some_and(|n| n.to_lowercase() == wanted))
+                .cloned()
+                .ok_or_else(|| format!("Unknown rider: {id_or_name}"))
+        })?
     }
 
     /// Automatic updates are on unless the rider turned them off: the root `updates` key is
@@ -557,6 +581,24 @@ mod tests {
         assert_eq!(a["profiles"].as_array().unwrap().len(), 1);
         assert_eq!(a["profile"]["settings"]["ftp"], 250);
         assert_eq!(a["profile"]["settings"]["mode"], "plans");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn data_dir_ends_with_identifier() {
+        assert!(default_data_dir().ends_with(APP_IDENTIFIER));
+    }
+
+    #[test]
+    fn profile_by_id_and_name() {
+        let dir = tmp("profile-lookup");
+        let s = Store::new(&dir);
+        let a = s.app_state();
+        let id = a["activeProfile"].as_str().unwrap().to_string();
+        let name = a["profile"]["name"].as_str().unwrap().to_string();
+        assert_eq!(s.profile(&id).unwrap()["id"], id.as_str());
+        assert_eq!(s.profile(&name).unwrap()["id"], id.as_str());
+        assert!(s.profile("nobody").unwrap_err().contains("nobody"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
