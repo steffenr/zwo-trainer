@@ -1,5 +1,5 @@
 //! Original summary PNGs and their local ownership records. Only FITs participate in file sync.
-use crate::{state::Store, write_bytes, Res};
+use crate::{state::Store, Res, StagedFile};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -40,7 +40,17 @@ struct Record {
 #[derive(Serialize, Deserialize)]
 enum ImageState {
     Pending { token: String },
+    Publishing { token: String, length: u64, checksum: [u8; 20] },
     Saved { length: u64, checksum: [u8; 20] },
+}
+
+impl ImageState {
+    fn checksum(&self) -> Option<[u8; 20]> {
+        match self {
+            Self::Pending { .. } => None,
+            Self::Publishing { checksum, .. } | Self::Saved { checksum, .. } => Some(*checksum),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -135,33 +145,51 @@ pub fn begin(store: &Store, rider: &str, ride: &str) -> Res<String> {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let token = Uuid::new_v4().to_string();
         let record = Record { rider: rider.into(), ride: ride.into(), stem, state: ImageState::Pending { token: token.clone() } };
-        write_record(&paths, &record)?;
+        stage_record(&paths, &record)?.publish()?;
         Ok(token)
     })?
 }
 
-fn write_record(paths: &Recording, record: &Record) -> Res<()> {
-    write_bytes(&paths.record, &serde_json::to_vec(record).map_err(|e| e.to_string())?)
+fn stage_record(paths: &Recording, record: &Record) -> Res<StagedFile> {
+    StagedFile::new(&paths.record, &serde_json::to_vec(record).map_err(|e| e.to_string())?)
 }
 
 pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -> Res<()> {
     validate(bytes)?;
     // Detect accidental replacement by another valid PNG, including a reused FIT stem.
     let checksum = Sha1::digest(bytes).into();
-    store.read(|doc| {
+    let authorize = |doc: &Value| -> Res<_> {
         let (paths, _) = Recording::from_history(store, &doc["profiles"][rider], rider, ride)?;
-        let (mut record, png) = paths.load()?;
-        if !matches!(&record.state, ImageState::Pending { token: expected } if expected == token) || png.symlink_metadata().is_ok() {
+        let (record, png) = paths.load()?;
+        let authorized = match &record.state {
+            ImageState::Pending { token: expected } | ImageState::Publishing { token: expected, .. } => expected == token,
+            ImageState::Saved { .. } => false,
+        };
+        if !authorized || !png.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
             return Err("Invalid image write".into());
         }
-        // Publish the immutable PNG last. No crash can leave a completed file without its binding.
-        let pending = std::mem::replace(&mut record.state, ImageState::Saved { length: bytes.len() as u64, checksum });
-        write_record(&paths, &record)?;
-        if let Err(e) = write_bytes(&png, bytes) {
-            record.state = pending;
-            let _ = write_record(&paths, &record);
-            return Err(e);
+        Ok((paths, record, png))
+    };
+
+    // The next ride can start while these files are being written and synced.
+    let (paths, mut record, png) = store.read(authorize)??;
+    let image = StagedFile::new(&png, bytes)?;
+    let length = bytes.len() as u64;
+    record.state = ImageState::Publishing { token: token.into(), length, checksum };
+    let publishing = stage_record(&paths, &record)?;
+    record.state = ImageState::Saved { length, checksum };
+    let saved = stage_record(&paths, &record)?;
+
+    store.read(|doc| {
+        let (_, _, current) = authorize(doc)?;
+        if current != png {
+            return Err("Image destination changed".into());
         }
+        // Keep the token until the PNG exists. A completed PNG can be read by
+        // checksum even if the final rename fails, and cannot be overwritten.
+        publishing.publish()?;
+        image.publish()?;
+        let _ = saved.publish();
         Ok(())
     })?
 }
@@ -171,7 +199,7 @@ pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
         let profile = active_profile(doc, rider)?;
         let (paths, _) = Recording::from_history(store, profile, rider, ride)?;
         let (record, png) = paths.load()?;
-        let ImageState::Saved { checksum, .. } = record.state else { return Err("Image unavailable".into()) };
+        let checksum = record.state.checksum().ok_or("Image unavailable")?;
         Ok((png, checksum))
     })??;
     let bytes = bounded_read(&path, MAX_PNG_BYTES)?;
@@ -194,7 +222,8 @@ pub fn available(store: &Store, rider: &str, rides: &[String]) -> Res<HashMap<St
             let (record, png) = paths.load().ok()?;
             let result = match record.state {
                 ImageState::Pending { .. } => Status::Failed,
-                ImageState::Saved { length, .. } => {
+                ImageState::Publishing { .. } if !png.is_file() => Status::Failed,
+                ImageState::Publishing { length, .. } | ImageState::Saved { length, .. } => {
                     let meta = png.symlink_metadata().ok()?;
                     if !meta.is_file() || meta.len() != length || length > MAX_PNG_BYTES as u64 {
                         return None;
@@ -222,7 +251,7 @@ pub fn remove_deleted(store: &Store, rider: &str, profile: &Value) {
         let Some(ride) = row["rideId"].as_str() else { continue };
         let Ok(paths) = Recording::new(store, rider, ride) else { continue };
         let Ok((record, png)) = paths.load() else { continue };
-        if let ImageState::Saved { checksum, .. } = record.state {
+        if let Some(checksum) = record.state.checksum() {
             if bounded_read(&png, MAX_PNG_BYTES).is_ok_and(|bytes| Sha1::digest(bytes)[..] == checksum) {
                 let _ = fs::remove_file(png);
             }
@@ -320,6 +349,69 @@ mod tests {
         let path = store.activities_dir(&id).join("2026-01-01-00-00_Hill.png");
         fs::write(&path, corrupt).unwrap();
         assert!(read(&store, &id, RIDE).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_publication_preserves_a_complete_png_or_allows_retry() {
+        for complete in [false, true] {
+            let (root, store, id) = recording(false);
+            let dir = store.activities_dir(&id);
+            let token = begin(&store, &id, RIDE).unwrap();
+            // The process stopped after publishing the checksum, before confirming success.
+            let record = json!({
+                "rider": id, "ride": RIDE, "stem": RIDE,
+                "state": {"Publishing": {"token": token, "length": png().len(), "checksum": Sha1::digest(png()).to_vec()}}
+            });
+            fs::write(dir.join(format!("{RIDE}.image.json")), record.to_string()).unwrap();
+            if complete {
+                fs::write(dir.join(format!("{RIDE}.png")), png()).unwrap();
+            }
+            let restarted = Store::new(&root);
+            let status = available(&restarted, &id, &[RIDE.into()]).unwrap();
+            if complete {
+                assert_eq!(status.get(RIDE), Some(&Status::Ready));
+                assert!(save(&restarted, &id, RIDE, &token, png()).is_err());
+            } else {
+                assert_eq!(status.get(RIDE), Some(&Status::Failed));
+                assert!(save(&restarted, &id, RIDE, "wrong", png()).is_err());
+                save(&restarted, &id, RIDE, &token, png()).unwrap();
+            }
+            assert_eq!(read(&restarted, &id, RIDE).unwrap(), png());
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn slow_image_write_does_not_block_the_next_profile_save_or_undo_deletion() {
+        use std::{sync::mpsc, time::Duration};
+        let (root, store, id) = recording(false);
+        let token = begin(&store, &id, RIDE).unwrap();
+        store.create_profile("Other rider").unwrap();
+        let (staging, started) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let (progress, finished) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let (store, id) = (&store, &id);
+            let image = scope.spawn(move || {
+                crate::AFTER_FILE_SYNC.set(Some(Box::new(move || {
+                    staging.send(()).unwrap();
+                    paused.recv().unwrap();
+                })));
+                save(store, id, RIDE, &token, png())
+            });
+            started.recv_timeout(Duration::from_secs(5)).unwrap();
+            scope.spawn(move || {
+                store.save_profile(store.active_profile()).unwrap();
+                store.delete_profile(id).unwrap();
+                progress.send(()).unwrap();
+            });
+            let saved = finished.recv_timeout(Duration::from_secs(2));
+            resume.send(()).unwrap();
+            saved.expect("profile commands blocked on image storage");
+            assert!(image.join().unwrap().is_err());
+        });
+        assert!(!store.activities_dir(&id).exists());
         fs::remove_dir_all(root).unwrap();
     }
 

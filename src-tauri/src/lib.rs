@@ -291,21 +291,52 @@ fn garmin_copy_path(folder: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         .unwrap_or_else(|| folder.join(name))
 }
 
+#[cfg(test)]
+thread_local! {
+    static AFTER_FILE_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+/// A synced temporary file awaiting an atomic rename. Drop cleans up failed or cancelled writes.
+struct StagedFile {
+    tmp: PathBuf,
+    destination: PathBuf,
+    published: bool,
+}
+
+impl StagedFile {
+    fn new(path: &Path, bytes: &[u8]) -> Res<Self> {
+        use std::io::Write;
+        // A short, unique file in the same directory avoids following stale temp links.
+        let tmp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        let mut f = std::fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+        let staged = Self { tmp, destination: path.to_owned(), published: false };
+        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))?;
+        drop(f);
+        #[cfg(test)]
+        if let Some(wait) = AFTER_FILE_SYNC.take() {
+            wait();
+        }
+        Ok(staged)
+    }
+
+    fn publish(mut self) -> Res<()> {
+        std::fs::rename(&self.tmp, &self.destination).map_err(|e| format!("{}: {e}", self.destination.display()))?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = std::fs::remove_file(&self.tmp);
+        }
+    }
+}
+
 /// Write a file completely or not at all: tmp file, fsync, rename (like `state::write_json`).
 fn write_bytes(path: &Path, bytes: &[u8]) -> Res<()> {
-    use std::io::Write;
-    // A short, unique file in the same directory avoids following stale temp links.
-    let tmp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let mut f = std::fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
-    let res = (|| -> std::io::Result<()> {
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    res.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
+    StagedFile::new(path, bytes)?.publish()
 }
 
 /// The ride file a command got from the UI: a `.fit` directly inside the active rider's
