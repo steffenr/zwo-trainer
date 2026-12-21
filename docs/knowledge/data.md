@@ -70,6 +70,16 @@ The [reference client](https://github.com/cyberjunky/python-garminconnect/blob/4
 
 Garmin provides no known idempotency guarantee. Disable redirects and transport retries. Reserve `activities/<rider>/<ride UUID>.photo.json` atomically before sending. A hard link publishes a fully written record only if the destination is free. If the file system lacks hard links, fail before sending. A missing receipt after the POST may mean the upload succeeded. Preserve the local attempt even if the response or receipt write fails, so a restart cannot repeat it. The [loopback tests](../../src-tauri/src/garmin/verification_tests.rs) use synthetic requests. The [reference report](https://github.com/cyberjunky/python-garminconnect/pull/482) covers a live PNG upload in another client. zwoTrainer still needs separate authorized verification.
 
+### Photo recovery
+
+Hold an OS file lock on the stable `.photo.lock` neighbour while checking, replacing a reservation or sending. A crash releases the lock and leaves the reservation for inspection. Use the same originating rider and ride after a profile switch. Check current consent, login, account, activity and any synced receipt before each subsequent POST. Never start a new job on behalf of an inactive profile.
+
+Only a connection failure before transmission or HTTP 429 permits an automatic retry. Wait 2 then 5 seconds, honouring a longer numeric Retry-After. Stop automatic retries for an unsupported value or a delay over five minutes. Treat an ambiguous timeout, lost response, server error, missing success ID or interrupted publication as unknown.
+
+On an explicit check, compare an exact candidate ID against `metadataDTO.activityImages[].imageId` on the verified activity. An empty list or new ID proves nothing. An inconclusive check issues one review token for the current attempt. The rider must inspect Garmin and confirm absence before retrying. Replace the reservation before sending, invalidating that token. Rechecking before a manual retry can catch a late matching ID. Incorrect manual confirmation can still create a duplicate.
+
+[Loopback recovery tests](../../src-tauri/src/garmin/recovery_tests.rs) count synthetic requests through retries, interruption, deletion and restart. The [browser scenario](../../scripts/shots/garmin-recovery.mjs) covers keyboard confirmation, Start next and late status changes.
+
 ## Pitfalls
 
 FIT workout names do not reliably set imported activity titles. Use [rideMeta](../../ui/js/connections.js) for upload metadata. Rename the Garmin activity after upload, matching by start time if its ID is delayed. Partner sync to Strava can precede this rename. Choose a free filename for manual exports so existing files survive naming collisions.

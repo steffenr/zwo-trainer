@@ -63,6 +63,13 @@ sequenceDiagram
     U->>R: attach_garmin_photo (riderId, rideId)
     R-->>U: photo outcome independent of the FIT result
   end
+  opt Unknown outcome
+    U->>R: check_garmin_photo (riderId, rideId)
+    R-->>U: confirmed receipt or a review token
+    opt Rider confirms absence on Garmin
+      U->>R: retry_garmin_photo (riderId, rideId, review)
+    end
+  end
 ```
 
 - `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.
@@ -96,6 +103,7 @@ flowchart LR
 | `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
 | `views/*.js` | one module per screen, mirroring `css/views/` |
 | `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
+| `garmin-photo.js` | Shared photo status and recovery actions. On `garmin-photo-changed`, recheck the matching rider and ride outside active workouts. Opening any view also reads native status. |
 | `components/summary-image.js` | Shared preview, keyboard navigation and offline export from the completion dialog and history |
 | `ride/summary-image.js` | Offline Canvas rendering and asynchronous PNG encoding from the ride snapshot taken by `summary.js` |
 | `compact.js` | compact-view layout logic (pure, node-tested) and transitions |

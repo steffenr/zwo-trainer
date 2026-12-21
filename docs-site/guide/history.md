@@ -16,6 +16,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 |---|---|
 | Upload to Garmin Connect | the **Garmin** button in the row (with Garmin set to *Manual* or after a failure) |
 | Attach a workout photo | [**Attach photo to Garmin**](/connections/garmin#attach-a-workout-photo) below a verified activity on the recording computer |
+| Recover a photo upload | [**Check photos** or **Retry photo**](/connections/garmin#recover-a-photo-upload) below the ride details. The FIT stays uploaded. |
 | Check a Garmin activity | **Check activity again** under the workout title [checks the account and activity](/connections/garmin#check-a-garmin-activity) without repeating the FIT upload |
 | Upload to the other platforms | the row's **⋯** menu |
 | Export the FIT file | **FIT**: saves a copy wherever you choose |
