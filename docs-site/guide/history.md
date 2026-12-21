@@ -2,11 +2,11 @@
 
 Open **Ride history** with the calendar icon in the top bar to see your rides, uploads and available files.
 
-<Shot name="history-card" card wide alt="Ride history table: date, workout, duration, power and TSS, with Garmin upload marks" />
+<Shot name="history-card" card wide alt="Ride history table: date, workout, duration, average power and heart rate, with Garmin upload marks" />
 
 ## What a row shows
 
-Date, workout and plan, duration, average power, NP and TSS. A ✓ marks each platform the ride went to; click it to open the activity there.
+Date, workout and plan, duration, average power and average heart rate. A ✓ marks each platform the ride went to. Click it to open the activity there.
 
 The newest ride is at the top. Long histories are paged: the list starts with the newest 50 rides and **Show more** adds the next 50.
 

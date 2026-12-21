@@ -63,8 +63,11 @@ try {
     assert.ok(await button('Image').evaluate(el => el.matches(':focus')));
     await page.evaluate(() => window.__shots.images.clear());
     await button('Image').press('Enter');
-    await page.getByText('Image missing or damaged.').waitFor();
-    assert.ok(await page.getByText('Image missing or damaged.').evaluate(el => el.matches(':focus')));
+    const error = page.locator('#h-list').getByText('Image missing or damaged.');
+    await error.waitFor();
+    assert.ok(await error.evaluate(el => el.matches(':focus')));
+    await s.tick(100);
+    assert.equal(await page.locator('#live').textContent(), 'Image missing or damaged.');
     assert.equal(await button('Image').count(), 0);
     assert.ok(await button('FIT').isVisible());
   });
