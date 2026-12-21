@@ -48,7 +48,11 @@ The summary shows time, average power, NP, average heart rate, cadence and energ
 
 After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
 
-When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available. The coloured areas show your target zones. The line shows your average power over the last three seconds.
+When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
+
+The chart follows the seconds you rode, including repeats and intensity changes. It leaves out pauses and skipped sections and ends where you stopped. The colours show the target zones. In free rides and all-out efforts they show your measured power, even with virtual shifting. FTP tests keep the zones you started with when you accept a new FTP.
+
+The line shows your average power over the last three seconds. It drops to the baseline when you coast at zero watts and breaks when readings are missing. If no power was recorded, you’ll see your targets with **No power data** or just the title, date and duration if there were no targets either. Even a single recorded second gets an image. A short ride may have no TSS yet. A calculated TSS of zero still appears.
 
 The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat any uploads.
 

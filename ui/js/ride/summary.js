@@ -332,6 +332,8 @@ function captureImage(ride, rideId, title, st) {
   const style = {};
   for (const key of ['bg', 'text', 'text-2', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
   const locale = fmtLocale(), start = ride.startedAt;
+  const hasPower = ride.samples.some((s) => s.p != null);
+  const hasTargets = ride.samples.some((s) => s.tp != null);
   const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
   if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
   if (st.tss != null) metrics.push(['TSS', String(st.tss)]);
@@ -339,7 +341,8 @@ function captureImage(ride, rideId, title, st) {
     riderId: state.id, rideId, title, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
     startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
-    samples: ride.samples.map(({ p, tp }) => ({ p, tp })),
+    note: !hasPower && hasTargets ? t('noPowerTitle') : null,
+    samples: hasPower || hasTargets ? ride.samples.map(({ p, tp }) => ({ p, tp })) : [],
   };
 }
 

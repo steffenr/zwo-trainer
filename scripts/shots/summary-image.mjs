@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
 
-async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 40, steps = [[60, 180]] }, check) {
+async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 40, power, virtual = false, steps = [[60, 180]] }, check) {
   const fixture = loadFixture();
   const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
   const { file } = plan.workouts[0];
@@ -12,13 +12,19 @@ async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 
   const segments = steps.map(([seconds, from, to = from]) => {
     const start = duration;
     duration += seconds;
-    return { type: 'steady', duration: seconds, start, p0: from / ftp, p1: to / ftp, texts: [] };
+    return { type: from == null ? 'free' : 'steady', duration: seconds, start,
+      p0: from == null ? null : from / ftp, p1: to == null ? null : to / ftp, texts: [] };
   });
   const workout = { name, duration, segments, tags: [] };
   Object.assign(plan.workouts[0], { title: name, name, duration, profile: segments.map((s) => [s.duration, s.p0, s.p1]) });
   fixture.workouts[file] = { file, workout };
   const { page, context, errors } = await newShotPage(browser, { fixture, theme,
-    tweakRider(p) { p.settings.language = language; p.plans[plan.id].entries = {}; p.history = []; },
+    tweakRider(p) {
+      p.settings.language = language;
+      if (virtual) p.settings.shifting.mode = 'virtual';
+      p.plans[plan.id].entries = {};
+      p.history = [];
+    },
   });
   const s = helpers(page, server.base, theme);
   const profile = () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
@@ -37,6 +43,18 @@ async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 
         }, ...args);
       };
     });
+    if (power !== undefined) await page.evaluate((watts) => {
+      const emit = window.__shots.emit;
+      window.sensorPower = watts;
+      window.__shots.emit = (event, payload) => {
+        if (event === 'sensor') {
+          if (window.sensorPower == null) delete payload.power;
+          else payload.power = window.sensorPower;
+        }
+        emit(event, payload);
+      };
+      if (watts != null) emit('sensor', { power: watts });
+    }, power);
     await page.locator('#btn-play').click();
     await check({ page, s, profile, file, plan, theme, language });
     assert.deepEqual(errors, []);
@@ -107,10 +125,14 @@ async function phoneCard({ page, s, profile, theme, language }) {
     theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
     [127, 127, 127, 255], [51, 140, 255, 255], [89, 191, 89, 255], [255, 204, 63, 255], [255, 102, 57, 255],
   ]);
+  await savePhone(img, language + '-' + theme);
+}
+
+async function savePhone(img, name) {
   if (process.env.SHOTS_DIR) {
     mkdirSync(process.env.SHOTS_DIR, { recursive: true });
     await img.evaluate((el) => { el.style.cssText = 'width:360px; height:450px; max-width:none; border-radius:0; box-shadow:none; flex:none'; });
-    await img.screenshot({ path: `${process.env.SHOTS_DIR}/${language}-${theme}.png` });
+    await img.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` });
   }
 }
 
@@ -143,9 +165,14 @@ async function failedEncoding({ page, s, profile, file, plan }) {
   assert.match(saved.history[0].fitPath, /\.fit$/);
   const uploads = () => page.evaluate(() => window.__shots.calls.filter((cmd) => cmd.endsWith('_upload')).sort());
   assert.deepEqual(await uploads(), ['garmin_upload', 'service_upload']);
+  await page.locator('.ftp-actions [data-act=apply]').click();
+  assert.equal((await profile()).settings.ftp, 209);
   await page.evaluate(() => window.failEncoding());
   await page.getByRole('button', { name: 'Retry' }).press('Enter');
   await s.wait('.summary img');
+  // All-out 220 W is green at the original 265 W FTP, red at the newly accepted 209 W.
+  assert.deepEqual(await pixels(page, [[180, 310]]), [green]);
+  await savePhone(page.locator('.summary img'), 'ftp');
   assert.equal((await profile()).history.length, 1);
   assert.deepEqual(await uploads(), ['garmin_upload', 'service_upload']);
 }
@@ -162,17 +189,7 @@ async function actualPower({ page, s }) {
     };
   });
   await s.tick(3500);
-  const img = page.locator('.summary img');
-  await img.waitFor();
-  const colors = await img.evaluate((el) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = el.naturalWidth;
-    canvas.height = el.naturalHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(el, 0, 0);
-    return [180, 218, 263].map((x) => Array.from(ctx.getImageData(x * 6, 235 * 6, 1, 1).data));
-  });
-  for (const color of colors) assert.deepEqual(color, [255, 255, 255, 255]);
+  assert.deepEqual(await pixels(page, [[180, 235], [218, 235], [263, 235]]), [white, white, white]);
 }
 
 async function closeDuringEncoding({ page, s }) {
@@ -195,20 +212,160 @@ async function closeDuringEncoding({ page, s }) {
   assert.equal(await page.locator('#modal').isVisible(), false);
 }
 
+async function pixels(page, points) {
+  return page.locator('.summary img').evaluate(async (el, pts) => {
+    await el.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = el.naturalWidth;
+    canvas.height = el.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(el, 0, 0);
+    return pts.map(([x, y]) => Array.from(ctx.getImageData(x * 6, y * 6, 1, 1).data).slice(0, 3));
+  }, points);
+}
+
+const white = [255, 255, 255], grey = [127, 127, 127], blue = [51, 140, 255], green = [89, 191, 89];
+const yellow = [255, 204, 63], red = [255, 102, 57];
+
+async function progression({ page, s, profile }) {
+  // At 40×, turn up intensity halfway through a ten-second tick, then repeat
+  // the first interval, skip the rest of it and save halfway through the second.
+  await s.tick(125);
+  await page.keyboard.press('Shift+ArrowUp');
+  await s.tick(125);
+  await page.locator('#btn-play').click();
+  await s.tick(1000);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.locator('#btn-play').click();
+  await s.tick(250);
+  await page.keyboard.press('ArrowRight');
+  await s.tick(250);
+  await stopEarly(page, s);
+  assert.equal((await profile()).history[0].doneDuration, 30);
+  await savePhone(page.locator('.summary img'), 'progression');
+  // 0..4 at 190 W, 5..10 at 209 W, 0..10 at 190 W, 20..30 at 300 W.
+  assert.deepEqual(await pixels(page, [[40, 310], [97, 310], [170, 310], [310, 310]]), [blue, green, blue, red]);
+}
+
+async function mixed({ page, s }) {
+  await s.tick(4500);
+  await savePhone(page.locator('.summary img'), 'mixed');
+  // 4 s at 100 W, 4 s ramp from 190 to 270 W, 4 s free with virtual gears, 4 s at 300 W.
+  // The sensor holds 230 W through the changes. Only the free segment takes its colour.
+  assert.deepEqual(await pixels(page, [[55, 310], [102, 310], [125, 310], [160, 310], [210, 310], [300, 310]]),
+    [grey, blue, green, yellow, green, red]);
+}
+
+// Look for visible rows at phone size without matching specific fonts or antialiasing.
+async function inkRows(page, y, height) {
+  return page.locator('.summary img').evaluate(async (el, { y, height }) => {
+    await el.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 360;
+    canvas.height = 450;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(el, 0, 0, 360, 450);
+    const bg = ctx.getImageData(0, 0, 1, 1).data[0];
+    const ink = (row) => ctx.getImageData(20, row, 320, 1).data.some((c, i) => i % 4 !== 3 && Math.abs(c - bg) > 40);
+    return Array.from({ length: height }, (_, i) => ink(y + i) ? '1' : '0').join('');
+  }, { y, height });
+}
+
+async function targetsOnly({ page, s, language, theme }) {
+  await s.tick(2000);
+  assert.deepEqual(await pixels(page, [[180, 310]]), [blue]);
+  assert.match(await inkRows(page, 339, 22), /1111/, 'missing no-power note');
+  const img = page.locator('.summary img');
+  assert.doesNotMatch(await img.getAttribute('alt'), / W|TSS/);
+  await savePhone(img, language + '-' + theme + '-targets');
+}
+
+async function stopEarly(page, s) {
+  await page.keyboard.press('Escape');
+  await page.locator('#modal [data-v=save]').click();
+  await s.wait('.summary .stats');
+}
+
+async function reduced({ page, s }) {
+  await s.tick(750);
+  await stopEarly(page, s);
+  const img = page.locator('.summary img');
+  assert.match(await img.getAttribute('alt'), /Duration 0:01$/);
+  assert.match(await inkRows(page, 205, 70), /1111/, 'center the duration when neither series exists');
+  assert.doesNotMatch(await inkRows(page, 285, 140), /1/);
+  await savePhone(img, 'reduced');
+}
+
+async function longTitle({ page, s }) {
+  await s.tick(2000);
+  const title = await inkRows(page, 55, 70);
+  assert.match(title, /1{5,}0{4,}1{5,}/, 'two distinct title lines');
+  assert.match(title, /0{6,}$/, 'clear gutter above the graph');
+  await savePhone(page.locator('.summary img'), 'long-title');
+}
+
+async function shortRecording({ page, s, profile }, seconds) {
+  // At 2× speed, stop halfway into the last recorded second (the first sample is t=0).
+  await s.tick((seconds - 0.5) * 500);
+  await stopEarly(page, s);
+  const img = page.locator('.summary img');
+  const alt = await img.getAttribute('alt');
+  if (seconds === 1) {
+    assert.match(alt, /Duration 0:01$/); // zero watts is a reading but the summary has no average
+    assert.deepEqual(await pixels(page, [[180, 335]]), [white]);
+  } else if (seconds === 29) {
+    assert.equal((await profile()).tests[0].incomplete, true);
+    assert.match(alt, /Duration 0:29 · Avg power 100 W$/);
+    assert.deepEqual(await pixels(page, [[180, 310]]), [grey]);
+  } else {
+    assert.match(alt, /Duration 0:30 · Avg power 100 W · TSS 0$/);
+  }
+  await savePhone(img, 'seconds-' + seconds);
+}
+
+async function dropout({ page, s }) {
+  // The last real reading remains fresh for four seconds. Resume at 0 W after the gap.
+  await s.tick(3000);
+  await page.evaluate(() => { window.sensorPower = null; });
+  await s.tick(8000);
+  await page.evaluate(() => { window.sensorPower = 0; });
+  await s.tick(4500);
+  assert.deepEqual(await pixels(page, [[50, 235], [215, 235], [290, 335]]), [white, green, white]);
+  await savePhone(page.locator('.summary img'), 'dropout');
+}
+
+async function compressed({ page, s }) {
+  // 4,001 samples share 1,920 output columns. The one-second surge and
+  // free second with no reading land in columns 479 and 959 respectively.
+  await s.tick(10500);
+  assert.deepEqual(await pixels(page, [[20 + 479 / 6, 160], [20 + 959 / 6, 310]]), [red, [0, 0, 0]]);
+}
+
 const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
 const server = await startServer();
 try {
+  await ride({ steps: [[1000, 100], [1, 300], [999, 100], [1, null], [1999, 100]], speed: 400, power: null }, compressed);
+  await ride({ steps: [[15, 205]], speed: 1, power: 100 }, dropout);
+  await ride({ steps: [[60, null]], speed: 2, power: 0 }, (r) => shortRecording(r, 1));
+  await ride({ name: 'FTP Test', steps: [[1200, 265]], speed: 2, power: 100 }, (r) => shortRecording(r, 29));
+  await ride({ steps: [[60, 100]], speed: 2, power: 100 }, (r) => shortRecording(r, 30));
+  await ride({ name: 'Äußere Schwelle 🚴🏾‍♀️ — Très longue séance · '.repeat(5), language: 'de', theme: 'light' }, longTitle);
+  await ride({ steps: [[60, null]], speed: 1, power: null, name: 'Free ride' }, reduced);
+  await ride({ steps: [[4, 100], [4, 190, 270], [4, null], [4, 300]], speed: 4, virtual: true, power: 230 }, mixed);
+  await ride({ steps: [[20, 190], [20, 300]] }, progression);
   await ride({}, doubleFinish);
   await ride({ steps: [[12, 205]], speed: 4 }, actualPower);
   await ride({}, closeDuringEncoding);
   for (const choice of ['discard', 'skip', 'save']) await ride({}, (r) => noImage(r, choice));
-  await ride({ name: 'FTP Test', steps: [[1200, 265]] }, failedEncoding);
+  await ride({ name: 'FTP Test', steps: [[1200, 265]], power: 220 }, failedEncoding);
   for (const language of ['en', 'de', 'fr']) {
     for (const theme of ['dark', 'light']) {
+      await ride({ language, theme, power: null }, targetsOnly);
       await ride({ language, theme, name: 'Threshold Steps', steps: threshold }, phoneCard);
     }
   }
-  console.log('Summary images passed for ride completion, exclusions, retry, both themes and all three languages.');
+  console.log('Summary images passed for ride completion, progression, sensor gaps, FTP tests, retry and all six theme and language combinations.');
 } finally {
   server.close();
   await browser.close();
