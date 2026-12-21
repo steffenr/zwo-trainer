@@ -38,6 +38,8 @@ Sync copies only FIT files. A synced deletion checks the original local record a
 
 Check up to 50 local records and file lengths per history request. Verify the checksum and decode the image on open. The 32 MiB local limit accommodates a 2160 × 2700 RGBA image even with poor compression. Linking the already locked `png` decoder into the app may increase binary size, but it checks compressed data and chunk integrity without a custom parser or another image framework.
 
+The [native export](../../src-tauri/src/activity_image.rs) suggests a bounded UTF-8 name from the recorded `startDate` and title. Treat synced values as untrusted. Recheck the active rider and image after Save As returns. If the file vanished during preview, only accept the open PNG on an explicit retry and match its checksum to the local record. Export never recreates internal files. Publish a synced temporary file with a hard link in the destination directory to prevent overwrite races. On unsupported volumes report a save failure and let the rider choose another folder.
+
 ### Integrations
 
 [Garmin](../../src-tauri/src/garmin.rs) owns password and MFA entry. Read only the service ticket. Keep IPC restricted to the main window. Preserve the sign-in navigation scheme checks. Host pinning here would also block embedded identity and captcha frames because the handler cannot distinguish them.

@@ -12,6 +12,7 @@ import { evaluateGeneric, vo2max } from '../tests.js';
 import { t, pct, fmtLocale } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
+import { thumbnail, summaryPreview, exportImage } from '../components/summary-image.js';
 import { badge } from '../components/indicators.js';
 import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
@@ -198,7 +199,7 @@ async function finishRide(ride, completed) {
     image = null;
   }
   const fit = await saveFit(ride, title);
-  const entry = { rideId, file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
+  const entry = { rideId, file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), startDate: image?.startDate, at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
   state.history.unshift(entry); // never capped: old rides stay the rider's (and sync keeps them all)
   if (ride.planId) await markEntry(ride.planId, ride.file, result); else await api.saveState();
   const testResult = ride.test ? await recordTest(ride, title) : null;
@@ -319,6 +320,8 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
+    'image-preview': summaryPreview(summary, entry),
+    'image-save': (el) => exportImage(el, entry),
     'image-retry': () => showImage(imageRow, image),
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
@@ -376,7 +379,7 @@ async function showImage(row, image) {
       img.alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
       img.src = image.src;
       await img.decode();
-      if (row.isConnected) row.replaceChildren(img, t('workoutImage'));
+      if (row.isConnected) thumbnail(row, img);
       return;
     } catch { /* The ride and uploads are independent. Retry only the image. */ }
     finally { imagePending(image, false); }

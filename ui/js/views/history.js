@@ -11,8 +11,8 @@ import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
 import { invoke } from '../ble.js';
-import { dialogHead } from '../components/dialog.js';
-import { $, state, planById, announce, modal, openModal, onDialogEnd, ride } from '../core.js';
+import { previewHistory } from '../components/summary-image.js';
+import { $, state, planById, announce, modal, ride } from '../core.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
 import { svcCache, svcRoute, garminUploading, checkGarminActivity } from '../connections.js';
@@ -94,16 +94,10 @@ async function imageActions(from, count) {
   }
 }
 
-function previewImage(img, opener) {
-  openModal(html`${dialogHead(tHtml('workoutImage'))}
-    <div class="image-preview"></div>
-    <div class="modal-actions"><button class="btn ghost" data-act="close">${tHtml('back')}</button></div>`);
-  onDialogEnd(() => {
-    img.remove();
-    if (!modal.open && opener.isConnected) opener.focus({ preventScroll: true });
-  });
-  modal.querySelector('.image-preview').append(img);
-  bindActions(modal, {});
+function unavailable(el, focused) {
+  const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
+  if (focused) slot.firstElementChild.focus({ preventScroll: true });
+  announce(t('imageUnavailable'));
 }
 
 async function openImage(el) {
@@ -117,13 +111,10 @@ async function openImage(el) {
     await img.decode();
   } catch {
     if (!el.isConnected || ride || state.id !== riderId) return;
-    const focused = document.activeElement === el;
-    const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
-    if (focused) slot.firstElementChild.focus({ preventScroll: true });
-    announce(t('imageUnavailable'));
+    unavailable(el, document.activeElement === el);
     return;
   }
-  if (el.isConnected && !ride && !modal.open && state.id === riderId) previewImage(img, el);
+  if (el.isConnected && !ride && !modal.open && state.id === riderId) previewHistory(img, el, entry, unavailable);
 }
 
 /** One ride in the history: date, workout and plan, time, power, HR, where it was uploaded, actions. */

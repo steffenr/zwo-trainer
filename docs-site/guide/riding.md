@@ -54,6 +54,10 @@ The chart follows the seconds you rode, including repeats and intensity changes.
 
 The line shows your average power over the last three seconds. It drops to the baseline when you coast at zero watts and breaks when readings are missing. If no power was recorded, you’ll see your targets with **No power data** or just the title, date and duration if there were no targets either. Even a single recorded second gets an image. A short ride may have no TSS yet. A calculated TSS of zero still appears.
 
+Select the thumbnail or **Preview** to enlarge the image. **Back** or <kbd>Esc</kbd> returns to the same button. You can still decide whether to accept a new FTP or upload a short ride. Uploads already in progress continue while you look at the image.
+
+Use **Save PNG** here or in the preview to [save a copy](/guide/history#workout-images) without a Garmin account or internet access.
+
 The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat any uploads.
 
 - Rides **under 15 minutes** aren't uploaded automatically; the summary asks first.

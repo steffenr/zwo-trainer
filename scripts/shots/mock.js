@@ -204,6 +204,15 @@ export function tauriMock(data) {
       }
       return status;
     },
+    export_activity_image: ({ riderId, rideId, cached }) => {
+      if (shots.cancelExport) return 'cancelled';
+      if (shots.exportExists) return 'exists';
+      if (shots.failExport) throw Error('Cannot save image');
+      if (profile.id !== riderId) throw Error('Rider changed');
+      if (!cached && !images.has(rideId)) return 'unavailable';
+      shots.exported = cached || R.read_activity_image({ riderId, rideId });
+      return 'saved';
+    },
     read_activity_image: ({ riderId, rideId }) => {
       const image = images.get(rideId);
       if (profile.id !== riderId || image?.riderId !== riderId) throw Error('Missing image');

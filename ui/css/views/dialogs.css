@@ -91,7 +91,9 @@
 .summary-image {
   display: flex; align-items: center; gap: 14px; min-height: 120px; margin-bottom: 16px;
   color: var(--text-2); font-size: var(--fs-md);
-  & img { border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line); }
+  & .image-thumb { padding: 0; border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+  & img { display: block; border-radius: inherit; }
+  & .image-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 }
 /* short ride: ask before the automatic uploads (warn callout above the sync list) */
 .short-ride {
@@ -115,9 +117,4 @@
 #garmin-verification {
   grid-column: 2 / -1;
   &:empty { display: none; }
-}
-
-.image-preview img {
-  display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 220px);
-  margin: 0 auto; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line);
 }

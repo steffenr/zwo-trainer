@@ -33,6 +33,78 @@ async function ride(options, check) {
 }
 
 try {
+  await ride({}, async ({ page, button, s }) => {
+    const thumb = page.getByRole('button').filter({ has: page.locator('img') });
+    const original = await page.locator('.summary img').getAttribute('src');
+    await page.context().setOffline(true);
+    await thumb.click();
+    assert.equal(await page.getByRole('dialog').getByRole('img').getAttribute('src'), original);
+    await s.key('Escape');
+    assert.ok(await thumb.evaluate(el => el.matches(':focus')));
+    assert.ok(await page.locator('[data-act=short-up]').isVisible());
+    await page.evaluate(() => {
+      window.__shots.holdGarmin = new Promise(resolve => { window.releaseUpload = resolve; });
+    });
+    await page.locator('[data-act=short-up]').click();
+    await button('Preview').press('Enter');
+    await button('Back').waitFor();
+    await page.evaluate(() => window.releaseUpload());
+    await button('Back').press('Enter');
+    assert.ok(await button('Preview').evaluate(el => el.matches(':focus')));
+    await page.locator('#garmin-state a').waitFor();
+    assert.equal(await page.locator('[data-act=short-up]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(c => c.endsWith('_upload')).sort()), ['garmin_upload', 'service_upload']);
+    await button('Start next now').waitFor();
+    await button('Done').click();
+    assert.equal(await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history.length), 1);
+  });
+  await ride({ cancelExport: true }, async ({ page, button, s }) => {
+    const original = await page.locator('.summary img').getAttribute('src');
+    await page.context().setOffline(true);
+    const save = button('Save PNG');
+    await save.press('Enter');
+    assert.ok(await save.evaluate(el => el.matches(':focus')));
+    assert.equal(await page.evaluate(() => window.__shots.exported), undefined);
+    assert.equal(await page.getByText('PNG saved.').count(), 0);
+    await page.evaluate(() => { window.__shots.cancelExport = false; window.__shots.failExport = true; });
+    await save.click();
+    await page.getByText('Could not save the PNG. Try another folder.').waitFor();
+    await page.evaluate(() => { window.__shots.failExport = false; window.__shots.exportExists = true; });
+    await save.press('Enter');
+    await page.getByText('File already exists. Choose a new name.').waitFor();
+    await page.evaluate(() => { window.__shots.exportExists = false; });
+    await save.press('Enter');
+    await page.getByText('PNG saved.').waitFor();
+    assert.equal(await page.evaluate(() => window.__shots.exported), original.split(',')[1]);
+    await button('Preview').press('Enter');
+    await save.press('Enter');
+    await page.getByRole('dialog').getByText('PNG saved.').last().waitFor();
+    await s.key('Escape');
+    await button('Done').click();
+    await page.evaluate(() => { location.hash = '#/history'; });
+    await button('Image').press('Enter');
+    await save.press('Enter');
+    await page.getByText('PNG saved.').waitFor();
+    assert.equal(await page.evaluate(() => window.__shots.exported), original.split(',')[1]);
+    assert.equal(await page.evaluate(() => window.__shots.calls.filter(c => c.endsWith('_upload')).length), 0);
+  });
+  await ride({}, async ({ page, button, s }) => {
+    const original = await page.locator('.summary img').getAttribute('src');
+    await button('Done').click();
+    await page.evaluate(() => { location.hash = '#/history'; });
+    await button('Image').press('Enter');
+    await button('Save PNG').waitFor();
+    await page.evaluate(() => window.__shots.images.clear());
+    await button('Save PNG').click();
+    await page.getByText('Image missing or damaged. Save again to copy the open image.').waitFor();
+    await button('Save PNG').press('Enter');
+    await page.getByText('PNG saved.').waitFor();
+    assert.equal(await page.evaluate(() => window.__shots.exported), original.split(',')[1]);
+    await s.key('Escape');
+    assert.equal(await button('Image').count(), 0);
+    assert.ok(await page.locator('#h-list').getByText('Image missing or damaged.').evaluate(el => el.matches(':focus')));
+    assert.ok(await button('FIT').isVisible());
+  });
   await ride({ failImage: true }, async ({ page, button }) => {
     await button('Retry').waitFor();
     await page.locator('[data-act=short-up]').click();

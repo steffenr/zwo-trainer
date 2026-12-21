@@ -84,7 +84,7 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 
 In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full portrait inside the preview dialog and restore focus to the originating button when it closes.
 
-In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
+In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Make the thumbnail a button and place **Preview** and **Save PNG** beside it. In the shared preview, place **Back** and **Save PNG** below the image and keep save feedback near the buttons. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
 Keep the photo action and outcome below Garmin’s activity status in the ride summary and history. Wrap long translated actions. Show progress inline and leave the FIT result visible.
 

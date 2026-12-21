@@ -69,7 +69,7 @@ sequenceDiagram
 - `render()` runs every tick, so it never queries the DOM directly; it uses cached elements and writes only changed values.
 - `finish()` runs once (`ride.ending`); while it's set, buttons, keys, controllers and new targets are ignored.
 
-For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths.
+For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths. The shared preview and summary use `export_activity_image` to open a native Save As dialog. Rust rechecks the recording before publishing an independent copy. The frontend can supply a still-open PNG on retry only if it matches the local record.
 
 ## State
 
@@ -95,6 +95,7 @@ flowchart LR
 | `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
 | `views/*.js` | one module per screen, mirroring `css/views/` |
 | `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
+| `components/summary-image.js` | Shared preview, keyboard navigation and offline export from the completion dialog and history |
 | `ride/summary-image.js` | Offline Canvas rendering and asynchronous PNG encoding from the ride snapshot taken by `summary.js` |
 | `compact.js` | compact-view layout logic (pure, node-tested) and transitions |
 | `render.js` | zones, colours, zone bands, charts, gauges |

@@ -17,6 +17,7 @@
 @import url("components/card.css") layer(components);
 @import url("components/indicators.css") layer(components);
 @import url("components/dialog.css") layer(components);
+@import url("components/summary-image.css") layer(components);
 @import url("components/popover.css") layer(components);
 @import url("components/notice.css") layer(components);
 @import url("components/list.css") layer(components);

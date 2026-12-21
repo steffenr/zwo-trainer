@@ -18,6 +18,8 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 [Render](../../ui/js/ride/summary-image.js) once for a saved recording with samples. The completion dialog opens and starts authorized uploads independently. Retry image encoding from the same captured data. Closing the dialog releases its thumbnail without cancelling work or letting a late result change the next ride. Check [both themes and all three languages](../../scripts/shots/summary-image.mjs) against the [layout](../../DESIGN.md#workout-summary-image).
 
+[Preview](../../ui/js/components/summary-image.js) hides the summary inside the sticky dialog. Keep it mounted so pending FTP decisions and upload rows survive. Opening another modal ends the summary and releases its handlers. On Back or Escape restore the original scroll position, accessible name and trigger focus.
+
 ### Trainer control
 
 `Ride.drive()` sends targets each time the target can change. Run it on ticks and immediately after intensity changes, seeks, starts, resumes, shifts and ramp shortening. Keep `render()` free of trainer calls. Cache elements through `q`, `qs` and `qsa` and write only changed values.
