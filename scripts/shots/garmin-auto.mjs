@@ -48,6 +48,9 @@ try {
   await s.click('[data-act=garmin-on]');
   const check = page.getByRole('checkbox', { name: 'Attach workout image automatically' });
   assert.ok(await check.isChecked());
+  const label = await page.locator('#mode-garminMode-l').boundingBox();
+  const control = await page.locator('#mode-garminMode').boundingBox();
+  assert.ok(control.x > label.x + label.width, 'Separate the upload label from the selector');
   assert.equal((await profile()).settings.garmin.imageNoticeSeen, undefined);
   await button('Disable').press('Enter');
   await page.waitForFunction(() => !document.querySelector('[name=autoImage]').checked);

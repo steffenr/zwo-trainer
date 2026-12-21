@@ -69,7 +69,7 @@ dialog.settings {
   & input { width: 100%; min-width: 0; }
 }
 .svc-ext .cred { grid-template-columns: minmax(0, 1fr) auto; }
-.sync-mode { margin-top: 12px; }
+.sync-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 
 /* profile sync: provider choice */
 .sync-opts { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 8px; }
