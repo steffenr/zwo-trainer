@@ -18,7 +18,7 @@ try {
 
   const { page, context, errors } = await newShotPage(browser, {
     fixture: loadFixture(), theme: 'dark', viewport: [1400, 900],
-    tweakRider(p) { p.history = []; },
+    tweakRider(p) { p.history = []; Object.assign(p.settings.garmin, { autoImage: false, imageNoticeSeen: true }); },
   });
   const s = helpers(page, server.base, 'dark');
   const button = name => page.getByRole('button', { name, exact: true }).last();

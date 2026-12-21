@@ -58,6 +58,7 @@ The `scripts/shots/` mock (a `window.__TAURI__` stub with a sample rider and lib
 
 ```bash
 npx -y playwright install chromium                          # once
+npx -y -p playwright node scripts/shots/garmin-auto.mjs     # first use, 899/900 seconds, history and revocation
 npx -y -p playwright node scripts/shots/garmin-recovery.mjs # Start next, restart, inspection and photo-only retry
 npx -y -p playwright node scripts/shots/garmin-photo.mjs    # manual attachment, status and lost response
 npx -y -p playwright node scripts/shots/garmin-activity.mjs # FIT status and activity recheck

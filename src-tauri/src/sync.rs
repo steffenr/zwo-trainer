@@ -153,6 +153,7 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     let hk = |e: &Value| format!("{}|{}", e["at"].as_str().unwrap_or(""), e["file"].as_str().unwrap_or(""));
     // every ride is kept: a ride's FIT file outlives a capped list, and old rides are the rider's
     out["history"] = union_log(&newer["history"], &older["history"], hk, None);
+    crate::garmin::shared::preserve_image_choice(&mut out, older);
     crate::garmin::shared::preserve_uploads(&mut out, older, None);
     out["tests"] = union_log(&newer["tests"], &older["tests"], |e| e["at"].as_str().unwrap_or("").to_string(), Some(200));
     if older["plans"].is_object() {

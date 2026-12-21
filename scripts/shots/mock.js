@@ -17,6 +17,7 @@ export function tauriMock(data) {
   Math.random = prng(0x2f6b9a1d);
   const noise = prng(0x51ed270b);
 
+  if (data.signedOut) data.garmin.connected = false;
   const profiles = [data.profile, ...(data.otherProfiles || [])];
   let profile = data.profile;
   const listeners = {};
@@ -67,7 +68,12 @@ export function tauriMock(data) {
       return { id: 'i12345', url: 'https://intervals.icu/activities/i12345' };
     },
     app_state: appState,
-    save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
+    save_profile: ({ profile: p }) => {
+      if (shots.failChoice && p.settings.garmin?.imageNoticeSeen) throw Error('Cannot save image preference');
+      Object.assign(profile, structuredClone(p));
+      return { ok: true };
+    },
+    garmin_import: ({ path }) => path,
     switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },
     scan_library: () => {
       if (shots.scanError) throw shots.scanError;
@@ -148,6 +154,8 @@ export function tauriMock(data) {
       data.sync.lastError = shots.cleanupFailed ? 'imageCleanupFailed' : null;
       return { at: now(), changed: false, pulled: 0, app: appState() };
     },
+    garmin_connect: () => { data.garmin.connected = true; return data.garmin; },
+    garmin_disconnect: () => { data.garmin.connected = false; },
     garmin_status: () => data.garmin,
     garmin_upload: async ({ rideId, path }) => {
       await shots.holdGarmin;
@@ -176,7 +184,9 @@ export function tauriMock(data) {
       }
       return shots.holdPhotoStatus ? shots.holdPhotoStatus.then(() => status) : status;
     },
-    attach_garmin_photo: async ({ riderId, rideId }) => {
+    attach_garmin_photo: async ({ riderId, rideId, automatic }) => {
+      const settings = profile.settings.garmin;
+      if (automatic && (!settings?.imageNoticeSeen || settings.autoImage === false)) throw Error('Permission required');
       if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
       const h = profile.history.find(row => row.rideId === rideId);
       const result = { ...h.garmin.verification.association, status: 'unknown' };

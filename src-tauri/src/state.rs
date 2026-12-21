@@ -263,6 +263,7 @@ impl Store {
             }
             let mut p = profile;
             normalize_profile(&mut p, &id);
+            crate::garmin::shared::preserve_image_choice(&mut p, &doc["profiles"][&id]);
             crate::garmin::shared::preserve_uploads(&mut p, &doc["profiles"][&id], Some(self));
             p["updatedAt"] = json!(now_iso());
             doc["profiles"][&id] = p;
@@ -597,6 +598,37 @@ mod tests {
         assert_eq!(p["settings"]["maxHr"], 185); // default filled in
         assert_eq!(p["activePlan"], "x");
         assert_eq!(p["history"].as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn garmin_image_choice_survives_stale_saves_and_sync() {
+        let dir = tmp("image-choice");
+        let s = Store::new(&dir);
+        let before = s.active_profile();
+        let mut choice = before.clone();
+        choice["settings"]["garmin"] = json!({"autoImage":false,"imageNoticeSeen":true,"imageChoiceAt":1234});
+        s.save_profile(choice).unwrap();
+        s.save_profile(before.clone()).unwrap();
+        let saved = s.active_profile();
+        assert_eq!(saved["settings"]["garmin"]["autoImage"], false);
+
+        let mut newer = before;
+        newer["updatedAt"] = json!("2999-01-01T00:00:00Z");
+        newer["settings"]["garmin"]["mode"] = json!("manual");
+        for old in [json!({}), json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1233})] {
+            for (key, value) in old.as_object().unwrap() {
+                newer["settings"]["garmin"][key] = value.clone();
+            }
+            for merged in [crate::sync::merge(&newer, &saved), crate::sync::merge(&saved, &newer)] {
+                let settings = &merged["settings"]["garmin"];
+                assert_eq!(settings["mode"], "manual");
+                assert_eq!(settings["autoImage"], false);
+                assert_eq!(settings["imageNoticeSeen"], true);
+            }
+        }
+        let other = s.create_profile("Anna").unwrap();
+        assert!(other["profile"]["settings"]["garmin"]["imageNoticeSeen"].is_null());
         let _ = std::fs::remove_dir_all(dir);
     }
 

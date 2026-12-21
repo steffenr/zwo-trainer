@@ -319,9 +319,12 @@ impl Session<'_> {
             {
                 return Err("Automatic photos not authorized".into());
             }
-            current.permitted(doc, secret).ok_or_else(|| "Unverified Garmin activity".into())
+            let (account, activity) = current.permitted(doc, secret).ok_or("Unverified Garmin activity")?;
+            // A new decision during a retry delay only applies to future FIT uploads.
+            let choice = matches!(request, PhotoRequest::Automatic).then(|| settings["imageChoiceAt"].as_u64());
+            Ok((account, activity, choice))
         };
-        let (account, activity) = store.read_with_secret(&self.profile, "garmin", authorize)?;
+        let (account, activity, choice) = store.read_with_secret(&self.profile, "garmin", authorize)?;
         if previous.as_ref().is_some_and(|p| (p.account_id, p.activity_id) != (account, activity)) {
             return Err("Garmin activity changed".into());
         }
@@ -354,7 +357,7 @@ impl Session<'_> {
         };
         let staged = photo.stage(&ride)?;
         let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
-            Ok(authorize(doc, secret)? == (account, activity)
+            Ok(authorize(doc, secret)? == (account, activity, choice)
                 && positive(&secret["profileId"]) == Some(account)
                 && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
         };

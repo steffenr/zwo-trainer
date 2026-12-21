@@ -1,6 +1,6 @@
 # Garmin Connect
 
-zwoTrainer uploads every ride to Garmin Connect, named after the workout, and Garmin passes it on to Strava and other linked apps. Set it up under **Settings → Connections**.
+zwoTrainer can upload rides to Garmin Connect and name them after the workout. Garmin can pass rides on to Strava and other linked apps. Set it up under **Settings → Connections**.
 
 ## Sign in
 
@@ -12,7 +12,7 @@ The token lives in `secrets.json` on this computer (owner-only, never synced). S
 
 | Mode | What happens |
 |---|---|
-| **Off** | nothing is uploaded |
+| **Off** | no automatic uploads or photos. You can still send a FIT file from history. |
 | **Manual** | an **Upload** button after each ride and a **Garmin** button in the [history](/guide/history) |
 | **Automatic** | every ride of 15 minutes or longer uploads when it ends; shorter ones ask first |
 
@@ -33,7 +33,15 @@ Sign in to the same Garmin account on the computer that uploaded the FIT and cho
 
 ## Attach a workout photo
 
-Choose **Attach photo to Garmin** in the ride summary, [history](/guide/history) or image preview to share the original workout image. It includes the workout title, date, power profile and ride statistics. You need the image on this computer, a verified activity, the same signed-in Garmin account and **Manual** or **Automatic** upload mode. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
+**Attach workout image automatically** is checked by default in this fork. Before the first automatic photo, choose whether to share the workout title, date, power profile and ride statistics. New connections show the choice during setup. If you already use Garmin, look for it in the ride summary or when uploading from [history](/guide/history).
+
+- **Keep enabled** lets the original PNG follow a Garmin FIT upload when the image is available and the activity is verified. In **Manual** mode this includes uploads you start yourself. In **Automatic** mode it also applies when a ride uploads on its own.
+- **Disable** leaves photos up to you. Choose **Attach photo to Garmin** in the ride summary, history or image preview to share an individual image.
+- If you leave the choice unanswered, zwoTrainer skips this automatic photo. You’ll be asked again. A failed save also leaves the decision open. An authorized FIT upload can continue either way.
+
+Change the checkbox under **Settings → Connections → Garmin Connect**. The choice follows your rider through profile sync and sign-in. Changing it or syncing never sends photos from past uploads.
+
+Photos require **Manual** or **Automatic** mode and the same signed-in Garmin account that uploaded the FIT. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
 
 **Garmin photo attached** links to the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
 

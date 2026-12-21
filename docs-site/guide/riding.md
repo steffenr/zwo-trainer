@@ -46,7 +46,7 @@ Ride to the end, or press ⏹ and choose what to do with a partial ride. In a pl
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
 
-After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again. Once the image and verified activity are ready, choose [**Attach photo to Garmin**](/connections/garmin#attach-a-workout-photo) to share the image.
+After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled and confirmed, zwoTrainer attaches the image when both the PNG and verified activity are ready. Otherwise you can choose **Attach photo to Garmin** yourself.
 
 When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
 
@@ -60,7 +60,10 @@ Use **Save PNG** here or in the preview to [save a copy](/guide/history#workout-
 
 The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat any uploads.
 
-- Rides **under 15 minutes** aren't uploaded automatically; the summary asks first.
-- **Discard** keeps nothing: no FIT file, no history entry.
+For rides **under 15 minutes** after rounding to the nearest second, the summary asks once about all automatic destinations. To include a photo on first use, choose **Keep enabled** and wait for **Garmin Connect with photo** before selecting **Upload**. To send just the FIT, select **Upload** while the photo choice is still open.
+
+**Don’t upload** or leaving the summary skips the remaining automatic transfers. You can still upload individually. Starting one service yourself removes it from the question.
+
+**Discard** skips the FIT file, image and history entry.
 
 What goes into the file: [Recording and FIT files](/how-it-works/recording).

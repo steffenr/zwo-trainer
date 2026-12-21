@@ -47,6 +47,7 @@ Only what you switch on:
 | What | Goes to | When |
 |---|---|---|
 | Update check | GitHub (the release manifest, then the update file) | at launch and every 6 h, unless switched off |
+| [Workout photos](/connections/garmin#attach-a-workout-photo) | Garmin Connect receives the original PNG with the workout title, date, power profile and ride metrics | when you attach a photo yourself or confirm automatic photos for verified FIT uploads |
 | Garmin sign-in and uploads | Garmin; once per sign-in, the OAuth consumer pair from the *garth* project | when you sign in, and per ride (automatic or manual) |
 | Intervals.icu uploads | intervals.icu | per ride (automatic or manual) |
 | Profile sync | the folder you chose; your cloud app does the rest | after changes, every 5 min |

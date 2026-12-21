@@ -18,7 +18,7 @@ import {
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
 import { favs, isFav, fileInPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
-import { refreshGarminHistory, refreshServiceHistory } from './views/history.js';
+import { refreshGarminHistory, refreshServiceHistory, historyPhoto } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
 import { startRide } from './ride/ride.js';
 
@@ -118,7 +118,7 @@ const VIEW_ACTIONS = {
       return garminImport(h.fitPath);
     }
     el.textContent = t('uploading');
-    await uploadToGarmin(h).catch((err) => toast(String(err)));
+    await uploadToGarmin(h, historyPhoto(h)).catch((err) => toast(String(err)));
     refreshGarminHistory(h);
   },
 };
