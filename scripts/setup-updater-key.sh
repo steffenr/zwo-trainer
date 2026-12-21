@@ -11,7 +11,7 @@
 #    Repository-level copies from an older setup are deleted.
 #
 # Running it again with the existing key only moves/refreshes the secrets. KEY=<file> uses
-# another key file (e.g. after a key change, see "Changing the key" in AGENTS.md).
+# another key file (see "Changing the key" in docs-site/development/releasing.md).
 #
 # Back up ~/.tauri/zwotrainer.key and its password (e.g. in your password manager). Without
 # them no update can ever reach the apps that are already installed.

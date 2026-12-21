@@ -1,0 +1,49 @@
+# Rides and FTP tests
+
+**Scope** — Ride lifetime, targets, recording, measurements, input and compact presentation.
+
+**Related knowledge** — [Entry point](../../AGENTS.md) · [Ride sequence](../../docs-site/development/architecture.md#a-ride-end-to-end) · [Devices](devices.md) · [FIT recording](data.md#fit-files) · [Scheduled tests](planner.md#scheduled-tests)
+
+## Rules and decisions
+
+### Lifecycle
+
+Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exists. A double start can leave an orphaned loop sending resistance after the visible ride closes. Defer sync, rider switching and updates for the entire ride.
+
+[Finish](../../ui/js/ride/summary.js) once. While `ending` is set, ignore keys, controls, controller presses and new targets. Release ERG in both finish and close because Discard bypasses finish. Keep the skip option for every plan entry, including planned tests. Always tear down the loop, observers and wake locks, clear the shared ride and restore routing even if window restoration fails.
+
+### Trainer control
+
+`Ride.drive()` sends targets each time the target can change. Run it on ticks and immediately after intensity changes, seeks, starts, resumes, shifts and ramp shortening. Keep `render()` free of trainer calls. Cache elements through `q`, `qs` and `qsa` and write only changed values.
+
+Free ride (`p0 === null`) and all-out efforts (`erg: false`) release ERG unless virtual shifting supplies a target. Rate-limit [virtual shifts](../../ui/js/vshift.js) to one target per 900 ms even on button presses. The next eligible tick sends the latest value. Preserve [FTMS clamping, deduplication and retries](devices.md#ftms-control).
+
+### Recording
+
+The loop ticks every 250 ms and records at 1 Hz. Fill elapsed seconds since `lastSec` when the webview throttles ticks. Use [recordingFill](../../ui/js/ride/recording.js) to keep sample timestamps one second apart even during fast-forward. Seeking resets `lastSec` to the landing second minus one so skipped time produces no samples.
+
+### FTP measurements
+
+[Evaluation](../../ui/js/tests.js) uses tagged samples only. Require at least 95% of the measured effort and return an incomplete result otherwise. Using the best interval of the whole ride can include warm-up or recovery.
+
+Skip auto-pause during measured segments. Route every seek through `go()`. Block skipping within measured efforts and snap jumps into a block to its start going forward or end going backward. Accumulate pacing per effort while recording. A failed ramp replaces the remaining steps with a five-minute cooldown. Stop during that cooldown goes directly to results.
+
+### Compact view
+
+Keep one Ride and one native window. [CompactView](../../ui/js/compact.js) serializes transitions. Change CSS only after successful native resize. Preserve the [window snapshot](../../src-tauri/src/ride_window.rs), restore maximization and keep compact geometry machine-local. Drop remembered positions off all connected displays. On leave, retry a failed restore once and recover a resizable full window even if that fails.
+
+Follow [layout limits](../../DESIGN.md#layout). Bar and column sizes do not overlap. Switch limits before resizing and suppress intermediate layout constraints during transitions. Rebuilding the ride on resize would reset its state. Fit changed text on resize or length changes, update the graph position separately and reuse actions across duplicate controls.
+
+### Interaction
+
+Give keyboard-focused controls, radios and tabs their native Space and Enter behaviour. Preserve play/pause after a pointer click. Track pointer focus explicitly because `:focus-visible` can change on keydown. Suppress shortcuts during dialogs and popovers. Keep Ctrl/Cmd+C available for copy.
+
+[Coach cues](../../ui/js/ride/coach.js) prioritize workout messages, pacing, cadence and hard segments in that order. Preserve rider preferences and hysteresis. Detect [note starts](../../ui/js/sound.js) after decoding to account for MP3 decoder delay. Play one note per countdown tick so pausing or seeking cancels future cues. Keep a beep fallback. Play the end chime only after reaching the end of a non-test workout. Use MP3 assets that require no in-app attribution and record their source in the README.
+
+## Pitfalls
+
+A hidden webview can miss ticks even with background throttling disabled. Check recording independently of rendering. Use the actual target or free-ride state in compact mode. Estimated test FTP can differ from the live target.
+
+## Verification
+
+Run the [recording](../../scripts/ride-recording.test.mjs), [FTP](../../scripts/ftp-tests.test.mjs), [end choices](../../scripts/ride-end.test.mjs), [shifting](../../scripts/vshift.test.mjs) and [sound](../../scripts/sound.test.mjs) tests as relevant. For compact changes run [transition tests](../../scripts/compact-ride.test.mjs) and the [browser fit check](../../docs-site/development/testing.md#browser-tests), including text-only changes.

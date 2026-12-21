@@ -1,13 +1,15 @@
 # Testing and checks
 
-Every rule that matters has a test or a check. CI runs them all on Linux, plus the Rust tests on macOS and Windows; run the relevant ones locally before you push.
+Run focused checks while editing. Before pushing, run the Rust and Node suites, static checks and docs build at HEAD. CI repeats these checks on Linux and the Rust tests on macOS and Windows. Run the relevant browser scenarios separately for UI changes.
 
 ## Rust
 
 ```bash
-cd src-tauri && cargo test                    # all unit tests (must pass)
-cd src-tauri && cargo clippy --all-targets    # keep warning-free
-cd src-tauri && cargo audit                   # dependency advisories (cargo install cargo-audit)
+cd src-tauri
+cargo test --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo audit                                   # dependency advisories (cargo install cargo-audit)
 ZWO_TEST_DIR=~/Downloads/zwo cargo test scan_real_library -- --nocapture   # parse a real library
 ```
 
@@ -15,7 +17,7 @@ Every parser, encoder, protocol decoder and merge rule has unit tests next to th
 
 Type-check Windows from macOS or Linux: `rustup target add x86_64-pc-windows-msvc && cargo clippy --target x86_64-pc-windows-msvc` (`ring` needs MSVC headers; the CI job is the easy way).
 
-## UI unit tests
+## Node unit tests
 
 Plain `node --test`, no dependencies:
 
@@ -27,13 +29,16 @@ node --test scripts/*.test.mjs
 |---|---|
 | `ftp-tests.test.mjs` | protocols; results only from tagged, ≥ 95 % ridden efforts; efforts without power; CP, W′, VO2max |
 | `ride-end.test.mjs` | choices of the end-of-ride dialog (skip for plan entries, planned tests included) |
+| `ride-recording.test.mjs` | sample timing and delayed ticks |
 | `zone-bands.test.mjs` | one fill per zone a segment passes through |
 | `vshift.test.mjs` | gear table, virtual speed, flat-road power |
 | `compact-ride.test.mjs` | compact/full transitions, layout choice, graph geometry, fit sizing |
 | `plan.test.mjs` · `builder.test.mjs` | plan lengths, goals, load, tests, swaps; generator, grouping, metrics, import |
 | `html.test.mjs` · `markdown.test.mjs` | escaping, `raw`, `mount`; safe Markdown and links |
 | `i18n.test.mjs` | plurals (French 0 is singular), placeholders, fallback |
-| `battery.test.mjs` · `avatar.test.mjs` · `sound.test.mjs` · `updater-manifest.test.mjs` | the rest |
+| `battery.test.mjs` · `avatar.test.mjs` · `sound.test.mjs` | device badges, avatar contrast and countdown timing |
+| `workout-row.test.mjs` · `history-page.test.mjs` | workout rows and history pagination |
+| `updater-manifest.test.mjs` · `check-knowledge.test.mjs` | release signatures and knowledge navigation |
 
 ## Static checks
 
@@ -42,7 +47,10 @@ node --check ui/js/app.js          # syntax of an edited module
 node scripts/check-i18n.mjs        # de/fr have exactly en's keys, plural shapes, placeholders; French spacing
 node scripts/check-css.mjs         # layer order, every file imported once, braces, & nesting
 node scripts/check-html.mjs        # no innerHTML outside mount()
+node scripts/check-knowledge.mjs   # relative links, heading anchors and reachable knowledge pages
 ```
+
+The knowledge check starts at `AGENTS.md` and follows links between Markdown files under `docs/knowledge/`. Use inline relative links and simple `#` headings. The check verifies local targets, including headings in linked handbooks. It skips external URLs and leaves the published site's own links to VitePress.
 
 ## Browser tests
 
@@ -51,11 +59,14 @@ The `scripts/shots/` mock (a `window.__TAURI__` stub with a sample rider and lib
 ```bash
 npx -y playwright install chromium                          # once
 npx -y -p playwright node scripts/shots/planner.mjs         # plan creation, recovery, layouts
+npx -y -p playwright node scripts/shots/plan-ride.mjs       # scheduled tests, progress, trainer targets
 npx -y -p playwright node scripts/shots/builder.mjs         # builder workflow in en/de/fr
+npx -y -p playwright node scripts/shots/builder-chart.mjs   # gestures and history
+npx -y -p playwright node scripts/shots/builder-reorder.mjs # block ordering and keyboard focus
+npx -y -p playwright node scripts/shots/builder-layout.mjs  # layouts and stale suggestions
+npx -y -p playwright node scripts/shots/builder-library.mjs # mixed folders, plans and removal
 npx -y -p playwright node scripts/shots/compact-fit.mjs     # compact view never overflows (~10 min for all)
 ```
-
-The full list is in [AGENTS.md → Commands](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md#commands).
 
 ## By hand
 

@@ -36,7 +36,7 @@ The full documentation is at **[steffenr.github.io/zwo-trainer](https://steffenr
 Built with **Tauri 2**: a Rust core and a plain HTML/CSS/JS interface, with no Node and no bundler in the app.
 
 - [Build from source](https://steffenr.github.io/zwo-trainer/development/), plus architecture, testing and releasing.
-- [AGENTS.md](AGENTS.md): architecture, conventions and how to test. Read it before changing code.
+- Start with [AGENTS.md](AGENTS.md) to find project rules, topic guides and checks for your change.
 - [DESIGN.md](DESIGN.md): the visual design system.
 
 ## Support

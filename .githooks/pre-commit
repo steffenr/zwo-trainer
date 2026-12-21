@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps live data and secrets out of commits (AGENTS.md: "Real data", "Secrets").
+# Keeps live data and secrets out of commits (docs/knowledge/contributing.md).
 # Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 
