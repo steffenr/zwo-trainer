@@ -105,6 +105,7 @@ async function imageActions(from, count) {
 }
 
 function unavailable(el, focused) {
+  refreshPhoto(state.history[el.dataset.i]);
   const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
   if (focused) slot.firstElementChild.focus({ preventScroll: true });
   announce(t('imageUnavailable'));

@@ -75,6 +75,7 @@ try {
   await view.getByRole('button', { name: 'Image', exact: true }).press('Enter');
   await view.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
   await view.getByRole('button', { name: 'Back' }).press('Enter');
+  await view.locator('.image-panel').waitFor({ state: 'detached' });
   await view.locator('[data-act=h-image]:focus').waitFor();
   await view.evaluate(() => { window.__shots.lostPhoto = true; });
   await action.evaluate(el => { el.focus(); el.click(); el.click(); });
@@ -92,6 +93,22 @@ try {
   assert.deepEqual(await view.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history), history);
   assert.deepEqual(manual.errors, []);
   await manual.context.close();
+
+  const missing = await newShotPage(browser, {
+    fixture: { ...loadFixture(), images }, theme: 'dark', viewport: [1200, 800],
+    tweakRider(p) { p.history = history; },
+  });
+  const imageView = missing.page;
+  imageView.setDefaultTimeout(4000);
+  await helpers(imageView, server.base, 'dark').open('#/history');
+  await imageView.getByRole('button', { name: 'Image', exact: true }).click();
+  await imageView.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
+  await imageView.evaluate(() => window.__shots.images.clear());
+  await imageView.getByRole('button', { name: 'Save PNG' }).click();
+  await imageView.getByText('Image missing or damaged. Save again to copy the open image.').waitFor();
+  assert.equal(await imageView.locator('[data-act=garmin-photo]').count(), 0);
+  assert.deepEqual(missing.errors, []);
+  await missing.context.close();
 } finally {
   await browser.close();
   server.close();

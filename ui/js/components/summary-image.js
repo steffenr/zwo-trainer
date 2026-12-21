@@ -21,6 +21,7 @@ export async function exportImage(button, entry) {
     const result = await invoke('export_activity_image', { riderId: state.id, rideId: entry.rideId, cached });
     if (result === 'unavailable') {
       img.dataset.missing = 'true';
+      refreshPhoto(entry);
       mount(message, html`<span class="danger-text">${tHtml('imageUnavailable')} ${tHtml('pngRetry')}</span>`);
     }
     if (result === 'extension') mount(message, html`<span class="danger-text">${tHtml('pngExtension')}</span>`);
