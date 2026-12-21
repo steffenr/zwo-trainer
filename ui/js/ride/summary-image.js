@@ -61,7 +61,7 @@ function drawCard(ctx, image, icon) {
   ctx.fillText('zwo', 52, 39);
   const offset = ctx.measureText('zwo').width;
   ctx.font = `700 16px ${style.font}`;
-  ctx.fillStyle = style.done;
+  ctx.fillStyle = style.accent;
   ctx.fillText('Trainer', 52 + offset, 39);
   ctx.font = `700 13px ${style.font}`;
   ctx.fillStyle = style['text-2'];

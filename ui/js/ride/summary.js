@@ -330,7 +330,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
 function captureImage(ride, rideId, title, st) {
   const root = getComputedStyle(document.documentElement);
   const style = {};
-  for (const key of ['bg', 'text', 'text-2', 'done', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
+  for (const key of ['bg', 'text', 'text-2', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
   const locale = fmtLocale(), start = ride.startedAt;
   const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
   if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);

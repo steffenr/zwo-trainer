@@ -79,7 +79,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
   const alt = await img.getAttribute('alt');
   assert.ok(alt.includes(dates[language]) && alt.includes(labels[language]));
   assert.match(alt, /Threshold Steps.*1:00:00.*213 W.*TSS 76/);
-  const colors = await img.evaluate(async (el) => {
+  const colors = await img.evaluate(async (el, theme) => {
     await el.decode();
     const canvas = document.createElement('canvas');
     canvas.width = el.naturalWidth;
@@ -87,6 +87,14 @@ async function phoneCard({ page, s, profile, theme, language }) {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(el, 0, 0);
     const rgb = (x, y) => Array.from(ctx.getImageData(x * 6, y * 6, 1, 1).data);
+    // Look for fully painted text pixels away from the icon and the date.
+    const wordmark = ctx.getImageData(80 * 6, 20 * 6, 80 * 6, 26 * 6).data;
+    const accent = theme === 'dark' ? '28,196,230,255' : '0,118,144,255';
+    let accentPixels = 0;
+    for (let i = 0; i < wordmark.length; i += 4) {
+      if (wordmark.subarray(i, i + 4).join() === accent) accentPixels++;
+    }
+    if (!accentPixels) throw Error('Missing accessible accent in wordmark');
     // Keep an 18 px gutter between duration and power regardless of system font.
     const bg = rgb(0, 0).join();
     const gutter = ctx.getImageData(124 * 6, 366 * 6, 18 * 6, 30 * 6).data;
@@ -94,7 +102,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
       if (gutter.subarray(i, i + 4).join() !== bg) throw Error('Overlapping metrics');
     }
     return [rgb(0, 0), ...[25, 50, 80, 100, 108].map((x) => rgb(x, 310))];
-  });
+  }, theme);
   assert.deepEqual(colors, [
     theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
     [127, 127, 127, 255], [51, 140, 255, 255], [89, 191, 89, 255], [255, 204, 63, 255], [255, 102, 57, 255],
