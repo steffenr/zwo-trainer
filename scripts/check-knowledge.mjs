@@ -16,6 +16,14 @@ function markdown(file) {
 }
 
 // shortcut: GitHub-style ATX headings and inline links, extend if knowledge pages adopt other Markdown forms.
+function decode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 function headings(file) {
   const ids = new Set();
   for (const [, title] of markdown(file).matchAll(/^#{1,6}\s+(.+)$/gm)) {
@@ -33,10 +41,16 @@ for (const [file, targets] of links) {
     if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) continue;
     const source = relative(root, file) + ' → ' + href;
     const [path, anchor] = href.split('#');
-    const target = path ? resolve(dirname(file), decodeURIComponent(path)) : file;
+    const decodedPath = decode(path);
+    const decodedAnchor = decode(anchor ?? '');
+    if (decodedPath === null || decodedAnchor === null) {
+      errors.push(source + ' (malformed percent-encoding)');
+      continue;
+    }
+    const target = path ? resolve(dirname(file), decodedPath) : file;
     if (relative(root, target).split(sep)[0] === '..' || !statSync(target, { throwIfNoEntry: false })) {
       errors.push(source + ' (missing or outside repository)');
-    } else if (anchor && target.endsWith('.md') && !headings(target).has(decodeURIComponent(anchor))) {
+    } else if (anchor && target.endsWith('.md') && !headings(target).has(decodedAnchor)) {
       errors.push(source + ' (missing heading)');
     } else if (links.has(target)) {
       targets.push(target);

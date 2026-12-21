@@ -50,7 +50,7 @@ node scripts/check-html.mjs        # no innerHTML outside mount()
 node scripts/check-knowledge.mjs   # relative links, heading anchors and reachable knowledge pages
 ```
 
-The knowledge check starts at `AGENTS.md` and follows links between Markdown files under `docs/knowledge/`. Use inline relative links and simple `#` headings. The check verifies local targets, including headings in linked handbooks. It skips external URLs and leaves the published site's own links to VitePress.
+The knowledge check starts at `AGENTS.md` and follows links between Markdown files under `docs/knowledge/`. Use inline relative links and simple `#` headings. The check reports missing or outside targets (including headings in linked handbooks), malformed URL encoding and unreachable pages. It skips external URLs and leaves the published site's own links to VitePress.
 
 ## Browser tests
 

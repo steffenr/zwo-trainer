@@ -28,4 +28,10 @@ test('knowledge links, anchors and reachability through cycles', t => {
   assert.match(broken.stderr, /#gone .*missing heading/);
   assert.match(broken.stderr, /ride\.md .*unreachable/);
   assert.match(broken.stderr, /devices\.md .*unreachable/);
+
+  writeFileSync(entry, '[Ride](docs/knowledge/ride.md#ftp-tests)');
+  writeFileSync(join(dir, 'devices.md'), '[Bad anchor](ride.md#bad%)\n');
+  const malformed = run();
+  assert.equal(malformed.status, 1);
+  assert.match(malformed.stderr, /ride\.md#bad% \(malformed percent-encoding\)/);
 });
