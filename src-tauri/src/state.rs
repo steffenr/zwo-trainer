@@ -56,6 +56,7 @@ fn default_profile(id: &str, name: &str) -> Value {
         "updatedAt": now_iso(),
         "settings": default_settings(),
         "activePlan": null,
+        "nextWorkout": null,
         "plans": {},
         "history": [],
         "tests": [],

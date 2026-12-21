@@ -14,11 +14,12 @@ use crate::zwo;
 pub struct Tools {
     ctx: Context,
     cache: library::Cache,
+    allow_write: bool,
 }
 
 impl Tools {
-    pub fn new(ctx: Context) -> Self {
-        Self { ctx, cache: library::Cache::default() }
+    pub fn new(ctx: Context, allow_write: bool) -> Self {
+        Self { ctx, cache: library::Cache::default(), allow_write }
     }
 
     fn scan(&mut self) -> Result<Library, String> {
@@ -27,7 +28,7 @@ impl Tools {
     }
 
     pub fn catalog(&self) -> Vec<Value> {
-        vec![
+        let mut tools = vec![
             tool(
                 "list_workouts",
                 "List the rider's workouts from the zwoTrainer library (plans, collections and loose files). \
@@ -97,7 +98,33 @@ impl Tools {
                     "properties": { "plan": { "type": "string", "description": "Plan id or name (default: the active plan)" } }
                 }),
             ),
-        ]
+        ];
+        if self.allow_write {
+            tools.push(tool(
+                "add_workout",
+                "Save a new ZWO workout into the workouts folder (default 'My Workouts'; pass a folder like \
+                 'My Workouts/AI' to group them). The XML is validated with the app's parser and saved under a \
+                 free file name - nothing is overwritten. Needs --allow-write.",
+                &json!({
+                    "type": "object",
+                    "properties": {
+                        "xml": { "type": "string", "description": "The complete ZWO XML document" },
+                        "folder": { "type": "string", "description": "Library-relative folder (default 'My Workouts')" }
+                    },
+                    "required": ["xml"]
+                }),
+            ));
+            tools.push(tool(
+                "set_next_workout",
+                "Queue one workout for the next session (shown on Home), or clear the queue by omitting `file`. \
+                 Use it while the app is closed: a running app would overwrite the change. Needs --allow-write.",
+                &json!({
+                    "type": "object",
+                    "properties": { "file": { "type": "string", "description": "Library-relative workout path; omit to clear" } }
+                }),
+            ));
+        }
+        tools
     }
 
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, CallError> {
@@ -109,6 +136,8 @@ impl Tools {
             "get_rider_profile" => self.get_rider_profile(args),
             "list_rides" => self.list_rides(args),
             "get_ride_summary" => self.get_ride_summary(args),
+            "add_workout" if self.allow_write => self.add_workout(args),
+            "set_next_workout" if self.allow_write => self.set_next_workout(args),
             _ => return Err(CallError::UnknownTool),
         };
         out.map_err(CallError::Failed)
@@ -304,6 +333,81 @@ impl Tools {
         Ok(out)
     }
 
+    /// Save a ZWO the assistant wrote: validated, atomically published, never overwritten.
+    fn add_workout(&mut self, args: &Value) -> Result<Value, String> {
+        let xml = req_str(args, "xml")?;
+        let folder = opt_str(args, "folder")?.filter(|f| !f.is_empty()).unwrap_or_else(|| crate::builder::FOLDER.to_string());
+        if xml.len() as u64 > library::MAX_ZWO_BYTES {
+            return Err(format!("Workout is larger than {} MB", library::MAX_ZWO_BYTES / (1024 * 1024)));
+        }
+        if !crate::builder::valid_xml_text(&xml) {
+            return Err("Workout contains characters XML does not allow".into());
+        }
+        let workout = zwo::parse(&xml)?;
+        let root = self.ctx.library_root()?;
+        if !root.is_dir() {
+            return Err(format!("Workouts folder not found: {}", root.display()));
+        }
+        let dir = library::inside_root(&root, &folder)?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = crate::builder::filename(&workout.name);
+        let base = if name.is_empty() { "ai-workout".to_string() } else { name };
+        let stem = crate::free_stem(&dir, &base, &[".zwo"]);
+        let final_path = dir.join(format!("{stem}.zwo"));
+        let tmp = dir.join(format!(".{stem}.zwo.tmp"));
+        let staged = std::fs::File::create(&tmp).and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(xml.as_bytes())?;
+            f.sync_all()
+        });
+        if let Err(e) = staged {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("{}: {e}", tmp.display()));
+        }
+        if let Err(e) = crate::publish::publish_new(&tmp, &final_path) {
+            let _ = std::fs::remove_file(&tmp);
+            if !crate::publish::unsupported(&e) {
+                return Err(format!("{}: {e}", final_path.display()));
+            }
+            // No exclusive rename on this filesystem: create the file exclusively instead.
+            let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&final_path).and_then(|mut f| {
+                use std::io::Write;
+                f.write_all(xml.as_bytes())?;
+                f.sync_all()
+            });
+            written.map_err(|e| format!("{}: {e}", final_path.display()))?;
+        }
+        let rel = final_path.strip_prefix(&root).map_err(|e| e.to_string())?;
+        Ok(json!({
+            "file": library::rel_string(rel),
+            "title": workout.name,
+            "duration": workout.duration,
+            "tss": zwo::estimate_tss(&workout.segments),
+        }))
+    }
+
+    /// Queue (or clear) the workout for the next session in the active rider's profile.
+    fn set_next_workout(&mut self, args: &Value) -> Result<Value, String> {
+        let file = opt_str(args, "file")?.filter(|f| !f.is_empty());
+        if let Some(f) = &file {
+            let lib = self.scan()?;
+            let known = lib.singles.iter().any(|w| &w.file == f) || lib.plans.iter().any(|p| p.workouts.iter().any(|w| &w.file == f));
+            if !known {
+                return Err(format!("Unknown workout: {f}"));
+            }
+        }
+        let id = self.ctx.profile()?["id"].as_str().ok_or("No rider profile")?.to_string();
+        let next = self.ctx.store().update(|doc| {
+            let p = &mut doc["profiles"][&id];
+            p["nextWorkout"] = match &file {
+                Some(f) => json!({ "file": f, "at": crate::state::now_iso() }),
+                None => Value::Null,
+            };
+            Ok(p["nextWorkout"].clone())
+        })?;
+        Ok(json!({ "nextWorkout": next }))
+    }
+
     fn get_plan_progress(&mut self, args: &Value) -> Result<Value, String> {
         let profile = self.ctx.profile()?;
         let lib = self.scan()?;
@@ -439,7 +543,7 @@ mod tests {
     }
 
     fn tools(data: PathBuf) -> Tools {
-        Tools::new(Context::new(data, None, None))
+        Tools::new(Context::new(data, None, None), false)
     }
 
     #[test]
@@ -533,6 +637,56 @@ mod tests {
         assert!(r["compliance"].is_number());
         let e = t.call("get_ride_summary", &json!({ "at": "2000-01-01T00:00:00Z" })).unwrap_err();
         assert!(matches!(e, CallError::Failed(ref m) if m.contains("2026-01-05T10:00:00Z")));
+    }
+
+    const MINI: &str = r#"<workout_file><name>AI Name</name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#;
+
+    #[test]
+    fn write_tools_need_the_flag() {
+        let (d, _l) = fixture("wr1");
+        let mut ro = Tools::new(Context::new(d.clone(), None, None), false);
+        assert_eq!(ro.catalog().len(), 7);
+        assert!(matches!(ro.call("add_workout", &json!({ "xml": MINI })), Err(CallError::UnknownTool)));
+        let rw = Tools::new(Context::new(d, None, None), true);
+        assert_eq!(rw.catalog().len(), 9);
+    }
+
+    #[test]
+    fn add_workout_never_overwrites() {
+        let (d, l) = fixture("wr2");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        let a = t.call("add_workout", &json!({ "xml": MINI, "folder": "My Workouts" })).unwrap();
+        assert_eq!(a["file"], "My Workouts/AI Name.zwo");
+        assert_eq!(a["duration"], 600);
+        let b = t.call("add_workout", &json!({ "xml": MINI, "folder": "My Workouts" })).unwrap();
+        assert_eq!(b["file"], "My Workouts/AI Name-2.zwo");
+        assert_eq!(std::fs::read_to_string(l.join("My Workouts/AI Name.zwo")).unwrap(), MINI);
+    }
+
+    #[test]
+    fn add_workout_rejects_bad_input() {
+        let (d, _l) = fixture("wr3");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        assert!(matches!(t.call("add_workout", &json!({ "xml": "<nope" })), Err(CallError::Failed(_))));
+        let big = format!("<workout_file><name>x</name>{}</workout_file>", " ".repeat(library::MAX_ZWO_BYTES as usize));
+        assert!(matches!(t.call("add_workout", &json!({ "xml": big })), Err(CallError::Failed(ref m)) if m.contains("larger")));
+        assert!(matches!(t.call("add_workout", &json!({ "xml": MINI, "folder": "../escape" })), Err(CallError::Failed(_))));
+        assert!(t.call("add_workout", &json!({})).is_err());
+    }
+
+    #[test]
+    fn set_next_workout_sets_and_clears() {
+        let (d, _l) = fixture("wr4");
+        let mut t = Tools::new(Context::new(d.clone(), None, None), true);
+        let r = t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
+        assert_eq!(r["nextWorkout"]["file"], F_A);
+        assert!(r["nextWorkout"]["at"].as_str().unwrap().len() > 10);
+        assert_eq!(crate::state::Store::new(&d).active_profile()["nextWorkout"]["file"], F_A);
+        let r = t.call("set_next_workout", &json!({})).unwrap();
+        assert_eq!(r["nextWorkout"], Value::Null);
+        assert!(
+            matches!(t.call("set_next_workout", &json!({ "file": "nope.zwo" })), Err(CallError::Failed(ref m)) if m.contains("nope.zwo"))
+        );
     }
 
     #[test]
