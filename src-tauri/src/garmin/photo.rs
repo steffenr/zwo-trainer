@@ -63,11 +63,15 @@ impl Ride<'_> {
 
     fn photo_target(&self) -> Option<(i64, i64)> {
         // Sync may have changed the history path before a local FIT upload.
-        if activity_image::recorded_fit(self.store, self.profile, self.id)? != std::path::Path::new(&self.source) {
+        let (source, checksums) = activity_image::recorded_fit(self.store, self.profile, self.id)?;
+        if source != std::path::Path::new(&self.source) {
             return None;
         }
         if self.no_local_upload() {
             return self.synced_target();
+        }
+        if !checksums.contains(&self.evidence()?.checksum) {
+            return None;
         }
         self.local_target()
     }

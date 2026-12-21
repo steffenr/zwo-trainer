@@ -34,6 +34,8 @@ struct Record {
     rider: String,
     ride: String,
     stem: String,
+    #[serde(default)]
+    fit_checksums: Vec<[u8; 20]>,
     state: ImageState,
 }
 
@@ -139,16 +141,32 @@ fn bounded_read(path: &Path, max: usize) -> Res<Vec<u8>> {
 // Only the active rider can start. The opaque token authorizes this one late write
 // even if the rider has left the summary and switched profiles during encoding.
 pub fn begin(store: &Store, rider: &str, ride: &str) -> Res<String> {
-    store.read(|doc| {
+    let resolve = |doc: &Value| -> Res<_> {
         let (paths, row) = Recording::from_history(store, active_profile(doc, rider)?, rider, ride)?;
+        let stem = initial_stem(&store.activities_dir(rider), ride, row)?;
+        Ok((paths, stem, row["fitPath"].as_str().map(PathBuf::from)))
+    };
+    // Fingerprint both variants outside the store lock. Missing FIT files never
+    // prevent local image use, but cannot supply proof for a later upload.
+    let (_, _, source) = store.read(resolve)??;
+    let fit_checksums = source
+        .iter()
+        .flat_map(|fit| [fit.clone(), fit.with_extension("garmin.fit")])
+        .filter_map(|path| bounded_read(&path, crate::sync::MAX_FIT_BYTES as usize).ok().map(|bytes| Sha1::digest(bytes).into()))
+        .collect();
+    store.read(|doc| {
+        let (paths, stem, current) = resolve(doc)?;
+        if current != source {
+            return Err("Ride changed".into());
+        }
         let dir = store.activities_dir(rider);
-        let stem = initial_stem(&dir, ride, row)?;
         if !missing(&paths.record) || !missing(&dir.join(format!("{stem}.png"))) {
             return Err("Image already exists".into());
         }
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let token = Uuid::new_v4().to_string();
-        let record = Record { rider: rider.into(), ride: ride.into(), stem, state: ImageState::Pending { token: token.clone() } };
+        let record =
+            Record { rider: rider.into(), ride: ride.into(), stem, fit_checksums, state: ImageState::Pending { token: token.clone() } };
         stage_record(&paths, &record)?.publish()?;
         Ok(token)
     })?
@@ -199,21 +217,24 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
 }
 
 /// A shared history path must never select the ride used to authorize a photo.
-pub(crate) fn recorded_fit(store: &Store, rider: &str, ride: &str) -> Option<PathBuf> {
+pub(crate) fn recorded_fit(store: &Store, rider: &str, ride: &str) -> Option<(PathBuf, Vec<[u8; 20]>)> {
     let (record, png) = Recording::new(store, rider, ride).ok()?.load().ok()?;
     record.state.checksum()?;
-    Some(png.with_extension("fit"))
+    Some((png.with_extension("fit"), record.fit_checksums))
 }
 
 /// Resolve the same FIT variant as the uploader, using the original local image stem.
 pub(crate) fn recorded_time(store: &Store, rider: &str, ride: &str, source: &Path) -> Option<(i64, u32)> {
-    let fit = recorded_fit(store, rider, ride).filter(|path| path == source)?;
+    let (fit, checksums) = recorded_fit(store, rider, ride).filter(|(path, _)| path == source)?;
     let twin = fit.with_extension("garmin.fit");
     let path = match twin.symlink_metadata() {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => fit,
         _ => twin,
     };
     let bytes = bounded_read(&path, crate::sync::MAX_FIT_BYTES as usize).ok()?;
+    if !checksums.contains(&Sha1::digest(&bytes).into()) {
+        return None;
+    }
     crate::fit::recorded_time(&bytes)
 }
 

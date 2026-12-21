@@ -18,7 +18,7 @@ use crate::state::Store;
 use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{json, Value};
-use sha1::Sha1;
+use sha1::{Digest, Sha1};
 use std::path::Path;
 use std::time::Duration;
 
@@ -295,6 +295,7 @@ struct Evidence {
     ride: String,
     source: String,
     account: i64,
+    checksum: [u8; 20],
     receipt: Receipt,
 }
 
@@ -364,7 +365,7 @@ impl<'a> Ride<'a> {
 
     /// An unavailable profile can be retried. A contradictory owner or ambiguous response
     /// invalidates any older receipt, even if the latest activity ID happens to match.
-    fn record(&self, import: &Import, signed_in: Option<i64>, timing: Option<(i64, u32)>) -> Option<Evidence> {
+    fn record(&self, import: &Import, signed_in: Option<i64>, timing: Option<(i64, u32)>, checksum: [u8; 20]) -> Option<Evidence> {
         let proof = import.owner.filter(|&account| signed_in.is_none_or(|id| id == account)).and_then(|account| {
             let receipt = match import.status {
                 ImportStatus::Direct => Receipt::Confirmed { activity: import.activity?, basis: Basis::Direct, duplicate: false },
@@ -375,7 +376,7 @@ impl<'a> Ride<'a> {
                 ImportStatus::Duplicate => {
                     let prior = self.evidence()?;
                     let Receipt::Confirmed { activity, basis, .. } = prior.receipt else { return None };
-                    if prior.account != account || Some(activity) != import.activity {
+                    if prior.account != account || prior.checksum != checksum || Some(activity) != import.activity {
                         return None;
                     }
                     Receipt::Confirmed { activity, basis, duplicate: true }
@@ -386,6 +387,7 @@ impl<'a> Ride<'a> {
                 ride: self.id.into(),
                 source: Path::new(&self.source).file_name()?.to_str()?.into(),
                 account,
+                checksum,
                 receipt,
             })
         });
@@ -520,10 +522,11 @@ impl<'a> Session<'a> {
         }
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let timing = crate::fit::recorded_time(&bytes);
+        let checksum = Sha1::digest(&bytes).into();
         let import = self.post_fit(path, bytes).await?;
         let account = if ride.is_some() { self.account(store).await } else { None };
         let mut activity = import.activity;
-        let mut proof = ride.as_ref().and_then(|ride| ride.record(&import, account, timing));
+        let mut proof = ride.as_ref().and_then(|ride| ride.record(&import, account, timing, checksum));
         let mut rows = None;
         if activity.is_none() && (start.is_some() && !name.is_empty() || proof.is_some()) {
             for attempt in 0..6 {

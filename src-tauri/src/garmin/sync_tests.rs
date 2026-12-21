@@ -512,3 +512,42 @@ async fn repeated_sync_and_stale_saves_keep_conflicts_blocked_until_the_uploader
     assert_eq!(a.session().attach_photo(&a.store, RIDE_ID).await.unwrap()["imageId"], IMAGE_ID);
     assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT, ACCOUNT, ACCOUNT, DETAIL, PHOTO]);
 }
+
+#[tokio::test]
+async fn replacing_the_recorded_fit_in_place_cannot_redirect_a_photo() {
+    let source = Fixture::new(vec![
+        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
+        (200, json!({"profileId":99})),
+        (200, Value::Null),
+        (200, json!({"profileId":99})),
+        (200, detail()),
+        (201, json!({"imageId":IMAGE_ID})),
+    ]);
+    let store = &source.store;
+    let rider = store.active_id();
+    store.set_secret(&rider, "garmin", json!({"oauth1":{"token":"signed-in"},"oauth2":{"accessToken":"synthetic"}})).unwrap();
+    paused_fit(&source);
+    let token = activity_image::begin(store, &rider, RIDE_ID).unwrap();
+    activity_image::save(store, &rider, RIDE_ID, &token, summary_png()).unwrap();
+    let path = store.activities_dir(&rider).join("ride.garmin.fit");
+    let other: crate::fit::Ride = serde_json::from_value(json!({"name":"Other ride","samples":[{"wall":1792394341999i64}]})).unwrap();
+    std::fs::write(&path, crate::fit::encode(&other, crate::fit::Flavor::Garmin).unwrap().0).unwrap();
+    let mut profile = store.active_profile();
+    profile["history"][0]["garmin"] = source.upload().await;
+    store.save_profile(profile).unwrap();
+    paused_fit(&source); // Restoring the original after upload cannot validate the posted bytes.
+    assert!(source.session().attach_photo(store, RIDE_ID).await.is_err());
+    assert_eq!(*source.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+}
+
+#[tokio::test]
+async fn replacing_the_recorded_fit_cannot_validate_a_synced_target_with_matching_times() {
+    let Devices { a, rider, .. } =
+        Devices::upload_on_b(vec![(200, json!({"profileId":99})), (200, detail()), (201, json!({"imageId":IMAGE_ID}))]).await;
+    let other: crate::fit::Ride =
+        serde_json::from_value(json!({"name":"Other ride","samples":[{"wall":1792304341999i64},{"wall":1792304372999i64}]})).unwrap();
+    let path = a.store.activities_dir(&rider).join("ride.garmin.fit");
+    std::fs::write(path, crate::fit::encode(&other, crate::fit::Flavor::Garmin).unwrap().0).unwrap();
+    assert!(a.session().attach_photo(&a.store, RIDE_ID).await.is_err());
+    assert_eq!(*a.calls.lock().unwrap(), [UPLOAD, ACCOUNT, ACCOUNT, DETAIL]);
+}
