@@ -14,7 +14,7 @@ Route control point notifications to `Conn::command` and match replies by opcode
 
 - During handshake, a failed write falls back to power-only operation. A denial sets `ergDenied` and leaves ERG enabled. Show the warning once and clear the flag after an accepted target.
 - Tolerate silent trainers. Use `acks` to avoid waiting on every subsequent target if the trainer does not acknowledge commands.
-- On a denied ride target, request control once. If granted, send Start and retry the target once. Cache the final refusal so later ticks cannot loop on it. Propagate write failures and timeouts so [Trainer.send](../../ui/js/ble.js) can clear the matching `lastSent` and retry on the next tick.
+- On a denied ride target, request control once. If granted, send Start and retry the target once. Cache the final refusal so later ticks cannot loop on it. Time out control-point writes after 2 s. Propagate write failures and timeouts so [Trainer.send](../../ui/js/ble.js) can clear the matching `lastSent` and retry on the next tick.
 
 ### Reconnect
 
@@ -24,7 +24,7 @@ Identify the dropped connection by serial. After asynchronous setup, check again
 
 [Controller connections](../../src-tauri/src/shifter.rs) share one link per ID. Serialize pending attempts, close failed setups and clear `wanted` before disconnecting all. Otherwise simultaneous manual and automatic retries can duplicate presses or undo a disconnect.
 
-Select the protocol by advertised service when scanning and by discovered services when connecting. OpenBikeControl takes priority over Zwift data. For Zwift Ride, connecting the left controller suffices. Choose the write type from characteristic properties. A cleared bit means pressed.
+Select the protocol by advertised service when scanning and by discovered services when connecting. OpenBikeControl takes priority over Zwift data. For Zwift Ride, connecting the left controller suffices; its sync-RX characteristic accepts write-without-response only. Choose the write type from characteristic properties. A cleared bit means pressed.
 
 [OpenBikeControl](../../src-tauri/src/obc.rs) may send several button IDs per message. Pick one action from newly pressed IDs. Prefer shifting in free ride and difficulty in ERG. Rust supplies both choices and [onButton](../../ui/js/devices.js) selects using `ride.freeLike`. Expire held buttons after two seconds to tolerate a lost release.
 

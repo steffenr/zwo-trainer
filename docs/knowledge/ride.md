@@ -32,13 +32,13 @@ Skip auto-pause during measured segments. Route every seek through `go()`. Block
 
 Keep one Ride and one native window. [CompactView](../../ui/js/compact.js) serializes transitions. Change CSS only after successful native resize. Preserve the [window snapshot](../../src-tauri/src/ride_window.rs), restore maximization and keep compact geometry machine-local. Drop remembered positions off all connected displays. On leave, retry a failed restore once and recover a resizable full window even if that fails.
 
-Follow [layout limits](../../DESIGN.md#layout). Bar and column sizes do not overlap. Switch limits before resizing and suppress intermediate layout constraints during transitions. Rebuilding the ride on resize would reset its state. Fit changed text on resize or length changes, update the graph position separately and reuse actions across duplicate controls.
+Follow [layout limits](../../DESIGN.md#layout). Bar and column sizes do not overlap. Switch limits before resizing and suppress intermediate layout constraints during transitions. Rebuilding the ride on resize would reset its state. Fit text with `fitTexts()` only when a value's length changes or on resize, shrinking to the `data-fit` floor; switch transitions off while measuring (`.fit-measuring`) so reduced motion cannot skew the measurement. Update the graph's position line separately and reuse actions across duplicate controls.
 
 ### Interaction
 
 Give keyboard-focused controls, radios and tabs their native Space and Enter behaviour. Preserve play/pause after a pointer click. Track pointer focus explicitly because `:focus-visible` can change on keydown. Suppress shortcuts during dialogs and popovers. Keep Ctrl/Cmd+C available for copy.
 
-[Coach cues](../../ui/js/ride/coach.js) prioritize workout messages, pacing, cadence and hard segments in that order. Preserve rider preferences and hysteresis. Detect [note starts](../../ui/js/sound.js) after decoding to account for MP3 decoder delay. Play one note per countdown tick so pausing or seeking cancels future cues. Keep a beep fallback. Play the end chime only after reaching the end of a non-test workout. Use MP3 assets that require no in-app attribution and record their source in the README.
+[Coach cues](../../ui/js/ride/coach.js) prioritize workout messages, pacing, cadence and hard segments in that order. `settings.coachHints` turns automatic hints off. Keep hysteresis and the four-second minimum held on the ride in wall-clock time (`ride.cz`). Decode [sound cues](../../ui/js/sound.js) when the ride opens and fall back to the plain beep until decoding succeeds or fails. Detect note starts after decoding to account for MP3 decoder delay. Play one note per countdown tick so pausing or seeking cancels future cues. Play the end chime only after reaching the end of a non-test workout. Use MP3 assets that require no in-app attribution and record their source in the README.
 
 ## Pitfalls
 

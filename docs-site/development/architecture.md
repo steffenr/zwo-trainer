@@ -87,7 +87,10 @@ flowchart LR
 | `html.js` | the ``html`…` `` tagged template: escapes every value; `mount()` is the only `innerHTML` writer |
 | `i18n/` | `t()`, plurals, en / de / fr dictionaries |
 
-Several modules import each other (for example `app.js` ↔ `actions.js`). That is safe only because no module calls into another at evaluation time; each module's header names its cycles.
+Several modules import each other (for example `app.js` ↔ `actions.js`). That is safe only because no module calls into another at evaluation time; each module's header names its cycles. Keep top-level module code free of calls into other UI modules.
+
+- Reassigned shared bindings (`state`, `profiles`, `library`, `ride`, `justDone`, `pointerFocused`) are live exports from `core.js`; change them only through `setState()`, `setProfiles()`, `setLibrary()`, `setRide()`, `setJustDone()` and `setPointerFocused()`. Module-owned state uses the same setter pattern.
+- Keep `views/parts.js` depending only on `core.js` and leaf modules so any view can import it. Code moved out of the `Ride` class takes the ride as its first argument instead of patching the class prototype.
 
 ## CSS
 
@@ -95,7 +98,7 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 
 ## Security surface
 
-- CSP `default-src 'self'` (no inline script, no eval), `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`.
+- CSP `default-src 'self'` (no inline script, no eval), `object-src`, `frame-src`, `base-uri` and `form-action` all `'none'`. `style-src 'unsafe-inline'` is required for the inline SVG styles.
 - `capabilities/default.json` grants `core:default` and `core:window:allow-start-dragging` (dragging the window by the top bar or the compact view) to the `main` window only. The Garmin sign-in window has no IPC at all.
 - Markup reaches the DOM only through `mount()` in `html.js`; `scripts/check-html.mjs` enforces it. Workout names come from files and are always escaped.
 - Descriptions are rendered by a tiny Markdown renderer that escapes everything and links `https://` only.

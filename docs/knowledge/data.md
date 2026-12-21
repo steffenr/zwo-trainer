@@ -32,7 +32,7 @@ Preserve both [FIT encodings](../../src-tauri/src/fit.rs), CRC and local message
 
 [Garmin](../../src-tauri/src/garmin.rs) owns password and MFA entry. Read only the service ticket. Keep IPC restricted to the main window. Preserve the sign-in navigation scheme checks. Host pinning here would also block embedded identity and captcha frames because the handler cannot distinguish them.
 
-The owner approved downloading the OAuth consumer pair once per sign-in (issue #40). Retain it for refreshes in the rider's secrets. Changing this exception requires an owner decision. Never bundle another application's credentials.
+The owner approved downloading the OAuth consumer pair once per sign-in (issue #40). Retain it for refreshes in the rider's secrets. Changing this exception requires an owner decision. Never copy, bundle or commit another application's client IDs or secrets.
 
 [Services](../../src-tauri/src/services.rs) supports Intervals.icu with a personal API key and manual COROS Training Hub ZIP import. Preserve the decision to exclude partner-only integrations and a direct Strava API flow. Keep service modes in rider settings, credentials under `svc:<id>` in secrets and outcomes in `history[].services`.
 
