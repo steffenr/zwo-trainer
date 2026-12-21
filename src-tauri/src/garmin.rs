@@ -644,7 +644,7 @@ impl<'a> Session<'a> {
             Receipt::Pending { start, seconds } => self.search(Some((start, seconds))).await,
             Receipt::Confirmed { .. } => None,
         };
-        Ok(evidence.verify(&ride, rows.as_deref()))
+        ride.resolve_conflict(evidence.verify(&ride, rows.as_deref()))
     }
 
     /// The date filters use local days. Include both neighbours of the FIT's UTC date.

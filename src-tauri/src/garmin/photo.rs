@@ -75,8 +75,8 @@ impl Ride<'_> {
     pub(super) fn local_target(&self) -> Option<(i64, i64)> {
         let proof = self.evidence()?;
         let Receipt::Confirmed { activity, basis, .. } = proof.receipt else { return None };
-        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == verified(self.id, proof.account, activity, basis))
-            .then_some((proof.account, activity))
+        let expected = self.with_conflict(verified(self.id, proof.account, activity, basis));
+        (proof.receipt.consistent(&self.upload) && self.upload["verification"] == expected).then_some((proof.account, activity))
     }
 }
 

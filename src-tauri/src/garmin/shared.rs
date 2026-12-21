@@ -22,6 +22,10 @@ fn target(id: &str, upload: &Value) -> Option<(i64, i64)> {
     receipt.consistent(upload).then_some((account, activity))
 }
 
+fn conflict_id(upload: &Value) -> Option<uuid::Uuid> {
+    uuid::Uuid::try_parse(upload["verification"]["conflictId"].as_str()?).ok()
+}
+
 fn confirmed(id: &str, upload: &Value, status: &Value) -> Option<Value> {
     let (account, activity) = target(id, upload)?;
     let image = status["imageId"].as_str().filter(|s| image_id(s))?;
@@ -39,18 +43,23 @@ fn confirmed(id: &str, upload: &Value, status: &Value) -> Option<Value> {
     Some(json!({"status":"confirmed", "rideId":id, "accountId":account, "activityId":activity, "imageId":image,"at":at}))
 }
 
+fn upload_mut<'a>(doc: &'a mut Value, rider: &str, id: &str) -> Res<&'a mut Value> {
+    let history = doc["profiles"].get_mut(rider).and_then(|p| p["history"].as_array_mut()).ok_or("Missing rider")?;
+    let mut rows = history.iter_mut().filter(|r| r["rideId"] == id);
+    let upload = &mut rows.next().ok_or("Missing ride")?["garmin"];
+    if rows.next().is_some() {
+        return Err("Ambiguous ride".into());
+    }
+    Ok(upload)
+}
+
 impl Store {
     /// Called only after publishing the local receipt. A photo can finish after a rider
     /// switch. Leave profile timestamps alone so this cannot overwrite newer settings.
     pub(crate) fn confirm_photo(&self, rider: &str, status: &Value) -> Res<()> {
         let id = status["rideId"].as_str().ok_or("Missing ride")?;
         self.update(|doc| {
-            let history = doc["profiles"].get_mut(rider).and_then(|p| p["history"].as_array_mut()).ok_or("Missing rider")?;
-            let mut rows = history.iter_mut().filter(|r| r["rideId"] == id);
-            let upload = &mut rows.next().ok_or("Missing ride")?["garmin"];
-            if rows.next().is_some() {
-                return Err("Ambiguous ride".into());
-            }
+            let upload = upload_mut(doc, rider, id)?;
             upload["photo"] = confirmed(id, upload, status).ok_or("Garmin activity changed")?;
             Ok(())
         })
@@ -65,16 +74,17 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
     }
     let Some(rider) = older["id"].as_str() else { return };
     let rows = older["history"].as_array().into_iter().flatten();
-    let mut verified = HashMap::new();
+    let mut protected = HashMap::new();
     for row in rows {
-        if let Some(id) = row["rideId"].as_str().filter(|id| target(id, &row["garmin"]).is_some()) {
-            verified.insert(id, row);
+        if let Some(id) = row["rideId"].as_str().filter(|id| target(id, &row["garmin"]).is_some() || conflict_id(&row["garmin"]).is_some())
+        {
+            protected.insert(id, row);
         }
     }
     let Some(history) = profile["history"].as_array_mut() else { return };
     for row in history.iter_mut() {
         let Some(id) = row["rideId"].as_str().map(str::to_owned) else { continue };
-        let old = verified.remove(id.as_str()).filter(|old| row["file"] == old["file"] && row["at"] == old["at"]);
+        let old = protected.remove(id.as_str()).filter(|old| row["file"] == old["file"] && row["at"] == old["at"]);
         let previous = old.map_or(&Value::Null, |row| &row["garmin"]);
         let current = &row["garmin"];
         // The UI stores just the error when a FIT request failed offline.
@@ -93,6 +103,26 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
         if save.is_none() && confirmed(&id, current, &current["photo"]).is_some() {
             continue;
         }
+        // Only a recheck of this particular conflict can settle it. Neither
+        // original profile carries its ID, regardless of modification time.
+        let prior_conflict = conflict_id(previous);
+        let conflict = conflict_id(current);
+        let old_target = target(&id, previous);
+        let new_target = target(&id, current);
+        if prior_conflict.is_some() {
+            let unresolved = old_target.is_none() && (save.is_some() || prior_conflict != conflict || new_target.is_none());
+            let before_recheck = old_target == new_target && conflict.is_none();
+            if unresolved || before_recheck {
+                row["garmin"] = previous.clone();
+                continue;
+            }
+        }
+        if conflict.is_some() && new_target.is_none() {
+            if prior_conflict == conflict || save.is_some() {
+                row["garmin"] = previous.clone();
+            }
+            continue;
+        }
         // A stale copy of this exact FIT result may predate an activity recheck.
         if old.is_some()
             && current["verification"]["association"].is_null()
@@ -109,22 +139,19 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
         if let Some(store) = save {
             let upload = &row["garmin"];
             if upload["verification"]["status"] == "verified"
-                && (previous["verification"] != upload["verification"] || target(&id, upload).is_none())
+                && (previous["verification"] != upload["verification"] || new_target.is_none())
             {
                 let source = row["fitPath"].as_str().unwrap_or_default().into();
                 let ride = super::Ride { store, profile: rider, id: &id, source, upload: upload.clone() };
-                if target(&id, upload).is_none() || ride.local_target().is_none() {
+                if new_target.is_none() || ride.local_target().is_none() {
                     row["garmin"]["verification"] = json!({"status":"unresolved"});
                 }
             }
             if let Some(upload) = row["garmin"].as_object_mut() {
                 upload.remove("photo");
             }
-        } else if old.is_some()
-            && row["garmin"]["verification"]["status"] == "verified"
-            && target(&id, &row["garmin"]) != target(&id, previous)
-        {
-            row["garmin"]["verification"] = json!({"status":"unresolved"});
+        } else if old_target.is_some() && current["verification"]["status"] == "verified" && new_target != old_target {
+            row["garmin"]["verification"] = json!({"status":"unresolved","conflictId":uuid::Uuid::new_v4().to_string()});
             if let Some(upload) = row["garmin"].as_object_mut() {
                 upload.remove("photo");
             }
@@ -132,13 +159,37 @@ pub(crate) fn preserve_uploads(profile: &mut Value, older: &Value, save: Option<
     }
     // A profile save may have been prepared before a sync added these rides.
     // History is append-only. Sync itself has already unioned both histories.
-    if save.is_some() && !verified.is_empty() {
-        history.extend(verified.into_values().cloned());
+    if save.is_some() && !protected.is_empty() {
+        history.extend(protected.into_values().cloned());
         history.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
     }
 }
 
 impl super::Ride<'_> {
+    pub(super) fn with_conflict(&self, mut verification: Value) -> Value {
+        if let Some(conflict) = conflict_id(&self.upload) {
+            verification["conflictId"] = json!(conflict.to_string());
+        }
+        verification
+    }
+
+    /// The profile can echo a public conflict ID. Only a native recheck can
+    /// resolve that conflict locally, and only while the same upload is current.
+    pub(super) fn resolve_conflict(&self, verification: Value) -> Res<Value> {
+        let verification = self.with_conflict(verification);
+        if verification["status"] == "verified" && verification["conflictId"].is_string() {
+            self.store.update(|doc| {
+                let upload = upload_mut(doc, self.profile, self.id)?;
+                if *upload != self.upload {
+                    return Err("Garmin activity changed".into());
+                }
+                upload["verification"] = verification.clone();
+                Ok(())
+            })?;
+        }
+        Ok(verification)
+    }
+
     /// Never fall back to a shared result after a local upload was rejected or damaged.
     pub(super) fn no_local_upload(&self) -> bool {
         self.path().symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
@@ -191,6 +242,7 @@ pub(crate) fn sanitize(profile: &mut Value) {
         fields.retain(|name, _| !["image", "photo", "png", "summaryImage"].iter().any(|key| name.starts_with(key)));
         let Some(id) = row["rideId"].as_str().map(str::to_owned) else { continue };
         let Some(upload) = row.get_mut("garmin").filter(|v| v.is_object()) else { continue };
+        let conflict = conflict_id(upload);
         let photo = confirmed(&id, upload, &upload["photo"]);
         let verification = target(&id, upload).map(|(account, activity)| {
             let basis = &upload["verification"]["association"]["basis"];
@@ -209,6 +261,9 @@ pub(crate) fn sanitize(profile: &mut Value) {
                 let pending = upload["verification"]["status"] == "pending";
                 json!({"status":if pending { "pending" } else { "unresolved" }})
             });
+        }
+        if let Some(conflict) = conflict {
+            upload["verification"]["conflictId"] = json!(conflict.to_string());
         }
         if let Some(photo) = photo {
             upload["photo"] = photo;

@@ -61,7 +61,7 @@ The rules are predictable and never bring back what you deleted:
 
 - **The newer copy of a rider wins** for what it owns: name, avatar, settings and favourites.
 - **Ride history and FTP tests** are merged from both sides; nothing ridden is lost.
-- **Garmin confirmations** survive newer edits to the same ride. If the computers disagree about the Garmin account or activity, the destination needs verification again.
+- **Garmin confirmations** survive newer edits to the same ride. If the computers disagree about the account or activity before you attach a photo, syncing again cannot resolve the conflict. On the computer that uploaded the FIT, sign in to the original Garmin account and choose **Check activity again**. Sync both computers after verification.
 - **Plan progress** merges per workout; the later mark wins. Unmarking a workout on one computer can therefore come back from the other; losing a ridden workout would be worse.
 - **Personal bests** merge per duration; the higher one wins.
 - **An applied FTP test** that the other side hasn't seen brings its FTP along, even if the other computer saved something unrelated later.
