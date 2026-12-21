@@ -19,8 +19,10 @@ pub fn default_zwo_dir() -> String {
 
 /// The app's data directory without a running app: Tauri's `app_data_dir()` is the platform data
 /// dir plus the bundle identifier. Keep in sync with `identifier` in `tauri.conf.json`.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 pub const APP_IDENTIFIER: &str = "dev.steffenr.zwotrainer";
 
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 pub fn default_data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_IDENTIFIER)
 }
@@ -238,6 +240,7 @@ impl Store {
     }
 
     /// A rider by id (exact) or name (case-insensitive), e.g. for the MCP server's `--profile`.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub fn profile(&self, id_or_name: &str) -> Result<Value, String> {
         self.read(|doc| {
             let profiles = doc["profiles"].as_object().cloned().unwrap_or_default();

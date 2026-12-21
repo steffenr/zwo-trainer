@@ -1,0 +1,146 @@
+//! MCP server for AI assistants (issue #82): a local stdio server over the rider's data.
+//!
+//! `protocol.rs` speaks the tools-only subset of MCP (newline-delimited JSON-RPC, the legacy
+//! `initialize` lifecycle), `tools.rs` implements the tools over `state` / `library` / `zwo`.
+//! The `zwotrainer-mcp` binary is a thin main over [`run_stdio`].
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::state;
+
+/// Where the tools read from: the app's data dir, an optional workouts folder override and an
+/// optional rider (id or name) instead of the active one.
+pub struct Context {
+    data_dir: PathBuf,
+    workouts: Option<PathBuf>,
+    profile: Option<String>,
+}
+
+impl Context {
+    pub fn new(data_dir: PathBuf, workouts: Option<PathBuf>, profile: Option<String>) -> Self {
+        Self { data_dir, workouts, profile }
+    }
+
+    pub fn store(&self) -> state::Store {
+        state::Store::new(&self.data_dir)
+    }
+
+    /// The rider chosen with `--profile`, otherwise the active one.
+    pub fn profile(&self) -> Result<Value, String> {
+        match &self.profile {
+            Some(p) => self.store().profile(p),
+            None => Ok(self.store().active_profile()),
+        }
+    }
+
+    /// `--workouts-dir`, else the rider's `settings.zwoDir`, else the default folder.
+    pub fn library_root(&self) -> Result<PathBuf, String> {
+        if let Some(w) = &self.workouts {
+            return Ok(w.clone());
+        }
+        let p = self.profile()?;
+        Ok(match p["settings"]["zwoDir"].as_str().filter(|d| !d.is_empty()) {
+            Some(d) => state::expand(d),
+            None => PathBuf::from(state::default_zwo_dir()),
+        })
+    }
+}
+
+/// Command-line options of `zwotrainer-mcp`.
+#[derive(Debug)]
+pub struct Args {
+    pub data_dir: PathBuf,
+    pub workouts: Option<PathBuf>,
+    pub profile: Option<String>,
+    pub allow_write: bool,
+}
+
+#[derive(Debug)]
+pub enum Invocation {
+    Help,
+    Version,
+    Run(Args),
+}
+
+pub fn parse_args(args: &[String]) -> Result<Invocation, String> {
+    let mut out = Args { data_dir: state::default_data_dir(), workouts: None, profile: None, allow_write: false };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--help" | "-h" => return Ok(Invocation::Help),
+            "--version" => return Ok(Invocation::Version),
+            "--allow-write" => out.allow_write = true,
+            "--data-dir" => out.data_dir = PathBuf::from(it.next().ok_or("--data-dir needs a folder")?),
+            "--workouts-dir" => out.workouts = Some(PathBuf::from(it.next().ok_or("--workouts-dir needs a folder")?)),
+            "--profile" => out.profile = Some(it.next().ok_or("--profile needs a rider id or name")?.clone()),
+            other => return Err(format!("Unknown option: {other}")),
+        }
+    }
+    Ok(Invocation::Run(out))
+}
+
+pub fn usage() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    [
+        format!("zwotrainer-mcp {version}"),
+        String::new(),
+        "A local MCP server for AI assistants, over zwoTrainer's data.".into(),
+        String::new(),
+        "Usage: zwotrainer-mcp [options]".into(),
+        String::new(),
+        "Options:".into(),
+        "  --data-dir <folder>     zwoTrainer data folder (default: the app's data folder)".into(),
+        "  --workouts-dir <folder> Workouts folder (default: the active rider's folder)".into(),
+        "  --profile <id|name>     Rider to read (default: the active rider)".into(),
+        "  --allow-write           Enable add_workout and set_next_workout".into(),
+        "  --help                  Show this help".into(),
+        "  --version               Show the version".into(),
+    ]
+    .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zt-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn parses_flags_and_defaults() {
+        let d = parse_args(&[]).ok().unwrap();
+        assert!(matches!(d, Invocation::Run(Args { workouts: None, profile: None, allow_write: false, .. })));
+        let v = ["--profile", "Lena", "--workouts-dir", "/w", "--allow-write", "--data-dir", "/d"].map(String::from);
+        assert!(matches!(parse_args(&v).ok().unwrap(),
+            Invocation::Run(Args { data_dir, workouts: Some(w), profile: Some(p), allow_write: true })
+                if data_dir == PathBuf::from("/d") && w == PathBuf::from("/w") && p == "Lena"));
+        assert!(matches!(parse_args(&["--help".into()]).ok().unwrap(), Invocation::Help));
+        assert!(matches!(parse_args(&["--version".into()]).ok().unwrap(), Invocation::Version));
+        assert!(parse_args(&["--nope".into()]).unwrap_err().contains("--nope"));
+        assert!(parse_args(&["--profile".into()]).unwrap_err().contains("--profile"));
+    }
+
+    #[test]
+    fn context_resolves_profile_and_library() {
+        let dir = tmp("ctx");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"version":2,"activeProfile":"p_a","profiles":{"p_a":{"id":"p_a","name":"Lena","settings":{"zwoDir":"/tmp/x"}}}}"#,
+        )
+        .unwrap();
+
+        let ctx = Context::new(dir.clone(), None, None);
+        assert_eq!(ctx.profile().unwrap()["id"], "p_a");
+        assert_eq!(ctx.library_root().unwrap(), PathBuf::from("/tmp/x"));
+        assert_eq!(Context::new(dir.clone(), Some(PathBuf::from("/w")), None).library_root().unwrap(), PathBuf::from("/w"));
+        assert_eq!(Context::new(dir.clone(), None, Some("Lena".into())).profile().unwrap()["id"], "p_a");
+        assert!(Context::new(dir.clone(), None, Some("nobody".into())).profile().unwrap_err().contains("nobody"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

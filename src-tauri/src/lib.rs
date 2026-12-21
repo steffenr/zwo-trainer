@@ -7,6 +7,8 @@ mod builder;
 mod fit;
 mod garmin;
 mod library;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 mod obc;
 mod plan;
 mod publish;
