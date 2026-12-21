@@ -1,8 +1,5 @@
 //! Original summary PNGs and their local ownership records. Only FITs participate in file sync.
-use crate::{
-    state::{self, Store},
-    write_bytes, Res,
-};
+use crate::{state::Store, write_bytes, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -53,40 +50,63 @@ pub enum Status {
     Failed,
 }
 
-struct Recording {
+struct Recording<'a> {
+    rider: &'a str,
+    ride: &'a str,
     record: PathBuf,
-    base: String,
 }
 
-fn recording(store: &Store, doc: &Value, rider: &str, ride: &str) -> Res<Recording> {
-    if !state::is_profile_id(rider) {
-        return Err("Invalid rider".into());
+fn active_profile<'a>(doc: &'a Value, rider: &str) -> Res<&'a Value> {
+    if doc["activeProfile"] != rider {
+        return Err("Rider changed".into());
     }
-    let history = doc["profiles"][rider]["history"].as_array().ok_or("Unknown rider")?;
-    let mut rows = history.iter().filter(|h| h["rideId"] == ride);
-    let row = rows.next().ok_or("Unknown ride")?;
-    if rows.next().is_some() {
-        return Err("Ambiguous ride".into());
-    }
-    paths_for_row(store, rider, ride, row)
+    Ok(&doc["profiles"][rider])
 }
 
-fn paths_for_row(store: &Store, rider: &str, ride: &str, row: &Value) -> Res<Recording> {
-    if !Uuid::try_parse(ride).is_ok_and(|id| id.to_string() == ride) {
-        return Err("Invalid ride".into());
-    }
-    let dir = store.checked_activities_dir(rider)?;
-    let stem = if row["fitPath"].is_null() {
-        ride
-    } else {
-        let path = Path::new(row["fitPath"].as_str().ok_or("Invalid FIT name")?);
-        let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("Invalid FIT name")?;
-        if path != dir.join(format!("{stem}.fit")) || !stem.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
-            return Err("Invalid FIT path".into());
+fn valid_stem(stem: &str) -> bool {
+    !stem.is_empty() && stem.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+impl<'a> Recording<'a> {
+    fn new(store: &Store, rider: &'a str, ride: &'a str) -> Res<Self> {
+        if !Uuid::try_parse(ride).is_ok_and(|id| id.to_string() == ride) {
+            return Err("Invalid ride".into());
         }
-        stem
-    };
-    Ok(Recording { record: dir.join(format!("{ride}.image.json")), base: stem.into() })
+        let dir = store.checked_activities_dir(rider)?;
+        Ok(Self { rider, ride, record: dir.join(format!("{ride}.image.json")) })
+    }
+
+    fn from_history<'p>(store: &Store, profile: &'p Value, rider: &'a str, ride: &'a str) -> Res<(Self, &'p Value)> {
+        let history = profile["history"].as_array().ok_or("Unknown rider")?;
+        let mut rows = history.iter().filter(|h| h["rideId"] == ride);
+        let row = rows.next().ok_or("Unknown ride")?;
+        if rows.next().is_some() {
+            return Err("Ambiguous ride".into());
+        }
+        Ok((Self::new(store, rider, ride)?, row))
+    }
+
+    fn load(&self) -> Res<(Record, PathBuf)> {
+        let record: Record = serde_json::from_slice(&bounded_read(&self.record, 4096)?).map_err(|e| e.to_string())?;
+        if record.ride != self.ride || record.rider != self.rider || !valid_stem(&record.stem) {
+            return Err("Invalid recording".into());
+        }
+        let png = self.record.with_file_name(format!("{}.png", record.stem));
+        Ok((record, png))
+    }
+}
+
+// Only the first reservation uses the local FIT path. A later sync can replace it.
+fn initial_stem(dir: &Path, ride: &str, row: &Value) -> Res<String> {
+    if row["fitPath"].is_null() {
+        return Ok(crate::free_stem(dir, ride, crate::ACTIVITY_SUFFIXES));
+    }
+    let path = Path::new(row["fitPath"].as_str().ok_or("Invalid FIT name")?);
+    let stem = path.file_stem().and_then(|s| s.to_str()).ok_or("Invalid FIT name")?;
+    if path != dir.join(format!("{stem}.fit")) || !valid_stem(stem) {
+        return Err("Invalid FIT path".into());
+    }
+    Ok(stem.into())
 }
 
 fn bounded_read(path: &Path, max: usize) -> Res<Vec<u8>> {
@@ -102,28 +122,13 @@ fn bounded_read(path: &Path, max: usize) -> Res<Vec<u8>> {
     Ok(buf)
 }
 
-fn load(paths: &Recording, rider: &str, ride: &str) -> Res<(Record, PathBuf)> {
-    let record: Record = serde_json::from_slice(&bounded_read(&paths.record, 4096)?).map_err(|e| e.to_string())?;
-    // The FIT stem is fixed. With no FIT, allow only the ride UUID and a collision suffix.
-    let fallback =
-        paths.base == ride && record.stem.strip_prefix(ride).and_then(|s| s.strip_prefix('-')).is_some_and(|s| s.parse::<u32>().is_ok());
-    if record.ride != ride || record.rider != rider || !(record.stem == paths.base || fallback) {
-        return Err("Invalid recording".into());
-    }
-    let png = paths.record.with_file_name(format!("{}.png", record.stem));
-    Ok((record, png))
-}
-
 // Only the active rider can start. The opaque token authorizes this one late write
 // even if the rider has left the summary and switched profiles during encoding.
 pub fn begin(store: &Store, rider: &str, ride: &str) -> Res<String> {
     store.read(|doc| {
-        if doc["activeProfile"] != rider {
-            return Err("Rider changed".into());
-        }
-        let paths = recording(store, doc, rider, ride)?;
+        let (paths, row) = Recording::from_history(store, active_profile(doc, rider)?, rider, ride)?;
         let dir = store.activities_dir(rider);
-        let stem = if paths.base == ride { crate::free_stem(&dir, ride, crate::ACTIVITY_SUFFIXES) } else { paths.base.clone() };
+        let stem = initial_stem(&dir, ride, row)?;
         if paths.record.symlink_metadata().is_ok() || dir.join(format!("{stem}.png")).symlink_metadata().is_ok() {
             return Err("Image already exists".into());
         }
@@ -144,8 +149,8 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
     // Detect accidental replacement by another valid PNG, including a reused FIT stem.
     let checksum = Sha1::digest(bytes).into();
     store.read(|doc| {
-        let paths = recording(store, doc, rider, ride)?;
-        let (mut record, png) = load(&paths, rider, ride)?;
+        let (paths, _) = Recording::from_history(store, &doc["profiles"][rider], rider, ride)?;
+        let (mut record, png) = paths.load()?;
         if !matches!(&record.state, ImageState::Pending { token: expected } if expected == token) || png.symlink_metadata().is_ok() {
             return Err("Invalid image write".into());
         }
@@ -163,11 +168,9 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
 
 pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
     let (path, checksum) = store.read(|doc| -> Res<_> {
-        if doc["activeProfile"] != rider {
-            return Err("Rider changed".into());
-        }
-        let paths = recording(store, doc, rider, ride)?;
-        let (record, png) = load(&paths, rider, ride)?;
+        let profile = active_profile(doc, rider)?;
+        let (paths, _) = Recording::from_history(store, profile, rider, ride)?;
+        let (record, png) = paths.load()?;
         let ImageState::Saved { checksum, .. } = record.state else { return Err("Image unavailable".into()) };
         Ok((png, checksum))
     })??;
@@ -185,12 +188,10 @@ pub fn available(store: &Store, rider: &str, rides: &[String]) -> Res<HashMap<St
         return Err("Too many rides".into());
     }
     store.read(|doc| {
-        if doc["activeProfile"] != rider {
-            return Err("Rider changed".into());
-        }
+        let profile = active_profile(doc, rider)?;
         let status = |ride: &String| {
-            let paths = recording(store, doc, rider, ride).ok()?;
-            let (record, png) = load(&paths, rider, ride).ok()?;
+            let (paths, _) = Recording::from_history(store, profile, rider, ride).ok()?;
+            let (record, png) = paths.load().ok()?;
             let result = match record.state {
                 ImageState::Pending { .. } => Status::Failed,
                 ImageState::Saved { length, .. } => {
@@ -219,8 +220,8 @@ pub fn main_window(label: &str) -> Res<()> {
 pub fn remove_deleted(store: &Store, rider: &str, profile: &Value) {
     for row in profile["history"].as_array().into_iter().flatten() {
         let Some(ride) = row["rideId"].as_str() else { continue };
-        let Ok(paths) = paths_for_row(store, rider, ride, row) else { continue };
-        let Ok((record, png)) = load(&paths, rider, ride) else { continue };
+        let Ok(paths) = Recording::new(store, rider, ride) else { continue };
+        let Ok((record, png)) = paths.load() else { continue };
         if let ImageState::Saved { checksum, .. } = record.state {
             if bounded_read(&png, MAX_PNG_BYTES).is_ok_and(|bytes| Sha1::digest(bytes)[..] == checksum) {
                 let _ = fs::remove_file(png);
@@ -449,6 +450,12 @@ mod tests {
         let path = dir.join("2026-01-01-00-00_Hill.png");
         let copy = dir.join("other.png");
         fs::copy(&path, &copy).unwrap();
+        store
+            .update(|doc| {
+                doc["profiles"][&id]["updatedAt"] = json!("2026-01-01T01:00:00Z");
+                Ok(())
+            })
+            .unwrap();
         store.create_profile("Second rider").unwrap();
         assert_eq!(crate::sync::run(&store).unwrap()["filesUp"], 2);
         crate::sync::run(&other).unwrap();
@@ -456,6 +463,17 @@ mod tests {
         assert!(available(&other, &id, &[RIDE.into()]).unwrap().is_empty());
         assert_eq!(fs::read_dir(other.activities_dir(&id)).unwrap().count(), 2);
         assert!(other.activities_dir(&id).join("2026-01-01-00-00_Hill.fit").is_file());
+        // A newer profile edited on Windows returns a different FIT path.
+        let remote = cloud.join("zwoTrainer/profiles").join(format!("{id}.json"));
+        let mut edited: Value = serde_json::from_slice(&fs::read(&remote).unwrap()).unwrap();
+        edited["profile"]["updatedAt"] = json!("2026-01-02T01:00:00Z");
+        edited["profile"]["history"][0]["fitPath"] = json!(r"C:\rides\2026-01-01-00-00_Hill.fit");
+        fs::write(remote, edited.to_string()).unwrap();
+        crate::sync::run(&store).unwrap();
+        store.switch_profile(&id).unwrap();
+        assert_eq!(store.active_profile()["updatedAt"], "2026-01-02T01:00:00Z");
+        assert_eq!(available(&store, &id, &[RIDE.into()]).unwrap()[RIDE], Status::Ready);
+        assert_eq!(read(&store, &id, RIDE).unwrap(), png());
         other.delete_profile(&id).unwrap();
         crate::sync::run(&other).unwrap();
         crate::sync::run(&store).unwrap();

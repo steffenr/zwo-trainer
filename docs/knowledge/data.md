@@ -30,7 +30,7 @@ Preserve both [FIT encodings](../../src-tauri/src/fit.rs), CRC and local message
 
 ### Local workout images
 
-[Image storage](../../src-tauri/src/activity_image.rs) resolves a unique history row by rider and ride UUID. Keep its ownership record in `activities/<rider>/<ride UUID>.image.json` on the recording computer. The PNG and the two FIT files share the first free stem across all three extensions. A FIT failure uses the ride UUID with a collision suffix if needed.
+[Image storage](../../src-tauri/src/activity_image.rs) resolves a unique history row by rider and ride UUID. Keep its ownership record in `activities/<rider>/<ride UUID>.image.json` on the recording computer. The PNG and the two FIT files share the first free stem across all three extensions. A FIT failure uses the ride UUID with a collision suffix if needed. Validate the FIT path when reserving the stem. Afterward resolve only the local record by rider and ride UUID because a profile edit on another OS can change the history path.
 
 Begin while the original rider is active. The pending record authorizes one late save by token after the rider leaves the dialog. Publish the binding before the PNG so an interrupted save cannot expose an unowned image. Keep the token, failure state, PNG and samples out of profile JSON. Sync copies only FIT files. A synced deletion checks the original local record and checksum before removing an internal image.
 
