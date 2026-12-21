@@ -16,7 +16,18 @@ export function imageNotice() {
   </div>`;
 }
 
+// Cancelling a pending follow-up is permanent for that FIT, even if the
+// rider reconnects or turns the checkbox back on before encoding finishes.
+let generation = 0;
+export function cancelAutomaticPhotos() { generation++; }
+
+export function photoRequest(h, permission) {
+  const request = generation;
+  return async () => await permission && request === generation && state.history.includes(h) && imageApproved();
+}
+
 export async function saveImageChoice(autoImage) {
+  if (!autoImage) cancelAutomaticPhotos();
   const { settings } = state;
   const imageChoiceAt = Math.max(Date.now(), (Number(settings.garmin?.imageChoiceAt) || 0) + 1);
   const choice = { autoImage, imageNoticeSeen: true, imageChoiceAt };

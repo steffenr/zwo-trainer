@@ -305,7 +305,12 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     if (!pending.size) question.closest('.short-ride').remove();
     else question.textContent = t('shortRideQ', { time: fmtTime(entry.doneDuration), names: names().join(', ') });
   };
-  const imageSaved = imageRow && showImage(imageRow, image).then(() => !!image?.saved);
+  const renderImage = () => {
+    const saved = showImage(imageRow, image).then(() => !!image?.saved);
+    if (image) imagePending(image, saved);
+    return saved;
+  };
+  let imageSaved = imageRow && renderImage();
   const choosePhoto = async enabled => {
     const notice = $('.photo-choice', summary);
     for (const button of notice.querySelectorAll('button')) button.disabled = true;
@@ -364,7 +369,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     fit: () => exportFit(fit.path),
     'image-preview': summaryPreview(summary, entry),
     'image-save': (el) => exportImage(el, entry),
-    'image-retry': () => showImage(imageRow, image),
+    'image-retry': () => { imageSaved = renderImage(); },
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
   });
@@ -404,7 +409,6 @@ function dataUrl(png) {
 async function showImage(row, image) {
   if (image) {
     mount(row, html`<span class="spinner"></span> ${tHtml('imagePending')}`);
-    imagePending(image, true);
     try {
       // A late encoder still owns this ride after Done, even across a rider switch.
       const { riderId, rideId } = image;
@@ -423,7 +427,6 @@ async function showImage(row, image) {
       if (row.isConnected) thumbnail(row, img);
       return;
     } catch { /* The ride and uploads are independent. Retry only the image. */ }
-    finally { imagePending(image, false); }
   }
   if (row.isConnected) mount(row, html`<span class="danger-text">${tHtml('imageFailed')}</span>
     ${image && html`<button class="btn ghost sm" data-act="image-retry">${tHtml('retry')}</button>`}`);

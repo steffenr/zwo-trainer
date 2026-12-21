@@ -5,7 +5,7 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
-import { imageApproved } from './garmin-choice.js';
+import { photoRequest } from './garmin-choice.js';
 import { refreshPhoto, sendPhoto } from './garmin-photo.js';
 import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
@@ -111,11 +111,12 @@ async function uploadToGarmin(h, includePhoto = false) {
 // change cannot start a send. Rust checks the current account and permission again.
 async function followGarminFit(h, permission) {
   const riderId = state.id;
-  if (!await permission || state.id !== riderId || !state.history.includes(h) || !imageApproved()) return;
+  if (!await permission() || state.id !== riderId) return;
   await sendPhoto(riderId, h.rideId, true);
 }
 
 async function sendGarminFit(h, legacy, includePhoto) {
+  const permission = photoRequest(h, includePhoto);
   let verified = false;
   try {
     // Rust resolves uploads against saved history, including rides recorded before UUIDs.
@@ -130,7 +131,7 @@ async function sendGarminFit(h, legacy, includePhoto) {
   } finally {
     if (state.history.includes(h)) {
       const saved = await api.saveState();
-      if (saved && verified && includePhoto) followGarminFit(h, includePhoto);
+      if (saved && verified && includePhoto) followGarminFit(h, permission);
       refreshPhoto(h);
     }
   }

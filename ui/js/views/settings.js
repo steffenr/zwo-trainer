@@ -7,7 +7,7 @@
 // (renderProfileChip; a new rider opens Settings), and through actions.js, devices.js and connections.js,
 // which import app.js. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
-import { choicePending, imageEnabled, imageNotice, saveImageChoice } from '../garmin-choice.js';
+import { cancelAutomaticPhotos, choicePending, imageEnabled, imageNotice, saveImageChoice } from '../garmin-choice.js';
 import { ZONES } from '../render.js';
 import { invoke } from '../ble.js';
 import { t, LOCALES, systemLocale, coerceLocale, fmtLocale } from '../i18n/index.js';
@@ -323,7 +323,11 @@ function bindSettingsFields(s, { save, savedOk, svcs, targets }) {
     'theme-ctl': (v) => { s.theme = v; applyTheme(); save(); },
     'vs-mode': (v) => { s.shifting = { ...shifting(), mode: v }; $('#vs-mode-hint', modal).textContent = t(`vsHint.${v}`); save(); },
     'vs-diff': (v) => { s.shifting = { ...shifting(), difficulty: v }; save(); },
-    'mode-garminMode': (v) => { s.garmin = { ...(s.garmin || {}), mode: v }; save(); },
+    'mode-garminMode': (v) => {
+      if (v === 'off') cancelAutomaticPhotos();
+      s.garmin = { ...s.garmin, mode: v };
+      save();
+    },
     // a new language redraws the app and this dialog
     'lang-ctl': async (v) => {
       if (v === uiLang()) return;
@@ -424,7 +428,10 @@ function settingsActions(svcs) {
       } catch (err) { toast(String(err)); }
     },
     'garmin-off': async () => {
-      if (await confirmDialog(t('garminSignOutQ'), t('garminSignOutText'), t('signOut'), true)) await invoke('garmin_disconnect').catch((err) => toast(String(err)));
+      if (await confirmDialog(t('garminSignOutQ'), t('garminSignOutText'), t('signOut'), true)) {
+        cancelAutomaticPhotos();
+        await invoke('garmin_disconnect').catch((err) => toast(String(err)));
+      }
       openSettings('sync');
     },
   };
