@@ -35,6 +35,7 @@ impl RpcError {
 
 /// A tool call that did not produce a value: an unknown tool name is a protocol error, a tool
 /// that ran but failed is a tool error the assistant can read.
+#[derive(Debug)]
 pub enum CallError {
     UnknownTool,
     Failed(String),
@@ -58,7 +59,7 @@ pub fn serve<R: BufRead, W: Write>(mut input: R, mut output: W, handler: &mut dy
         }
         if buf.len() as u64 > MAX_MESSAGE && !buf.ends_with(b"\n") {
             input.read_until(b'\n', &mut Vec::new())?;
-            reply(&mut output, error(None, RpcError::invalid_request("Request too large")))?;
+            reply(&mut output, &error(None, &RpcError::invalid_request("Request too large")))?;
             continue;
         }
         let line = std::str::from_utf8(buf.trim_ascii()).unwrap_or("");
@@ -66,7 +67,7 @@ pub fn serve<R: BufRead, W: Write>(mut input: R, mut output: W, handler: &mut dy
             continue;
         }
         if let Some(resp) = handle(line, handler) {
-            reply(&mut output, resp)?;
+            reply(&mut output, &resp)?;
         }
     }
 }
@@ -75,17 +76,17 @@ pub fn serve<R: BufRead, W: Write>(mut input: R, mut output: W, handler: &mut dy
 fn handle(line: &str, handler: &mut dyn Handler) -> Option<Value> {
     let msg: Value = match serde_json::from_str(line) {
         Ok(v) => v,
-        Err(_) => return Some(error(None, RpcError::parse_error())),
+        Err(_) => return Some(error(None, &RpcError::parse_error())),
     };
     let Some(obj) = msg.as_object() else {
-        return Some(error(None, RpcError::invalid_request("Expected a JSON object")));
+        return Some(error(None, &RpcError::invalid_request("Expected a JSON object")));
     };
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
         // A response to a request we never send: nothing to answer. Anything else is invalid.
         return if obj.contains_key("id") && (obj.contains_key("result") || obj.contains_key("error")) {
             None
         } else {
-            Some(error(obj.get("id").cloned(), RpcError::invalid_request("Expected a request")))
+            Some(error(obj.get("id"), &RpcError::invalid_request("Expected a request")))
         };
     };
     let id = obj.get("id").filter(|v| !v.is_null()).cloned();
@@ -102,7 +103,7 @@ fn handle(line: &str, handler: &mut dyn Handler) -> Option<Value> {
     };
     Some(match out {
         Ok(v) => json!({ "jsonrpc": "2.0", "id": id, "result": v }),
-        Err(e) => error(Some(id), e),
+        Err(e) => error(Some(&id), &e),
     })
 }
 
@@ -127,11 +128,11 @@ fn initialize(params: &Value) -> Value {
     })
 }
 
-fn error(id: Option<Value>, e: RpcError) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id.unwrap_or(Value::Null), "error": { "code": e.code, "message": e.message } })
+fn error(id: Option<&Value>, e: &RpcError) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id.unwrap_or(&Value::Null), "error": { "code": e.code, "message": e.message } })
 }
 
-fn reply<W: Write>(out: &mut W, v: Value) -> io::Result<()> {
+fn reply<W: Write>(out: &mut W, v: &Value) -> io::Result<()> {
     writeln!(out, "{v}")?;
     out.flush()
 }

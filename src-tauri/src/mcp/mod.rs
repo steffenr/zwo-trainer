@@ -10,7 +10,8 @@ use serde_json::Value;
 
 use crate::state;
 
-mod protocol;
+pub mod protocol;
+pub mod tools;
 
 /// Where the tools read from: the app's data dir, an optional workouts folder override and an
 /// optional rider (id or name) instead of the active one.
@@ -106,6 +107,7 @@ pub fn usage() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("zt-mcp-{name}-{}", std::process::id()));
@@ -120,7 +122,7 @@ mod tests {
         let v = ["--profile", "Lena", "--workouts-dir", "/w", "--allow-write", "--data-dir", "/d"].map(String::from);
         assert!(matches!(parse_args(&v).ok().unwrap(),
             Invocation::Run(Args { data_dir, workouts: Some(w), profile: Some(p), allow_write: true })
-                if data_dir == PathBuf::from("/d") && w == PathBuf::from("/w") && p == "Lena"));
+                if data_dir == Path::new("/d") && w == Path::new("/w") && p == "Lena"));
         assert!(matches!(parse_args(&["--help".into()]).ok().unwrap(), Invocation::Help));
         assert!(matches!(parse_args(&["--version".into()]).ok().unwrap(), Invocation::Version));
         assert!(parse_args(&["--nope".into()]).unwrap_err().contains("--nope"));

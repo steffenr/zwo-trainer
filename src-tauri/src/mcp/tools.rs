@@ -1,0 +1,378 @@
+//! The MCP tools over the rider's data. Every tool returns compact JSON; a bad argument is a
+//! tool error (`CallError::Failed`) an assistant can read, an unknown name is a protocol error.
+//!
+//! Reads go through `Context` (state.json + the workouts folder, the same files the app uses);
+//! writes exist only with `--allow-write` and are atomic and path-checked.
+
+use serde_json::{json, Value};
+
+use crate::library::{self, Library};
+use crate::mcp::protocol::{CallError, Handler};
+use crate::mcp::Context;
+use crate::zwo;
+
+pub struct Tools {
+    ctx: Context,
+    cache: library::Cache,
+}
+
+impl Tools {
+    pub fn new(ctx: Context) -> Self {
+        Self { ctx, cache: library::Cache::default() }
+    }
+
+    fn scan(&mut self) -> Result<Library, String> {
+        let root = self.ctx.library_root()?;
+        Ok(self.cache.scan(&root))
+    }
+
+    pub fn catalog(&self) -> Vec<Value> {
+        vec![
+            tool(
+                "list_workouts",
+                "List the rider's workouts from the zwoTrainer library (plans, collections and loose files). \
+                 Filters are optional; `duration` is in seconds. Mix of filters is ANDed.",
+                &json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Case-insensitive text in the title, name or file path" },
+                        "folder": { "type": "string", "description": "Plan or collection id (or name) to list only its workouts" },
+                        "minMinutes": { "type": "integer", "minimum": 0, "description": "Shortest workout, in minutes" },
+                        "maxMinutes": { "type": "integer", "minimum": 0, "description": "Longest workout, in minutes" },
+                        "zone": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Main training zone (1 recovery .. 5 VO2max)" },
+                        "favoritesOnly": { "type": "boolean", "description": "Only the rider's favorite workouts" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum results (default 50)" }
+                    }
+                }),
+            ),
+            tool(
+                "get_workout",
+                "The full structure of one workout: segments with FTP-relative targets (p0/p1), \
+                 duration, estimated TSS and seconds per zone. `file` is the library-relative path from list_workouts.",
+                &json!({
+                    "type": "object",
+                    "properties": { "file": { "type": "string", "description": "Library-relative path, e.g. 'base-builder/Week01_Day01.zwo'" } },
+                    "required": ["file"]
+                }),
+            ),
+            tool(
+                "list_plans",
+                "All plans and collections in the library with the active rider's progress (done/skipped counts, started/finished).",
+                &json!({ "type": "object", "properties": {} }),
+            ),
+            tool(
+                "get_plan_progress",
+                "Progress of one plan: done/skipped/total, the next workout and every completed entry. Defaults to the active plan.",
+                &json!({
+                    "type": "object",
+                    "properties": { "plan": { "type": "string", "description": "Plan id or name (default: the active plan)" } }
+                }),
+            ),
+        ]
+    }
+
+    pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, CallError> {
+        let out = match name {
+            "list_workouts" => self.list_workouts(args),
+            "get_workout" => self.get_workout(args),
+            "list_plans" => self.list_plans(args),
+            "get_plan_progress" => self.get_plan_progress(args),
+            _ => return Err(CallError::UnknownTool),
+        };
+        out.map_err(CallError::Failed)
+    }
+
+    fn list_workouts(&mut self, args: &Value) -> Result<Value, String> {
+        let lib = self.scan()?;
+        let profile = self.ctx.profile()?;
+        let favorites: Vec<String> =
+            profile["favorites"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let query = opt_str(args, "query")?.map(|s| s.to_lowercase());
+        let folder = opt_str(args, "folder")?.map(|s| s.to_lowercase());
+        let (min, max) = (opt_u32(args, "minMinutes")?, opt_u32(args, "maxMinutes")?);
+        let zone = opt_u32(args, "zone")?;
+        let favorites_only = opt_bool(args, "favoritesOnly")?.unwrap_or(false);
+        let limit = opt_u32(args, "limit")?.map_or(50, |n| n.clamp(1, 200)) as usize;
+
+        let mut entries: Vec<(&library::WorkoutInfo, Option<&library::Plan>)> = lib.singles.iter().map(|w| (w, None)).collect();
+        entries.extend(lib.plans.iter().flat_map(|p| p.workouts.iter().map(move |w| (w, Some(p)))));
+
+        let mut out = vec![];
+        for (w, plan) in entries {
+            if let Some(q) = &query {
+                let hit = [&w.title, &w.name, &w.file].iter().any(|s| s.to_lowercase().contains(q));
+                if !hit {
+                    continue;
+                }
+            }
+            if let Some(f) = &folder {
+                let in_folder = plan.is_some_and(|p| p.id.to_lowercase() == *f || p.name.to_lowercase() == *f);
+                if !in_folder {
+                    continue;
+                }
+            }
+            let minutes = w.duration / 60;
+            if min.is_some_and(|m| minutes < m) || max.is_some_and(|m| minutes > m) {
+                continue;
+            }
+            if zone.is_some_and(|z| u32::from(w.zone) != z) {
+                continue;
+            }
+            let favorite = favorites.contains(&w.file);
+            if favorites_only && !favorite {
+                continue;
+            }
+            out.push(json!({
+                "file": w.file, "title": w.title, "plan": plan.map(|p| p.name.clone()),
+                "duration": w.duration, "tss": w.tss, "zone": w.zone, "favorite": favorite,
+            }));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(json!({ "count": out.len(), "workouts": out }))
+    }
+
+    fn get_workout(&mut self, args: &Value) -> Result<Value, String> {
+        let file = req_str(args, "file")?;
+        let root = self.ctx.library_root()?;
+        let plan = self.scan()?.plans.iter().find(|p| p.workouts.iter().any(|w| w.file == file)).map(|p| p.name.clone());
+        let loaded = library::load(&root, &file)?;
+        let profile = self.ctx.profile()?;
+        let ftp = profile["settings"]["ftp"].as_f64().unwrap_or(250.0);
+        Ok(json!({
+            "file": loaded.file,
+            "title": loaded.title,
+            "plan": plan,
+            "week": loaded.week,
+            "day": loaded.day,
+            "ftp": ftp,
+            "tss": zwo::estimate_tss(&loaded.workout.segments),
+            "zoneTime": zwo::zone_seconds(&loaded.workout.segments),
+            "workout": serde_json::to_value(&loaded.workout).map_err(|e| e.to_string())?,
+        }))
+    }
+
+    fn list_plans(&mut self, _args: &Value) -> Result<Value, String> {
+        let lib = self.scan()?;
+        let profile = self.ctx.profile()?;
+        let plans: Vec<Value> = lib
+            .plans
+            .iter()
+            .map(|p| {
+                let ps = &profile["plans"][&p.id];
+                let (mut done, mut skipped) = (0, 0);
+                for w in &p.workouts {
+                    match ps["entries"][&w.file]["status"].as_str() {
+                        Some("done") => done += 1,
+                        Some("skipped") => skipped += 1,
+                        _ => {}
+                    }
+                }
+                json!({
+                    "id": p.id, "name": p.name, "kind": p.kind, "weeks": p.weeks, "count": p.count,
+                    "duration": p.duration, "started": ps["startedAt"], "finished": ps["finishedAt"],
+                    "done": done, "skipped": skipped,
+                })
+            })
+            .collect();
+        Ok(json!({ "activePlan": profile["activePlan"], "plans": plans }))
+    }
+
+    fn get_plan_progress(&mut self, args: &Value) -> Result<Value, String> {
+        let profile = self.ctx.profile()?;
+        let lib = self.scan()?;
+        let sel = match opt_str(args, "plan")? {
+            Some(p) => p,
+            None => profile["activePlan"].as_str().ok_or("No active plan; pass `plan`")?.to_string(),
+        };
+        let plan =
+            lib.plans.iter().find(|p| p.id == sel || p.name.eq_ignore_ascii_case(&sel)).ok_or_else(|| format!("Unknown plan: {sel}"))?;
+        let ps = &profile["plans"][&plan.id];
+        let (mut done, mut skipped) = (0, 0);
+        let mut entries = vec![];
+        let mut next = Value::Null;
+        for w in &plan.workouts {
+            let e = &ps["entries"][&w.file];
+            if e.is_null() {
+                if next.is_null() {
+                    next = json!({ "file": w.file, "title": w.title });
+                }
+                continue;
+            }
+            match e["status"].as_str() {
+                Some("done") => done += 1,
+                Some("skipped") => skipped += 1,
+                _ => {}
+            }
+            entries.push(json!({ "file": w.file, "title": w.title, "status": e["status"], "at": e["at"] }));
+        }
+        Ok(json!({
+            "plan": { "id": plan.id, "name": plan.name },
+            "startedAt": ps["startedAt"], "finishedAt": ps["finishedAt"],
+            "done": done, "skipped": skipped, "total": plan.workouts.len(),
+            "next": next, "entries": entries,
+        }))
+    }
+}
+
+impl Handler for Tools {
+    fn tools(&mut self) -> Vec<Value> {
+        self.catalog()
+    }
+
+    fn call(&mut self, name: &str, args: Value) -> Result<Value, CallError> {
+        Tools::call(self, name, &args)
+    }
+}
+
+fn tool(name: &str, description: &str, schema: &Value) -> Value {
+    json!({ "name": name, "description": description, "inputSchema": schema })
+}
+
+// ---------------------------------------------------------------- arguments
+
+fn opt_str(args: &Value, key: &str) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(format!("`{key}` must be a string")),
+    }
+}
+
+fn req_str(args: &Value, key: &str) -> Result<String, String> {
+    opt_str(args, key)?.ok_or_else(|| format!("`{key}` is required"))
+}
+
+fn opt_u32(args: &Value, key: &str) -> Result<Option<u32>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| format!("`{key}` must be a whole number")),
+    }
+}
+
+fn opt_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("`{key}` must be true or false")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const F_A: &str = "base-6wk/Week01_Day01_A.zwo";
+    const F_B: &str = "base-6wk/Week01_Day02_B.zwo";
+    const F_SOLO: &str = "Solo.zwo";
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zt-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn write_zwo(path: &std::path::Path, name: &str, secs: u32, power: f64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            format!(
+                r#"<workout_file><name>{name}</name><workout><SteadyState Duration="{secs}" Power="{power}"/></workout></workout_file>"#
+            ),
+        )
+        .unwrap();
+    }
+
+    /// Temp data dir + library: rider Lena (ftp 250, weight 68, favorites [Solo.zwo]), the plan
+    /// base-6wk with one done entry, no history yet. Returns (data dir, library dir).
+    fn fixture(tag: &str) -> (PathBuf, PathBuf) {
+        let data = tmp(&format!("{tag}-data"));
+        let lib = tmp(&format!("{tag}-lib"));
+        write_zwo(&lib.join(F_A), "Aerobic A", 1800, 0.7);
+        write_zwo(&lib.join(F_B), "Threshold B", 3600, 0.95);
+        write_zwo(&lib.join(F_SOLO), "Solo Endurance", 2700, 0.8);
+        std::fs::create_dir_all(&data).unwrap();
+        let state = format!(
+            r#"{{"version":2,"activeProfile":"p_a","profiles":{{"p_a":{{"id":"p_a","name":"Lena",
+            "settings":{{"ftp":250,"weight":68,"maxHr":188,"zones":[55,75,90,105],"zwoDir":"{lib}"}},
+            "activePlan":"base-6wk",
+            "plans":{{"base-6wk":{{"startedAt":"2026-01-01T00:00:00Z","entries":{{"{F_A}":{{"status":"done","at":"2026-01-02T00:00:00Z"}}}}}}}},
+            "history":[],"tests":[],"favorites":["{F_SOLO}"]}}}}}}"#,
+            lib = lib.display()
+        );
+        std::fs::write(data.join("state.json"), state).unwrap();
+        (data, lib)
+    }
+
+    fn tools(data: PathBuf) -> Tools {
+        Tools::new(Context::new(data, None, None))
+    }
+
+    #[test]
+    fn list_workouts_filters() {
+        let (d, _l) = fixture("lw");
+        let mut t = tools(d);
+        let all = t.call("list_workouts", &json!({})).unwrap();
+        assert_eq!(all["count"], 3);
+        assert_eq!(t.call("list_workouts", &json!({ "query": "solo" })).unwrap()["count"], 1);
+        assert_eq!(t.call("list_workouts", &json!({ "minMinutes": 40 })).unwrap()["count"], 2);
+        assert_eq!(t.call("list_workouts", &json!({ "zone": 4 })).unwrap()["count"], 1);
+        assert_eq!(t.call("list_workouts", &json!({ "folder": "base-6wk" })).unwrap()["count"], 2);
+        assert_eq!(t.call("list_workouts", &json!({ "favoritesOnly": true })).unwrap()["count"], 1);
+        assert_eq!(t.call("list_workouts", &json!({ "limit": 2 })).unwrap()["count"], 2);
+        assert!(matches!(t.call("list_workouts", &json!({ "query": 5 })), Err(CallError::Failed(_))));
+    }
+
+    #[test]
+    fn get_workout_has_segments_and_tss() {
+        let (d, _l) = fixture("gw");
+        let mut t = tools(d);
+        let w = t.call("get_workout", &json!({ "file": F_A })).unwrap();
+        assert_eq!(w["title"], "A");
+        assert_eq!(w["workout"]["name"], "Aerobic A");
+        assert_eq!(w["ftp"], 250.0);
+        assert_eq!(w["workout"]["duration"], 1800);
+        assert_eq!(w["workout"]["segments"].as_array().unwrap().len(), 1);
+        assert!(w["tss"].as_u64().unwrap() > 0);
+        assert_eq!(w["zoneTime"][1], 1800);
+        assert!(matches!(t.call("get_workout", &json!({ "file": "missing.zwo" })), Err(CallError::Failed(_))));
+        assert!(matches!(t.call("get_workout", &json!({})), Err(CallError::Failed(_))));
+    }
+
+    #[test]
+    fn list_plans_reports_progress() {
+        let (d, _l) = fixture("lp");
+        let mut t = tools(d);
+        let r = t.call("list_plans", &json!({})).unwrap();
+        assert_eq!(r["activePlan"], "base-6wk");
+        let p = &r["plans"][0];
+        assert_eq!(p["id"], "base-6wk");
+        assert_eq!(p["count"], 2);
+        assert_eq!(p["done"], 1);
+        assert_eq!(p["skipped"], 0);
+        assert_eq!(p["started"], "2026-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn get_plan_progress_next_and_entries() {
+        let (d, _l) = fixture("gpp");
+        let mut t = tools(d);
+        let r = t.call("get_plan_progress", &json!({})).unwrap();
+        assert_eq!(r["plan"]["id"], "base-6wk");
+        assert_eq!(r["next"]["file"], F_B);
+        assert_eq!(r["done"], 1);
+        assert_eq!(r["total"], 2);
+        assert_eq!(r["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(r["entries"][0]["file"], F_A);
+        assert!(matches!(t.call("get_plan_progress", &json!({ "plan": "nope" })), Err(CallError::Failed(_))));
+    }
+
+    #[test]
+    fn unknown_tool_is_unknown() {
+        let (d, _l) = fixture("ut");
+        let mut t = tools(d);
+        assert!(matches!(t.call("nope", &json!({})), Err(CallError::UnknownTool)));
+    }
+}
