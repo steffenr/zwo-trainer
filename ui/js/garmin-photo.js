@@ -24,6 +24,7 @@ function content(photo) {
       if (photo.blocked) return html`${link} ${tHtml('photoConnection')}`;
       return html`${link}
         <button class="link small" data-act="photo-check">${tHtml('photoCheck')}</button>
+        ${photo.unavailable && tHtml('imageUnavailable')}
         ${photo.checkFailed && html`<span class="danger-text">${tHtml('photoCheckFailed')}</span>`}
         ${photo.review && html`<span>${tHtml('photoDuplicate')}</span>
           <label><input type="checkbox" data-act="photo-absent"> ${tHtml('photoAbsent')}</label>
@@ -34,6 +35,7 @@ function content(photo) {
     case 'denied':
     case 'failed': {
       if (photo.blocked) return tHtml('photoConnection');
+      if (photo.unavailable) return tHtml('imageUnavailable');
       const message = photo.status === 'login' ? 'photoLogin' : photo.status === 'denied' ? 'photoDenied' : 'photoFailed';
       return html`<span class="danger-text">${tHtml(message)}</span>
         <button class="link small" data-act="${photo.unreserved ? 'garmin-photo' : 'photo-retry'}">${tHtml('photoRetry')}</button>`;

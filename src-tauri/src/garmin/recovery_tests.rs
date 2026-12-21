@@ -228,3 +228,20 @@ async fn unresolved_jobs_require_the_original_connection_to_check_or_retry() {
         assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
     }
 }
+
+#[tokio::test]
+async fn missing_original_keeps_unknown_outcome_inspectable_without_offering_a_retry() {
+    let mut replies = send((0, Value::Null)).to_vec();
+    replies.extend(lookup(&json!([])));
+    let fixture = recording(replies, summary_png()).await;
+    let store = &fixture.store;
+    let rider = store.active_id();
+    let session = fixture.session();
+    assert_eq!(session.attach_photo(store, RIDE_ID).await.unwrap()["status"], "unknown");
+    std::fs::remove_file(store.activities_dir(&rider).join("ride.png")).unwrap();
+    let status = &photo_status(store, &rider, &[RIDE_ID.into()]).unwrap()[RIDE_ID];
+    assert_eq!(status["status"], "unknown");
+    assert_eq!(status["unavailable"], true);
+    assert_eq!(session.check_photo(store, RIDE_ID).await.unwrap(), *status);
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO, ACCOUNT, DETAIL]);
+}

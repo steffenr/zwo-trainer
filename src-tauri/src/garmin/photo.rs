@@ -190,6 +190,8 @@ pub fn photo_status(store: &Store, rider: &str, ids: &[String]) -> Res<HashMap<S
                     recovered.push(status.clone());
                 } else if ride.permitted(doc, secret) != Some((photo.account_id, photo.activity_id)) {
                     status["blocked"] = json!(true);
+                } else if activity_image::local_size(store, &doc["profiles"][rider], rider, id).is_none() {
+                    status["unavailable"] = json!(true);
                 }
                 return Some((id.clone(), status));
             }
@@ -252,6 +254,12 @@ impl Session<'_> {
         let detail = self.activity_detail(store, &ride, target.0, target.1).await.ok_or("Cannot check Garmin photos")?;
         if photo.reconcile(&detail) {
             return photo.publish(&ride);
+        }
+        // Keep readback available if the local image disappeared, but never offer a resend.
+        if store.read(|doc| activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id))?.is_none() {
+            let mut status = photo.status();
+            status["unavailable"] = json!(true);
+            return Ok(status);
         }
         // Give this check a single-use token. A stale dialog cannot confirm absence
         // for an unrelated attempt, even if a second response was lost too.
@@ -335,11 +343,13 @@ impl Session<'_> {
             at: crate::state::now_iso(),
         };
         let staged = photo.stage(&ride)?;
+        let authorized = |doc: &Value, secret: &Value| -> Res<bool> {
+            Ok(authorize(doc, secret)? == (account, activity)
+                && activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) == Some(bytes.len() as u64))
+        };
         // Create the reservation without overwriting a competing application's record.
         store.read_with_secret(&self.profile, "garmin", |doc, secret| {
-            if authorize(doc, secret)? != (account, activity)
-                || activity_image::local_size(store, &doc["profiles"][&self.profile], &self.profile, id) != Some(bytes.len() as u64)
-            {
+            if !authorized(doc, secret)? {
                 return Err("Garmin activity changed".into());
             }
             if previous.is_some() {
@@ -358,8 +368,8 @@ impl Session<'_> {
                 Outcome::Rejected(reason) => photo.failure = Some(reason),
                 Outcome::Retry(wait) if delay > 0 => {
                     tokio::time::sleep(Duration::from_secs(delay.max(wait))).await;
-                    let authorized = || store.read_with_secret(&self.profile, "garmin", authorize).ok() == Some((account, activity));
-                    if authorized() && self.activity_detail(store, &ride, account, activity).await.is_some() && authorized() {
+                    let permitted = || store.read_with_secret(&self.profile, "garmin", authorized) == Ok(true);
+                    if permitted() && self.activity_detail(store, &ride, account, activity).await.is_some() && permitted() {
                         continue;
                     }
                     photo.failure = Some(Failure::Failed);
