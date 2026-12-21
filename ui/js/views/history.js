@@ -86,6 +86,12 @@ async function imageActions(from, count) {
   }
 }
 
+function unavailable(el, focused) {
+  const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
+  if (focused) slot.firstElementChild.focus({ preventScroll: true });
+  announce(t('imageUnavailable'));
+}
+
 async function openImage(el) {
   const entry = state.history[el.dataset.i];
   const riderId = state.id;
@@ -97,13 +103,10 @@ async function openImage(el) {
     await img.decode();
   } catch {
     if (!el.isConnected || ride || state.id !== riderId) return;
-    const focused = document.activeElement === el;
-    const slot = mount(el.parentElement, html`<span tabindex="-1" class="danger-text small">${tHtml('imageUnavailable')}</span>`);
-    if (focused) slot.firstElementChild.focus({ preventScroll: true });
-    announce(t('imageUnavailable'));
+    unavailable(el, document.activeElement === el);
     return;
   }
-  if (el.isConnected && !ride && !modal.open && state.id === riderId) previewHistory(img, el);
+  if (el.isConnected && !ride && !modal.open && state.id === riderId) previewHistory(img, el, entry, unavailable);
 }
 
 /** One ride in the history: date, workout and plan, time, power, HR, where it was uploaded, actions. */

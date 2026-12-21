@@ -396,6 +396,14 @@ async fn begin_activity_image(window: tauri::WebviewWindow, app: State<'_, App>,
     activity_image::begin(&app.store, &rider_id, &ride_id)
 }
 
+fn decode_image(png: String) -> Res<Vec<u8>> {
+    use base64::prelude::*;
+    if png.len() > activity_image::MAX_PNG_BYTES.div_ceil(3) * 4 {
+        return Err("Image too large".into());
+    }
+    BASE64_STANDARD.decode(png).map_err(|_| "Invalid image encoding".into())
+}
+
 #[tauri::command]
 async fn save_activity_image(
     window: tauri::WebviewWindow,
@@ -405,14 +413,10 @@ async fn save_activity_image(
     token: String,
     png: String,
 ) -> Res<()> {
-    use base64::prelude::*;
     activity_image::main_window(window.label())?;
-    if png.len() > activity_image::MAX_PNG_BYTES.div_ceil(3) * 4 {
-        return Err("Image too large".into());
-    }
     let store = app.store.clone();
     tokio::task::spawn_blocking(move || {
-        let bytes = BASE64_STANDARD.decode(png).map_err(|_| "Invalid image encoding")?;
+        let bytes = decode_image(png)?;
         activity_image::save(&store, &rider_id, &ride_id, &token, &bytes)
     })
     .await
@@ -438,6 +442,30 @@ async fn activity_images(
 ) -> Res<std::collections::HashMap<String, activity_image::Status>> {
     activity_image::main_window(window.label())?;
     activity_image::available(&app.store, &rider_id, &ride_ids)
+}
+
+#[tauri::command]
+async fn export_activity_image(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    cached: Option<String>,
+) -> Res<activity_image::Export> {
+    activity_image::main_window(window.label())?;
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let cached = cached.map(decode_image).transpose()?;
+        activity_image::export(&store, &rider_id, &ride_id, cached, |name| {
+            let mut dialog = window.dialog().file().set_parent(&window).set_file_name(name).add_filter("PNG", &["png"]);
+            if let Some(dir) = dirs::download_dir() {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.blocking_save_file()?.into_path().ok()
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Save a copy of a stored activity via the native save dialog.
@@ -955,6 +983,7 @@ pub fn run() {
             begin_activity_image,
             save_activity_image,
             read_activity_image,
+            export_activity_image,
             activity_images,
             reveal_in_library,
             trash_in_library,

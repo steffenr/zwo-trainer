@@ -60,7 +60,7 @@ The `scripts/shots/` mock (a `window.__TAURI__` stub with a sample rider and lib
 npx -y playwright install chromium                          # once
 npx -y -p playwright node scripts/shots/garmin-activity.mjs # FIT status and activity recheck
 npx -y -p playwright node scripts/shots/planner.mjs         # plan creation, recovery, layouts
-npx -y -p playwright node scripts/shots/history-image.mjs   # retry, late saves, restart and history paging
+npx -y -p playwright node scripts/shots/history-image.mjs   # offline preview, export, retry, restart and history paging
 npx -y -p playwright node scripts/shots/summary-image.mjs   # completion and phone-size cards (SHOTS_DIR to save previews)
 npx -y -p playwright node scripts/shots/plan-ride.mjs       # scheduled tests, progress, trainer targets
 npx -y -p playwright node scripts/shots/builder.mjs         # builder workflow in en/de/fr

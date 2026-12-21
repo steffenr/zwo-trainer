@@ -92,6 +92,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
   assert.deepEqual([entry.doneDuration, entry.avgPower, entry.tss], [3600, 213, 76]);
   const img = page.locator('.summary img');
   await img.waitFor();
+  assert.equal(entry.startDate, '2026-12-20'); // The ride crosses midnight in Berlin.
   const dates = { en: 'Dec 20, 2026', de: '20. Dez. 2026', fr: '20 déc. 2026' };
   const labels = { en: 'Avg power', de: 'Ø Leistung', fr: 'Puiss. moy.' };
   const alt = await img.getAttribute('alt');
@@ -125,6 +126,27 @@ async function phoneCard({ page, s, profile, theme, language }) {
     theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
     [127, 127, 127, 255], [51, 140, 255, 255], [89, 191, 89, 255], [255, 204, 63, 255], [255, 102, 57, 255],
   ]);
+  const save = { en: 'Save PNG', de: 'PNG speichern', fr: 'Enregistrer le PNG' };
+  const labelsPreview = { en: 'Preview', de: 'Vorschau', fr: 'Aperçu' };
+  const open = page.getByRole('button', { name: labelsPreview[language], exact: true });
+  const dialog = page.getByRole('dialog');
+  for (const [width, height] of [[900, 640], [1400, 900], [2560, 1440]]) {
+    await s.resize(width, height);
+    await open.press('Enter');
+    const large = dialog.getByRole('img');
+    assert.ok((await large.boundingBox()).width > 300);
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    const exportButton = dialog.getByRole('button', { name: save[language], exact: true });
+    assert.ok(await exportButton.isVisible());
+    if (process.env.SHOTS_DIR) {
+      mkdirSync(process.env.SHOTS_DIR, { recursive: true });
+      await dialog.screenshot({ path: `${process.env.SHOTS_DIR}/preview-${language}-${theme}-${width}.png` });
+    }
+    await s.key('Escape');
+    assert.ok(await open.evaluate(el => el.matches(':focus')));
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.SHOTS_DIR) await dialog.screenshot({ path: `${process.env.SHOTS_DIR}/summary-${language}-${theme}-${width}.png` });
+  }
   await savePhone(img, language + '-' + theme);
 }
 
@@ -361,6 +383,14 @@ try {
   await ride({}, closeDuringEncoding);
   for (const choice of ['discard', 'skip', 'save']) await ride({}, (r) => noImage(r, choice));
   await ride({ name: 'FTP Test', steps: [[1200, 265]], power: 220 }, failedEncoding);
+  await ride({ name: 'FTP Test', steps: [[1200, 265]], power: 220 }, async ({ page, s, profile }) => {
+    await s.tick(31000);
+    await page.getByRole('button', { name: 'Preview', exact: true }).press('Enter');
+    await s.key('Escape');
+    assert.equal((await profile()).settings.ftp, 265);
+    await page.locator('.ftp-actions [data-act=apply]').press('Enter');
+    assert.equal((await profile()).settings.ftp, 209);
+  });
   for (const language of ['en', 'de', 'fr']) {
     for (const theme of ['dark', 'light']) {
       await ride({ language, theme, power: null }, targetsOnly);

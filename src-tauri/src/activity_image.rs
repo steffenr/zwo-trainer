@@ -199,6 +199,12 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
 }
 
 pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
+    original(store, rider, ride, None)
+}
+
+// When the file disappears during preview, the still-open PNG can supply the original bytes.
+// The same local ownership, integrity and format checks apply to both sources.
+fn original(store: &Store, rider: &str, ride: &str, cached: Option<Vec<u8>>) -> Res<Vec<u8>> {
     let (path, checksum) = store.read(|doc| -> Res<_> {
         let profile = active_profile(doc, rider)?;
         let (paths, _) = Recording::from_history(store, profile, rider, ride)?;
@@ -206,12 +212,61 @@ pub fn read(store: &Store, rider: &str, ride: &str) -> Res<Vec<u8>> {
         let checksum = record.state.checksum().ok_or("Image unavailable")?;
         Ok((png, checksum))
     })??;
-    let bytes = bounded_read(&path, MAX_PNG_BYTES)?;
+    let bytes = match cached {
+        Some(bytes) => bytes,
+        None => bounded_read(&path, MAX_PNG_BYTES)?,
+    };
     if Sha1::digest(&bytes)[..] != checksum {
         return Err("Image changed".into());
     }
     validate(&bytes)?;
     Ok(bytes)
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Export {
+    Saved,
+    Cancelled,
+    Exists,
+    Extension,
+    Unavailable,
+}
+
+/// Only the native picker supplies the destination. Never hold the profile lock while it is open.
+pub fn export(
+    store: &Store,
+    rider: &str,
+    ride: &str,
+    cached: Option<Vec<u8>>,
+    choose: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Res<Export> {
+    let name = store.read(|doc| -> Res<_> {
+        let (paths, row) = Recording::from_history(store, active_profile(doc, rider)?, rider, ride)?;
+        paths.load()?;
+        let title = crate::safe_name(row["title"].as_str().unwrap_or_default()).replace('_', "-");
+        let date = row["startDate"].as_str().filter(|s| {
+            s.len() == 10 && s.bytes().enumerate().all(|(i, b)| if matches!(i, 4 | 7) { b == b'-' } else { b.is_ascii_digit() })
+        });
+        let title = if title.is_empty() { "zwoTrainer" } else { &title };
+        Ok(match date {
+            Some(date) => format!("{date}_{title}.png"),
+            None => format!("zwoTrainer_{title}.png"),
+        })
+    })??;
+    let Some(dst) = choose(&name) else { return Ok(Export::Cancelled) };
+    if !dst.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("png")) {
+        return Ok(Export::Extension);
+    }
+    let Ok(bytes) = original(store, rider, ride, cached) else { return Ok(Export::Unavailable) };
+    let staged = StagedFile::new(&dst, &bytes)?;
+    // An atomic link never overwrites a file, even one created while writing the temporary copy.
+    // Drop removes the temporary name on success and on error.
+    match fs::hard_link(&staged.tmp, &dst) {
+        Ok(()) => Ok(Export::Saved),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Export::Exists),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 // One profile read per page. Opening a preview does the full PNG and checksum validation.
@@ -334,6 +389,96 @@ mod tests {
         p["history"] = json!([{"rideId":RIDE, "fitPath":path, "at":"2026-01-01T00:01:00Z"}]);
         store.save_profile(p).unwrap();
         (root, store, id)
+    }
+
+    #[test]
+    fn native_export_offers_the_local_start_date_and_saves_the_original_after_restart() {
+        let (root, store, id) = recording(false);
+        let mut p = store.active_profile();
+        let row = &mut p["history"][0];
+        row["startDate"] = json!("2025-12-31");
+        row["startedAt"] = json!("2026-01-01T00:00:00Z");
+        row["title"] = json!("../Threshold Steps?");
+        store.save_profile(p).unwrap();
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+
+        let restarted = Store::new(&root);
+        let dst = root.join("copy.png");
+        let result = export(&restarted, &id, RIDE, None, |name| {
+            assert_eq!(name, "2025-12-31_Threshold-Steps.png");
+            Some(dst.clone())
+        })
+        .unwrap();
+        assert_eq!(result, Export::Saved);
+        assert_eq!(fs::read(&dst).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn native_export_handles_cancel_write_failures_and_racing_copies_without_overwriting() {
+        let (root, store, id) = recording(true);
+        let mut p = store.active_profile();
+        p["history"][0]["startDate"] = json!("2025-12-31");
+        p["history"][0]["title"] = json!("../Étapes 練習 🚲 <> ".repeat(100));
+        store.save_profile(p).unwrap();
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+
+        let cancelled = export(&store, &id, RIDE, None, |name| {
+            assert!(name.starts_with("2025-12-31_Étapes-練習"));
+            assert!(name.ends_with(".png") && name.len() <= 255);
+            assert!(!name.contains(['/', '<', '>']));
+            None
+        })
+        .unwrap();
+        assert_eq!(cancelled, Export::Cancelled);
+        let dir = root.join("downloads");
+        let dst = dir.join("copy.png");
+        let write = || export(&store, &id, RIDE, None, |_| Some(dst.clone()));
+        assert!(write().is_err());
+        fs::create_dir(&dir).unwrap();
+        let other_format = dir.join("copy.fit");
+        assert_eq!(export(&store, &id, RIDE, None, |_| Some(other_format.clone())).unwrap(), Export::Extension);
+        assert!(!other_format.exists());
+        let other = dst.clone();
+        crate::AFTER_FILE_SYNC.set(Some(Box::new(move || fs::write(other, b"other").unwrap())));
+        assert_eq!(write().unwrap(), Export::Exists);
+        assert_eq!(fs::read(&dst).unwrap(), b"other");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_file(&dst).unwrap();
+        assert_eq!(write().unwrap(), Export::Saved);
+        assert_eq!(fs::read(&dst).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn native_export_recovers_a_vanished_file_only_from_the_original_open_image() {
+        let (root, store, id) = recording(false);
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        let dst = root.join("copy.png");
+        let vanished = export(&store, &id, RIDE, None, |_| {
+            fs::remove_file(store.activities_dir(&id).join(format!("{RIDE}.png"))).unwrap();
+            Some(dst.clone())
+        })
+        .unwrap();
+        assert_eq!(vanished, Export::Unavailable);
+        assert!(!dst.exists());
+
+        let retry = |data| export(&store, &id, RIDE, Some(data), |_| Some(dst.clone()));
+        let mut other = vec![];
+        png::Encoder::new(&mut other, 2160, 2700).write_header().unwrap().write_image_data(&vec![0; 2160 * 2700]).unwrap();
+        assert_eq!(retry(other).unwrap(), Export::Unavailable);
+        assert!(!dst.exists());
+        assert_eq!(retry(png().to_vec()).unwrap(), Export::Saved);
+        assert_eq!(fs::read(&dst).unwrap(), png());
+        assert!(available(&store, &id, &[RIDE.into()]).unwrap().is_empty());
+        fs::remove_file(&dst).unwrap();
+        store.create_profile("Someone else").unwrap();
+        assert!(retry(png().to_vec()).is_err());
+        assert!(!dst.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
