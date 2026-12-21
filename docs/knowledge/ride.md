@@ -20,6 +20,8 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 [Preview](../../ui/js/components/summary-image.js) hides the summary inside the sticky dialog. Keep it mounted so pending FTP decisions and upload rows survive. Opening another modal ends the summary and releases its handlers. On Back or Escape restore the original scroll position, accessible name and trigger focus. On [history](../../ui/js/views/history.js), update only the affected service controls when an upload finishes. Rebuilding the list discards the original image button and paging.
 
+[Photo controls](../../ui/js/garmin-photo.js) use batched file lengths for quick eligibility. A full read or export can detect a damaged PNG of the expected length. Suppress attachment for that history entry until a full read succeeds. Keep the validation result out of profile data. Preserve [confirmed and uncertain photo outcomes](../../scripts/shots/garmin-photo.mjs) and let the rider export a cached preview.
+
 ### Trainer control
 
 `Ride.drive()` sends targets each time the target can change. Run it on ticks and immediately after intensity changes, seeks, starts, resumes, shifts and ramp shortening. Keep `render()` free of trainer calls. Cache elements through `q`, `qs` and `qsa` and write only changed values.

@@ -1,5 +1,5 @@
 // Both entry points keep the originating controls mounted while the rider looks at the PNG.
-import { garminPhoto, refreshPhoto } from '../garmin-photo.js';
+import { garminPhoto, setPhotoImageAvailable, refreshPhoto } from '../garmin-photo.js';
 import { invoke } from '../ble.js';
 import { $, state, modal, openModal, onDialogEnd, closeModal } from '../core.js';
 import { bindActions } from '../actions.js';
@@ -21,7 +21,7 @@ export async function exportImage(button, entry) {
     const result = await invoke('export_activity_image', { riderId: state.id, rideId: entry.rideId, cached });
     if (result === 'unavailable') {
       img.dataset.missing = 'true';
-      refreshPhoto(entry);
+      setPhotoImageAvailable(entry, false);
       mount(message, html`<span class="danger-text">${tHtml('imageUnavailable')} ${tHtml('pngRetry')}</span>`);
     }
     if (result === 'extension') mount(message, html`<span class="danger-text">${tHtml('pngExtension')}</span>`);

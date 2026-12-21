@@ -26,10 +26,27 @@ function content(photo) {
   }
 }
 
+function photoHosts(riderId, rideId) {
+  if (state.id !== riderId || (ride && !ride.ending)) return [];
+  return [...document.querySelectorAll('[data-photo]')].filter(host =>
+    host.dataset.rider === riderId && host.dataset.photo === rideId && !host.closest('dialog:not([open])'));
+}
+
+// Full reads can detect corruption that the batched file-length check misses.
+// Keep the result off the profile and leave existing upload outcomes intact.
+const unavailable = new WeakSet();
+
+export function setPhotoImageAvailable(entry, available) {
+  if (available) { unavailable.delete(entry); return; }
+  if (!state.history.includes(entry)) return;
+  unavailable.add(entry);
+  for (const host of photoHosts(state.id, entry.rideId)) {
+    host.querySelector('[data-act=garmin-photo]')?.remove();
+  }
+}
+
 function show(riderId, rideId, photo) {
-  if (state.id !== riderId || (ride && !ride.ending)) return;
-  for (const host of document.querySelectorAll('[data-photo]')) {
-    if (host.dataset.rider !== riderId || host.dataset.photo !== rideId || host.closest('dialog:not([open])')) continue;
+  for (const host of photoHosts(riderId, rideId)) {
     pending.delete(host);
     const focused = host.contains(document.activeElement);
     mount(host, content(photo));
@@ -55,7 +72,9 @@ export async function refreshPhotos(entries) {
   for (const host of hosts) {
     if (!host.isConnected || pending.get(host) !== lookup) continue;
     const id = host.dataset.photo;
-    show(riderId, id, sending.has(key(riderId, id)) ? { status: 'sending' } : results[id]);
+    const result = sending.has(key(riderId, id)) ? { status: 'sending' } : results[id];
+    if (result?.status === 'ready' && unavailable.has(entries.find(h => h.rideId === id))) continue;
+    show(riderId, id, result);
   }
 }
 
