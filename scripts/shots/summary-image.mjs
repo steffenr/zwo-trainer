@@ -1,0 +1,206 @@
+// Drive the completion dialog against the virtual trainer and inspect its PNG at both sizes.
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
+
+async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 40, steps = [[60, 180]] }, check) {
+  const fixture = loadFixture();
+  const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
+  const { file } = plan.workouts[0];
+  const ftp = 265;
+  let duration = 0;
+  const segments = steps.map(([seconds, from, to = from]) => {
+    const start = duration;
+    duration += seconds;
+    return { type: 'steady', duration: seconds, start, p0: from / ftp, p1: to / ftp, texts: [] };
+  });
+  const workout = { name, duration, segments, tags: [] };
+  Object.assign(plan.workouts[0], { title: name, name, duration, profile: segments.map((s) => [s.duration, s.p0, s.p1]) });
+  fixture.workouts[file] = { file, workout };
+  const { page, context, errors } = await newShotPage(browser, { fixture, theme,
+    tweakRider(p) { p.settings.language = language; p.plans[plan.id].entries = {}; p.history = []; },
+  });
+  const s = helpers(page, server.base, theme);
+  const profile = () => page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile);
+  page.setDefaultTimeout(4000);
+  try {
+    await s.open('', { speed });
+    await page.locator('[data-act=start-next]').click();
+    await page.clock.setSystemTime(new Date('2026-12-20T23:59:55+01:00'));
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob;
+      window.encoded = [];
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+        return encode.call(this, (blob) => {
+          window.encoded.push(blob?.type);
+          callback(blob);
+        }, ...args);
+      };
+    });
+    await page.locator('#btn-play').click();
+    await check({ page, s, profile, file, plan, theme, language });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.__shots.unknown), []);
+  } finally { await context.close(); }
+}
+
+async function doubleFinish({ page, s, profile }) {
+  await page.evaluate(() => { crypto.randomUUID = undefined; });
+  await s.tick(1000);
+  await page.locator('#ride [data-act=next]:visible').first().evaluate((btn) => { btn.click(); btn.click(); });
+  await s.wait('.summary .stats');
+  await s.tick(500);
+  const img = page.locator('.summary img');
+  await img.waitFor();
+  assert.equal(await img.count(), 1);
+  assert.deepEqual(await img.evaluate(async (el) => {
+    await el.decode();
+    return [el.naturalWidth, el.naturalHeight, window.encoded];
+  }), [2160, 2700, ['image/png']]);
+  const { history } = await profile();
+  assert.equal(history.length, 1);
+  assert.match(history[0].rideId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+}
+
+const block = [[180, 218], [120, 265], [60, 312], [120, 218], [120, 265], [60, 312]];
+const recovery = [240, 161];
+const threshold = [[660, 117, 218], ...block, recovery, ...block, recovery, ...block, [480, 218, 117]];
+
+async function phoneCard({ page, s, profile, theme, language }) {
+  await s.tick(91000);
+  await s.wait('.summary .stats');
+  await s.tick(500);
+  const [entry] = (await profile()).history;
+  assert.deepEqual([entry.doneDuration, entry.avgPower, entry.tss], [3600, 213, 76]);
+  const img = page.locator('.summary img');
+  await img.waitFor();
+  const dates = { en: 'Dec 20, 2026', de: '20. Dez. 2026', fr: '20 déc. 2026' };
+  const labels = { en: 'Avg power', de: 'Ø Leistung', fr: 'Puiss. moy.' };
+  const alt = await img.getAttribute('alt');
+  assert.ok(alt.includes(dates[language]) && alt.includes(labels[language]));
+  assert.match(alt, /Threshold Steps.*1:00:00.*213 W.*TSS 76/);
+  const colors = await img.evaluate(async (el) => {
+    await el.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = el.naturalWidth;
+    canvas.height = el.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(el, 0, 0);
+    const rgb = (x, y) => Array.from(ctx.getImageData(x * 6, y * 6, 1, 1).data);
+    // Keep an 18 px gutter between duration and power regardless of system font.
+    const bg = rgb(0, 0).join();
+    const gutter = ctx.getImageData(124 * 6, 366 * 6, 18 * 6, 30 * 6).data;
+    for (let i = 0; i < gutter.length; i += 4) {
+      if (gutter.subarray(i, i + 4).join() !== bg) throw Error('Overlapping metrics');
+    }
+    return [rgb(0, 0), ...[25, 50, 80, 100, 108].map((x) => rgb(x, 310))];
+  });
+  assert.deepEqual(colors, [
+    theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
+    [127, 127, 127, 255], [51, 140, 255, 255], [89, 191, 89, 255], [255, 204, 63, 255], [255, 102, 57, 255],
+  ]);
+  if (process.env.SHOTS_DIR) {
+    mkdirSync(process.env.SHOTS_DIR, { recursive: true });
+    await img.evaluate((el) => { el.style.cssText = 'width:360px; height:450px; max-width:none; border-radius:0; box-shadow:none; flex:none'; });
+    await img.screenshot({ path: `${process.env.SHOTS_DIR}/${language}-${theme}.png` });
+  }
+}
+
+async function noImage({ page, s }, choice) {
+  if (choice !== 'save') await s.tick(500);
+  await page.keyboard.press('Escape');
+  await page.locator(`#modal [data-v="${choice}"]`).click();
+  if (choice === 'save') await s.wait('.summary .stats'); // stopped before the first tick
+  else await page.locator('#ride').waitFor({ state: 'hidden' });
+  await s.tick(500);
+  assert.equal(await page.locator('.summary img').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.encoded), []);
+}
+
+async function failedEncoding({ page, s, profile, file, plan }) {
+  // Leave encoding pending through the FIT save, plan progress and both automatic uploads.
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback) {
+      HTMLCanvasElement.prototype.toBlob = encode;
+      window.failEncoding = () => callback(null);
+    };
+  });
+  await s.tick(31000);
+  await s.wait('.summary .stats');
+  await page.waitForFunction(() => !!window.failEncoding, null, { polling: 10 });
+  const saved = await profile();
+  assert.equal(saved.plans[plan.id].entries[file].status, 'done');
+  assert.ok(saved.tests[0].ftp > 0);
+  assert.match(saved.history[0].fitPath, /\.fit$/);
+  const uploads = () => page.evaluate(() => window.__shots.calls.filter((cmd) => cmd.endsWith('_upload')).sort());
+  assert.deepEqual(await uploads(), ['garmin_upload', 'service_upload']);
+  await page.evaluate(() => window.failEncoding());
+  await page.getByRole('button', { name: 'Retry' }).press('Enter');
+  await s.wait('.summary img');
+  assert.equal((await profile()).history.length, 1);
+  assert.deepEqual(await uploads(), ['garmin_upload', 'service_upload']);
+}
+
+// The virtual trainer reports 0, 0, 300 W repeatedly. The three-second line should hold at
+// 100 W, 100 px above the baseline on a profile whose 205 W target fills 205 px.
+async function actualPower({ page, s }) {
+  await page.evaluate(() => {
+    const emit = window.__shots.emit;
+    let tick = 0;
+    window.__shots.emit = (event, payload) => {
+      if (event === 'sensor') payload.power = ++tick % 3 === 0 ? 300 : 0;
+      emit(event, payload);
+    };
+  });
+  await s.tick(3500);
+  const img = page.locator('.summary img');
+  await img.waitFor();
+  const colors = await img.evaluate((el) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = el.naturalWidth;
+    canvas.height = el.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(el, 0, 0);
+    return [180, 218, 263].map((x) => Array.from(ctx.getImageData(x * 6, 235 * 6, 1, 1).data));
+  });
+  for (const color of colors) assert.deepEqual(color, [255, 255, 255, 255]);
+}
+
+async function closeDuringEncoding({ page, s }) {
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (...args) {
+      window.resumeEncoding = () => encode.apply(this, args);
+    };
+  });
+  await s.tick(2000);
+  await s.wait('.summary .stats');
+  await page.waitForFunction(() => !!window.resumeEncoding, null, { polling: 10 });
+  await page.getByRole('button', { name: 'Start next now' }).click();
+  await s.wait('#ready');
+  await page.evaluate(() => window.resumeEncoding());
+  await page.waitForFunction(() => window.encoded.length > 0, null, { polling: 10 });
+  assert.deepEqual(await page.evaluate(() => window.encoded), ['image/png']);
+  assert.equal(await page.locator('.summary img').count(), 0);
+  assert.equal(await page.locator('#modal').isVisible(), false);
+}
+
+const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
+const server = await startServer();
+try {
+  await ride({}, doubleFinish);
+  await ride({ steps: [[12, 205]], speed: 4 }, actualPower);
+  await ride({}, closeDuringEncoding);
+  for (const choice of ['discard', 'skip', 'save']) await ride({}, (r) => noImage(r, choice));
+  await ride({ name: 'FTP Test', steps: [[1200, 265]] }, failedEncoding);
+  for (const language of ['en', 'de', 'fr']) {
+    for (const theme of ['dark', 'light']) {
+      await ride({ language, theme, name: 'Threshold Steps', steps: threshold }, phoneCard);
+    }
+  }
+  console.log('Summary images passed for ride completion, exclusions, retry, both themes and all three languages.');
+} finally {
+  server.close();
+  await browser.close();
+}

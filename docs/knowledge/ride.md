@@ -12,6 +12,12 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 [Finish](../../ui/js/ride/summary.js) once. While `ending` is set, ignore keys, controls, controller presses and new targets. Release ERG in both finish and close because Discard bypasses finish. Keep the skip option for every plan entry, including planned tests. Always tear down the loop, observers and wake locks, clear the shared ride and restore routing even if window restoration fails.
 
+### Summary image
+
+[Finish](../../ui/js/ride/summary.js) gives the ride a UUID before the FIT save. History retains `rideId` alongside the existing time and file key. Older entries may have no ID. Keep the rider ID, local start date, resolved theme, language, title, pre-test FTP and zones, power samples and displayed numbers together until rendering completes. Use the existing summary calculations so the card and history agree. Never put samples or image bytes in profile JSON.
+
+[Render](../../ui/js/ride/summary-image.js) once for a saved recording with samples. The completion dialog opens and starts authorized uploads independently. Retry image encoding from the same captured data. Closing the dialog releases its thumbnail without cancelling work or letting a late result change the next ride. Check [both themes and all three languages](../../scripts/shots/summary-image.mjs) against the [layout](../../DESIGN.md#workout-summary-image).
+
 ### Trainer control
 
 `Ride.drive()` sends targets each time the target can change. Run it on ticks and immediately after intensity changes, seeks, starts, resumes, shifts and ramp shortening. Keep `render()` free of trainer calls. Cache elements through `q`, `qs` and `qsa` and write only changed values.
