@@ -17,6 +17,7 @@ export function tauriMock(data) {
   Math.random = prng(0x2f6b9a1d);
   const noise = prng(0x51ed270b);
 
+  if (data.signedOut) data.garmin.connected = false;
   const profiles = [data.profile, ...(data.otherProfiles || [])];
   let profile = data.profile;
   const listeners = {};
@@ -148,6 +149,8 @@ export function tauriMock(data) {
       data.sync.lastError = shots.cleanupFailed ? 'imageCleanupFailed' : null;
       return { at: now(), changed: false, pulled: 0, app: appState() };
     },
+    garmin_connect: () => { data.garmin.connected = true; return data.garmin; },
+    garmin_disconnect: () => { data.garmin.connected = false; },
     garmin_status: () => data.garmin,
     garmin_upload: async ({ rideId, path }) => {
       await shots.holdGarmin;
