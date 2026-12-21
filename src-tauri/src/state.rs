@@ -240,7 +240,8 @@ impl Store {
         doc["profiles"][a].clone()
     }
 
-    /// A rider by id (exact) or name (case-insensitive), e.g. for the MCP server's `--profile`.
+    /// A rider by id (exact) or name (case-insensitive, oldest rider first), e.g. for the MCP
+    /// server's `--profile`.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub fn profile(&self, id_or_name: &str) -> Result<Value, String> {
         self.read(|doc| {
@@ -248,12 +249,15 @@ impl Store {
             if let Some(p) = profiles.values().find(|p| p["id"] == id_or_name) {
                 return Ok(p.clone());
             }
+            // Oldest first, so a name two riders share resolves to the same rider every time.
+            let mut all: Vec<&Value> = profiles.values().collect();
+            all.sort_by(|a, b| a["createdAt"].as_str().cmp(&b["createdAt"].as_str()));
             let wanted = id_or_name.to_lowercase();
-            profiles
-                .values()
-                .find(|p| p["name"].as_str().is_some_and(|n| n.to_lowercase() == wanted))
-                .cloned()
-                .ok_or_else(|| format!("Unknown rider: {id_or_name}"))
+            all.iter().find(|p| p["name"].as_str().is_some_and(|n| n.to_lowercase() == wanted)).map(|p| (*p).clone()).ok_or_else(|| {
+                let mut names: Vec<&str> = all.iter().filter_map(|p| p["name"].as_str()).collect();
+                names.sort_unstable();
+                format!("Unknown rider: {id_or_name}. Available: {}", names.join(", "))
+            })
         })?
     }
 
@@ -602,7 +606,26 @@ mod tests {
         let name = a["profile"]["name"].as_str().unwrap().to_string();
         assert_eq!(s.profile(&id).unwrap()["id"], id.as_str());
         assert_eq!(s.profile(&name).unwrap()["id"], id.as_str());
-        assert!(s.profile("nobody").unwrap_err().contains("nobody"));
+        let err = s.profile("nobody").unwrap_err();
+        assert!(err.contains("nobody"), "{err}");
+        assert!(err.contains("Available: Rider 1"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_names_prefer_the_oldest_rider() {
+        let dir = tmp("dup-names");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"version":2,"activeProfile":"p_a","profiles":{
+                "p_a":{"id":"p_a","name":"Lena","createdAt":"2026-02-01T00:00:00Z","settings":{}},
+                "p_b":{"id":"p_b","name":"Lena","createdAt":"2026-01-01T00:00:00Z","settings":{}}}}"#,
+        )
+        .unwrap();
+        let s = Store::new(&dir);
+        assert_eq!(s.profile("Lena").unwrap()["id"], "p_b");
+        assert_eq!(s.profile("p_a").unwrap()["id"], "p_a");
         let _ = std::fs::remove_dir_all(dir);
     }
 
