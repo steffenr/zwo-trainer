@@ -198,7 +198,7 @@ export default [
     viewport: [1400, 1000], scale: 2, rider: mode('workouts'),
     async run(s) {
       await rideTo(s, TEMPO, 45 * 60 + 30, 30);
-      await s.wait('#modal[open]');
+      await s.wait('#modal[open] .summary-image img');
       await s.tick(2000);
       return '#modal';
     },

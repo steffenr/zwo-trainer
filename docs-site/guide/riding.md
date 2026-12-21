@@ -42,9 +42,13 @@ Keyboard: [Keyboard shortcuts](/reference/keyboard). Controller buttons: [Contro
 
 Ride to the end, or press ⏹ and choose what to do with a partial ride. In a plan, ending early offers **Save as done**, **Count as skipped** or **Discard**.
 
-<Shot name="summary-card" card alt="Ride summary: time, average power, NP, heart rate, cadence and energy; uploaded to Garmin and Intervals.icu; Save .fit" />
+<Shot name="summary-card" card alt="Ride summary with six statistics, a workout image, successful uploads to Garmin and Intervals.icu and the Save .fit button" />
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
+
+When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available. The coloured areas show your target zones. The line shows your average power over the last three seconds.
+
+The image is created offline. If you see **Retry** beside an image error, you can try again without repeating a ride upload.
 
 - Rides **under 15 minutes** aren't uploaded automatically; the summary asks first.
 - **Discard** keeps nothing: no FIT file, no history entry.

@@ -88,6 +88,11 @@
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 20px 0;
   & b { display: block; font-size: 22px; font-family: var(--num); font-variant-numeric: tabular-nums; }
 }
+.summary-image {
+  display: flex; align-items: center; gap: 14px; min-height: 120px; margin-bottom: 16px;
+  color: var(--text-2); font-size: var(--fs-md);
+  & img { border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line); }
+}
 /* short ride: ask before the automatic uploads (warn callout above the sync list) */
 .short-ride {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 10px 12px;

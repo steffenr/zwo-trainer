@@ -9,12 +9,12 @@
 import { fmtTime, fmtDur, miniProfile, motionOK } from '../render.js';
 import { invoke } from '../ble.js';
 import { evaluateGeneric, vo2max } from '../tests.js';
-import { t, pct } from '../i18n/index.js';
+import { t, pct, fmtLocale } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
 import { badge } from '../components/indicators.js';
 import {
-  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, closeModal, toast,
+  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
 } from '../core.js';
 import { api } from '../app.js';
 import { bindActions, markEntry } from '../actions.js';
@@ -24,6 +24,7 @@ import {
   syncMode, svcMode, SVC_LOGO, refreshServices, svcRoute, uploadToGarmin, uploadToService, garminImport,
   manualImport, exportFit,
 } from '../connections.js';
+import { renderSummaryImage } from './summary-image.js';
 import { startRide } from './ride.js';
 
 export { finishRide };
@@ -141,6 +142,15 @@ function summaryNext(plan, next) {
 
 // ------------------------------------------------------------------ end of the ride
 
+/** Some webview origins expose getRandomValues but lack the secure-context randomUUID method. */
+function newRideId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Summary numbers of the recorded samples: duration, average / normalized power, HR, cadence, kJ, distance. */
 function stats(ride) {
   const ps = ride.samples.filter((s) => s.p != null);
@@ -184,14 +194,22 @@ async function finishRide(ride, completed) {
   const title = ride.info?.title || ride.w.name;
   const result = { status: 'done', planDuration: ride.w.duration, doneDuration: Math.round(ride.ridden), completed, ...st };
 
+  let rideId, image;
+  try {
+    rideId = newRideId();
+    if (ride.samples.length) image = captureImage(ride, rideId, title, st);
+  } catch {
+    // Even a webview without a usable random source must still save the recording.
+    image = null;
+  }
   const fit = await saveFit(ride, title);
-  const entry = { file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
+  const entry = { rideId, file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
   state.history.unshift(entry); // never capped: old rides stay the rider's (and sync keeps them all)
   if (ride.planId) await markEntry(ride.planId, ride.file, result); else await api.saveState();
   const testResult = ride.test ? await recordTest(ride, title) : null;
 
   if (endAnim) { const wait = 650 - (performance.now() - animStart); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
-  await showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim });
+  await showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim, image });
 }
 
 /**
@@ -231,7 +249,7 @@ async function recordTest(ride, title) {
  * the next plan workout. Automatic uploads start right away and update their row when done; for a
  * ride under SHORT_RIDE_S they wait until the rider answers the short-ride question.
  */
-async function showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim }) {
+async function showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim, image }) {
   const [garmin, svcs] = fit ? await Promise.all([invoke('garmin_status').catch(() => ({})), refreshServices()]) : [{}, []];
   const autoGarmin = fit && garmin.connected && syncMode('garmin') === 'auto';
   const rideSvcs = svcs.filter((sv) => svcRoute(sv) && svcMode(sv) !== 'off');
@@ -249,6 +267,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       <h2>${title}</h2>
       ${ride.test && summaryTest(testResult)}
       ${summaryStats(st, ride.ridden)}
+      ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
       ${hold && summaryShortRide(entry.doneDuration ?? 0, autoNames)}
       ${fit && summarySyncList({ garmin, autoGarmin, rideSvcs, hold })}
       ${plan && summaryNext(plan, next)}
@@ -257,6 +276,12 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
         ${next && html`<button class="btn primary" data-act="next">${tHtml('startNextNow')}</button>`}
       </div>
     </div>`, endAnim ? 'small sticky rise' : 'small sticky');
+  const imageRow = $('.summary-image', modal);
+  onDialogEnd(() => {
+    // The modal keeps its contents when hidden. Release the thumbnail and the ride captured by handlers.
+    imageRow?.remove();
+    modal.onclick = null;
+  });
   const ftpEl = ride.test && testResult?.ftp && motionOK() ? $('.ftp-result > div > b', modal) : null;
   if (ftpEl) countUp(ftpEl, ftp(), testResult.ftp, (v) => `${v} W`, endAnim ? 450 : 150);
 
@@ -292,8 +317,58 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
+    'image-retry': () => showImage(imageRow, image),
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
   });
   if (!hold) startAutoUploads();
+  if (imageRow) showImage(imageRow, image);
+}
+
+// Resolve language, theme tokens and FTP before a test result or a new ride can change them.
+function captureImage(ride, rideId, title, st) {
+  const root = getComputedStyle(document.documentElement);
+  const style = {};
+  for (const key of ['bg', 'text', 'text-2', 'done', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
+  const locale = fmtLocale(), start = ride.startedAt;
+  const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
+  if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
+  if (st.tss != null) metrics.push(['TSS', String(st.tss)]);
+  return {
+    riderId: state.id, rideId, title, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
+    startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+    date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
+    samples: ride.samples.map(({ p, tp }) => ({ p, tp })),
+  };
+}
+
+// The packaged webview allows data: images under its CSP.
+function thumbnail(png, alt) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image(96, 120);
+      img.alt = alt;
+      img.src = reader.result;
+      img.decode().then(() => resolve(img), reject);
+    };
+    reader.readAsDataURL(png);
+  });
+}
+
+async function showImage(row, image) {
+  if (image) {
+    mount(row, html`<span class="spinner"></span> ${tHtml('imagePending')}`);
+    try {
+      const png = await renderSummaryImage(image);
+      if (!row.isConnected) return;
+      const alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`)].join(' · ');
+      const img = await thumbnail(png, alt);
+      if (row.isConnected) row.replaceChildren(img, t('workoutImage'));
+      return;
+    } catch { /* The ride and uploads are independent. Retry only the image. */ }
+  }
+  if (row.isConnected) mount(row, html`<span class="danger-text">${tHtml('imageFailed')}</span>
+    ${image && html`<button class="btn ghost sm" data-act="image-retry">${tHtml('retry')}</button>`}`);
 }

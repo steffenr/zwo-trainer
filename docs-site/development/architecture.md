@@ -82,6 +82,7 @@ flowchart LR
 | `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
 | `views/*.js` | one module per screen, mirroring `css/views/` |
 | `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
+| `ride/summary-image.js` | Offline Canvas rendering and asynchronous PNG encoding from the ride snapshot taken by `summary.js` |
 | `compact.js` | compact-view layout logic (pure, node-tested) and transitions |
 | `render.js` | zones, colours, zone bands, charts, gauges |
 | `html.js` | the ``html`…` `` tagged template: escapes every value; `mount()` is the only `innerHTML` writer |
