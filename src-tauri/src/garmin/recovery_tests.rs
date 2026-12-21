@@ -245,3 +245,21 @@ async fn missing_original_keeps_unknown_outcome_inspectable_without_offering_a_r
     assert_eq!(session.check_photo(store, RIDE_ID).await.unwrap(), *status);
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO, ACCOUNT, DETAIL]);
 }
+
+#[tokio::test]
+async fn a_late_matching_photo_during_rate_limit_backoff_stops_the_next_send() {
+    let mut replies = send((503, json!({"imageId":IMAGE_ID}))).to_vec();
+    replies.extend(lookup(&json!([])));
+    replies.extend(send((429, Value::Null)));
+    replies.extend(lookup(&json!([{"imageId":IMAGE_ID}])));
+    replies.push((201, json!({"imageId":"11111111111141118111111111111112"})));
+    let fixture = recording(replies, summary_png()).await;
+    let session = fixture.session();
+    let store = &fixture.store;
+    assert_eq!(session.attach_photo(store, RIDE_ID).await.unwrap()["status"], "unknown");
+    let review = session.check_photo(store, RIDE_ID).await.unwrap();
+    let result = session.send_photo(store, RIDE_ID, PhotoRequest::Retry(review["review"].as_str())).await.unwrap();
+    assert_eq!(result["imageId"], IMAGE_ID);
+    assert_eq!(fixture.calls.lock().unwrap().iter().filter(|call| *call == PHOTO).count(), 2);
+    assert_eq!(store.active_profile()["history"][0]["garmin"]["photo"], result);
+}

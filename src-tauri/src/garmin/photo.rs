@@ -126,6 +126,7 @@ impl Photo {
             return false;
         }
         self.image_id = self.candidate.take();
+        self.failure = None;
         self.review = None;
         true
     }
@@ -338,7 +339,8 @@ impl Session<'_> {
             activity_id: activity,
             image_id: None,
             failure: None,
-            candidate: None,
+            // The first response can become visible during a retry or after restart.
+            candidate: previous.as_mut().and_then(|p| p.candidate.take()),
             review: None,
             at: crate::state::now_iso(),
         };
@@ -369,8 +371,15 @@ impl Session<'_> {
                 Outcome::Retry(wait) if delay > 0 => {
                     tokio::time::sleep(Duration::from_secs(delay.max(wait))).await;
                     let permitted = || store.read_with_secret(&self.profile, "garmin", authorized) == Ok(true);
-                    if permitted() && self.activity_detail(store, &ride, account, activity).await.is_some() && permitted() {
-                        continue;
+                    if permitted() {
+                        if let Some(detail) = self.activity_detail(store, &ride, account, activity).await {
+                            if photo.reconcile(&detail) {
+                                break;
+                            }
+                            if permitted() {
+                                continue;
+                            }
+                        }
                     }
                     photo.failure = Some(Failure::Failed);
                 }
