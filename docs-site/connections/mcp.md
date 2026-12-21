@@ -38,6 +38,19 @@ Options:
 | `--data-dir <folder>` | zwoTrainer data folder (default: the app's own data folder) |
 | `--allow-write` | Also offer `add_workout` and `set_next_workout` |
 
+To let the assistant add workouts and queue the next session, add `--allow-write`:
+
+```json
+{
+  "mcpServers": {
+    "zwotrainer": {
+      "command": "/path/to/zwotrainer-mcp",
+      "args": ["--allow-write"]
+    }
+  }
+}
+```
+
 ## Tools
 
 Read tools are always available:
