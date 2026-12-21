@@ -138,7 +138,8 @@ export function tauriMock(data) {
     ],
     sync_now: () => ({ at: now(), changed: false, pulled: 0 }),
     garmin_status: () => data.garmin,
-    garmin_upload: ({ rideId, path }) => {
+    garmin_upload: async ({ rideId, path }) => {
+      await shots.holdGarmin;
       if (!profile.history.some(h => rideId && h.rideId === rideId && h.fitPath === path)) throw Error('Unknown ride');
       return shots.garminPending ? {
         activityId: null, url: 'https://connect.garmin.com/modern/activities', importStatus: 'accepted', verification: { status: 'pending' },

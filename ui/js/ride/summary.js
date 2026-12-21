@@ -19,6 +19,7 @@ import {
 import { api } from '../app.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
+import { refreshGarminHistory } from '../views/history.js';
 import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
@@ -289,6 +290,8 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       rowState('garmin-verification', garminVerification(entry));
     } catch (e) {
       rowState('garmin-state', html`<span class="danger-text" title="${String(e)}">${tHtml('uploadFailed')}</span> <button class="btn ghost sm" data-act="garmin-up">${tHtml('retry')}</button> <button class="btn ghost sm" data-act="garmin">${tHtml('manual')}</button>`);
+    } finally {
+      refreshGarminHistory(entry);
     }
   };
   const doSvc = async (id) => {

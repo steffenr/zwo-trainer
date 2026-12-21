@@ -38,22 +38,48 @@ try {
   assert.deepEqual(errors, []);
   await context.close();
 
-  const summary = await newShotPage(browser, {
-    fixture: loadFixture(), theme: 'light', viewport: [1920, 1080],
-    tweakRider(p) { p.history = []; },
-  });
-  const ride = helpers(summary.page, server.base, 'light');
-  const button = name => summary.page.getByRole('button', { name, exact: true }).last();
-  summary.page.setDefaultTimeout(4000);
-  await ride.open('', { speed: 40 });
-  await summary.page.evaluate(() => { window.__shots.garminPending = true; });
-  await button('Details').click();
-  await button('Start workout').click();
-  await button('Start').click();
-  await ride.tick(2000);
-  await button('End workout').click();
-  await button('Save as done').click();
-  await ride.click('[data-act=short-up]');
+  const finish = async (hold) => {
+    const summary = await newShotPage(browser, {
+      fixture: loadFixture(), theme: 'light', viewport: [1920, 1080],
+      tweakRider(p) { p.history = []; },
+    });
+    const ride = helpers(summary.page, server.base, 'light');
+    const button = name => summary.page.getByRole('button', { name, exact: true }).last();
+    summary.page.setDefaultTimeout(4000);
+    await ride.open('', { speed: 40 });
+    await summary.page.evaluate((hold) => {
+      const shots = window.__shots;
+      shots.garminPending = true;
+      if (hold) shots.holdGarmin = new Promise((resolve) => { shots.releaseGarmin = resolve; });
+    }, hold);
+    await button('Details').click();
+    await button('Start workout').click();
+    await button('Start').click();
+    await ride.tick(2000);
+    await button('End workout').click();
+    await button('Save as done').click();
+    await ride.click('[data-act=short-up]');
+    return { summary, button };
+  };
+
+  const delayed = await finish(true);
+  await delayed.button('Done').click();
+  const latePage = delayed.summary.page;
+  await latePage.evaluate(() => { location.hash = '#/history'; });
+  const lateRow = latePage.locator('.hrow').nth(1);
+  const upload = lateRow.locator('[data-act=h-garmin]');
+  assert.ok(await upload.isDisabled());
+  await lateRow.locator('[data-act=h-fit]').focus();
+  await latePage.evaluate(() => window.__shots.releaseGarmin());
+  await lateRow.getByRole('button', { name: 'Check activity again' }).waitFor();
+  assert.match(await lateRow.innerText(), /Waiting for Garmin activity/);
+  assert.equal(await upload.count(), 0);
+  assert.ok(await lateRow.locator('[data-act=h-fit]').evaluate(el => el.matches(':focus')));
+  assert.equal(await latePage.evaluate(() => window.__shots.calls.filter(x => x === 'garmin_upload').length), 1);
+  assert.deepEqual(delayed.summary.errors, []);
+  await delayed.summary.context.close();
+
+  const { summary, button } = await finish(false);
   const dialog = summary.page.getByRole('dialog');
   assert.match(await dialog.innerText(), /Uploaded ✓/);
   assert.match(await dialog.innerText(), /Waiting for Garmin activity/);

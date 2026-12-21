@@ -16,7 +16,7 @@ import { showWeekDay } from './views/parts.js';
 
 export {
   svcCache, setSvcCache, SVC_LOGO, refreshServices, svcMode, svcRoute, syncMode, uploadToService, manualImport,
-  exportFit, garminImport, uploadToGarmin, checkGarminActivity,
+  exportFit, garminImport, uploadToGarmin, garminUploading, checkGarminActivity,
 };
 
 // ------------------------------------------------------------------ other platforms (Intervals.icu automatic, COROS manual import)
@@ -90,14 +90,25 @@ function rideMeta(h) {
 /** Ride start (unix seconds) — lets Garmin uploads find the activity while it's processing. */
 const rideStart = (h) => Math.round((h.startedAt ? Date.parse(h.startedAt) : Date.parse(h.at) - (h.doneDuration || 0) * 1000) / 1000);
 
-/** Upload a history entry to Garmin Connect; updates the entry in place and saves. */
+// Uploads outlive the summary. A second request for the same ride shares the first result.
+const garminUploads = new Map();
+const uploadKey = (h) => `${state.id}/${h.rideId}`;
+const garminUploading = (h) => garminUploads.has(uploadKey(h));
+
 async function uploadToGarmin(h) {
+  const legacy = !h.rideId;
+  if (legacy) h.rideId = newRideId();
+  const key = uploadKey(h);
+  if (!garminUploads.has(key)) {
+    garminUploads.set(key, sendGarminFit(h, legacy).finally(() => garminUploads.delete(key)));
+  }
+  return garminUploads.get(key);
+}
+
+async function sendGarminFit(h, legacy) {
   try {
     // Rust resolves uploads against saved history, including rides recorded before UUIDs.
-    if (!h.rideId) {
-      h.rideId = newRideId();
-      await api.saveState();
-    }
+    if (legacy) await api.saveState();
     const r = await invoke('garmin_upload', { rideId: h.rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
     h.garmin = { ...r, at: new Date().toISOString() };
     return r;

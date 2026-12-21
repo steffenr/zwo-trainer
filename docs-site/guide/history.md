@@ -20,6 +20,8 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Export the FIT file | **FIT**: saves a copy wherever you choose |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |
 
+If you close the summary during a Garmin upload, the row shows the upload in progress and updates when Garmin responds.
+
 Rides shorter than 15 minutes aren't uploaded automatically. The summary asks first; you can still upload them later from here.
 
 ## Where the files are

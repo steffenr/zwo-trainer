@@ -2,7 +2,7 @@
 // was uploaded (Garmin Connect, other platforms) and its FIT and ⋯ actions (handled by the h-* actions).
 // The list is paged: the first page is drawn at once, "Show more" appends the next one.
 //
-// Import cycle with actions.js (bindActions here; the Garmin action redraws this view) and through app.js,
+// Import cycle with actions.js (bindActions here; the Garmin action updates its row) and through app.js,
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
 import { fmtTime } from '../render.js';
@@ -12,7 +12,7 @@ import { menuBtn } from '../components/buttons.js';
 import { $, state, planById, announce } from '../core.js';
 import { garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
-import { svcCache, svcRoute, checkGarminActivity } from '../connections.js';
+import { svcCache, svcRoute, garminUploading, checkGarminActivity } from '../connections.js';
 import { HISTORY_PAGE, historyPage } from './history-page.js';
 
 export { renderHistory };
@@ -38,15 +38,29 @@ function historyMenu(h, i) {
   return items.length ? menuBtn(html`${items}`, tText('sendOther')) : '';
 }
 
+function garminAction(h, i) {
+  if (h.garmin?.url) return html`<a href="#" class="sync gok" data-act="open-url" data-url="${h.garmin.url}">Garmin ✓</a>`;
+  if (garminUploading(h)) return html`<button class="btn ghost sm" data-act="h-garmin" data-i="${i}" disabled>${tHtml('uploading')}</button>`;
+  return html`<button class="btn ghost sm" data-act="h-garmin" data-i="${i}" title="${tText('uploadTo', { name: 'Garmin Connect' })}">Garmin</button>`;
+}
+
+/** Keep pagination, focus and unrelated rows intact when an upload finishes after navigation. */
+export function refreshGarminHistory(h) {
+  const i = state.history.indexOf(h);
+  const action = $(`#h-list [data-garmin-action="${i}"]`);
+  if (!action) return;
+  mount(action, garminAction(h, i));
+  mount($('[data-garmin-verification]', action.closest('.hrow')), garminVerification(h, i));
+}
+
 /** One ride in the history: date, workout and plan, time, power, HR, where it was uploaded, actions. */
 function historyRow(h, i) {
   const at = new Date(h.at);
-  const garmin = h.garmin?.url ? html`<a href="#" class="sync gok" data-act="open-url" data-url="${h.garmin.url}">Garmin ✓</a>`
-    : h.fitPath && html`<button class="btn ghost sm" data-act="h-garmin" data-i="${i}" title="${tText('uploadTo', { name: 'Garmin Connect' })}">Garmin</button>`;
+  const garmin = (h.fitPath || h.garmin?.url) && html`<span data-garmin-action="${i}">${garminAction(h, i)}</span>`;
   return html`<div class="hrow">
       <div class="hdate">${at.toLocaleDateString(fmtLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}<small>${at.toLocaleTimeString(fmtLocale(), { hour: '2-digit', minute: '2-digit' })}</small></div>
       <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
-        ${h.garmin?.verification && html`<span data-garmin-verification>${garminVerification(h, i)}</span>`}</div>
+        <span data-garmin-verification>${garminVerification(h, i)}</span></div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
       <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>
