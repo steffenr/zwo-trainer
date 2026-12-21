@@ -84,9 +84,11 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 
 In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
-Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. The profile takes about half the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Leave out axes, legend, grid and secondary bars.
+Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
 
-Place large duration, average power in W and TSS values above localized labels. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
+The profile takes about half the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. With targets alone, place the localized no-power note beneath the profile. Leave out axes, legend, grid and secondary bars.
+
+Place large duration, average power in W and TSS values above localized labels. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
 
 ## Typography
 

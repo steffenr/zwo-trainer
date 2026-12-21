@@ -20,10 +20,15 @@ function profile(samples) {
       else count++;
       trace.push(sum / count);
     }
+    const fill = tp ?? p;
     const from = Math.floor(i * columns.length / samples.length);
     const to = Math.floor((i + 1) * columns.length / samples.length);
-    for (let x = from; x < Math.max(from + 1, to); x++) columns[x] = Math.max(columns[x], tp ?? 0);
-    max = Math.max(max, tp ?? 0, trace[i] ?? 0);
+    for (let x = from; x < Math.max(from + 1, to); x++) {
+      // A gap needs at least one output pixel even when other seconds share its column.
+      if (fill == null) columns[x] = null;
+      else if (columns[x] != null) columns[x] = Math.max(columns[x], fill);
+    }
+    max = Math.max(max, fill ?? 0, trace[i] ?? 0);
   }
   return { max, trace, columns };
 }
@@ -51,6 +56,46 @@ function drawProfile(ctx, { samples, ftp, bounds, style }) {
   ctx.stroke();
 }
 
+// Wrap at word boundaries when possible, and keep combined characters together on hard breaks.
+function titleLines(title, locale, fits) {
+  const segments = new Intl.Segmenter(locale, { granularity: 'grapheme' });
+  let first = '';
+  for (const { segment } of segments.segment(title)) {
+    if (!fits(first + segment)) break;
+    first += segment;
+  }
+  const split = first.lastIndexOf(' ');
+  if (split > 0 && title[first.length] !== ' ') first = first.slice(0, split);
+  return [first, title.slice(first.length).trimStart()];
+}
+
+function drawTitle(ctx, { title, style, locale }) {
+  ctx.fillStyle = style.text;
+  ctx.font = `800 34px ${style.font}`;
+  const fits = (s) => ctx.measureText(s).width <= WIDTH;
+  if (fits(title)) {
+    ctx.fillText(title, INSET, 99, 272);
+    return;
+  }
+  for (const size of [27, 24, 21, 18]) {
+    ctx.font = `800 ${size}px ${style.font}`;
+    if (fits(title)) {
+      ctx.fillText(title, INSET, 99);
+      return;
+    }
+    const [first, rest] = titleLines(title, locale, fits);
+    let second = rest;
+    if (!fits(rest)) {
+      if (size > 18) continue;
+      const [short] = titleLines(rest, locale, (s) => fits(s + '…'));
+      second = short + '…';
+    }
+    ctx.fillText(first, INSET, 82, WIDTH);
+    ctx.fillText(second, INSET, 113, WIDTH);
+    break;
+  }
+}
+
 function drawCard(ctx, image, icon) {
   const { style, date, metrics } = image;
   ctx.fillStyle = style.bg;
@@ -68,10 +113,15 @@ function drawCard(ctx, image, icon) {
   ctx.textAlign = 'right';
   ctx.fillText(date, INSET + WIDTH, 38, 155);
   ctx.textAlign = 'left';
-  ctx.font = `800 34px ${style.font}`;
-  ctx.fillStyle = style.text;
-  ctx.fillText(image.title, INSET, 99, 272);
-  drawProfile(ctx, image);
+  drawTitle(ctx, image);
+  if (image.samples.length) drawProfile(ctx, image);
+  if (image.note) {
+    ctx.fillStyle = style['text-2'];
+    ctx.font = `700 13px ${style.font}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(image.note, 180, 355, WIDTH);
+  }
+  const valueY = image.samples.length ? 391 : 235;
   metrics.forEach(([label, value], i) => {
     const pos = metrics.length === 1 ? 0.5 : i / (metrics.length - 1);
     // Duration is often much wider than TSS, so give the middle metric a little more room.
@@ -80,10 +130,10 @@ function drawCard(ctx, image, icon) {
     ctx.textAlign = pos === 0 ? 'left' : pos === 1 ? 'right' : 'center';
     ctx.fillStyle = style.text;
     ctx.font = `750 27px ${style.num}`;
-    ctx.fillText(value, x, 391, width);
+    ctx.fillText(value, x, valueY, width);
     ctx.fillStyle = style['text-2'];
     ctx.font = `700 13px ${style.font}`;
-    ctx.fillText(label, x, 414, width);
+    ctx.fillText(label, x, valueY + 23, width);
   });
 }
 
