@@ -61,6 +61,7 @@ The rules are predictable and never bring back what you deleted:
 
 - **The newer copy of a rider wins** for what it owns: name, avatar, settings and favourites.
 - **Ride history and FTP tests** are merged from both sides; nothing ridden is lost.
+- **Automatic Garmin photos** follow your most recent explicit choice, even if a different setting changed later. If two choices have the same timestamp, disabling wins.
 - **Garmin confirmations** survive newer edits to the same ride. If the computers disagree about the Garmin account or activity, the destination needs verification again.
 - **Plan progress** merges per workout; the later mark wins. Unmarking a workout on one computer can therefore come back from the other; losing a ridden workout would be worse.
 - **Personal bests** merge per duration; the higher one wins.

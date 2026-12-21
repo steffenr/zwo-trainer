@@ -50,7 +50,17 @@ const api = {
   appState: () => invoke('app_state'),
   library: () => invoke('scan_library'),
   workout: (file) => invoke('load_workout', { file }),
-  saveState: () => { indexHistory(); return invoke('save_profile', { profile: state }).then((r) => { scheduleSync(); return r; }).catch((e) => toast(t('couldNotSave', { e }))); },
+  saveState: async (profile = state) => {
+    indexHistory();
+    try {
+      await invoke('save_profile', { profile });
+      scheduleSync();
+      return true;
+    } catch (e) {
+      toast(t('couldNotSave', { e }));
+      return false;
+    }
+  },
 };
 
 // ------------------------------------------------------------------ boot

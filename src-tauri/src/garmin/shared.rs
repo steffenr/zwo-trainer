@@ -5,6 +5,27 @@ use crate::Res;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+/// A FIT result or another computer's settings edit may carry a stale copy of
+/// consent. Compare the explicit choices separately, preferring disabled on ties.
+pub(crate) fn preserve_image_choice(profile: &mut Value, other: &Value) {
+    let choice = |g: &Value| {
+        if g["imageNoticeSeen"] != true {
+            return None;
+        }
+        let enabled = g["autoImage"].as_bool()?;
+        Some((g["imageChoiceAt"].as_u64().unwrap_or_default(), !enabled))
+    };
+    let previous = &other["settings"]["garmin"];
+    let current = &profile["settings"]["garmin"];
+    if choice(previous) <= choice(current) || !profile["settings"].is_object() || !(current.is_null() || current.is_object()) {
+        return;
+    }
+    let settings = &mut profile["settings"]["garmin"];
+    for field in ["autoImage", "imageNoticeSeen", "imageChoiceAt"] {
+        settings[field] = previous[field].clone();
+    }
+}
+
 fn target(id: &str, upload: &Value) -> Option<(i64, i64)> {
     let v = &upload["verification"];
     let a = &v["association"];

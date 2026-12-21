@@ -5,7 +5,8 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
-import { refreshPhoto } from './garmin-photo.js';
+import { photoRequest } from './garmin-choice.js';
+import { refreshPhoto, sendPhoto } from './garmin-photo.js';
 import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
 import { garminVerification } from './components/list.js';
@@ -96,28 +97,43 @@ const garminUploads = new Map();
 const uploadKey = (h) => `${state.id}/${h.rideId}`;
 const garminUploading = (h) => garminUploads.has(uploadKey(h));
 
-async function uploadToGarmin(h) {
+async function uploadToGarmin(h, includePhoto = false) {
   const legacy = !h.rideId;
   if (legacy) h.rideId = newRideId();
   const key = uploadKey(h);
   if (!garminUploads.has(key)) {
-    garminUploads.set(key, sendGarminFit(h, legacy).finally(() => garminUploads.delete(key)));
+    garminUploads.set(key, sendGarminFit(h, legacy, includePhoto).finally(() => garminUploads.delete(key)));
   }
   return garminUploads.get(key);
 }
 
-async function sendGarminFit(h, legacy) {
+// This promise belongs to this FIT only. A later sync, recheck or settings
+// change cannot start a send. Rust checks the current account and permission again.
+async function followGarminFit(h, permission) {
+  const riderId = state.id;
+  if (!await permission() || state.id !== riderId) return;
+  await sendPhoto(riderId, h.rideId, true);
+}
+
+async function sendGarminFit(h, legacy, includePhoto) {
+  const permission = photoRequest(h, includePhoto);
+  let verified = false;
   try {
     // Rust resolves uploads against saved history, including rides recorded before UUIDs.
     if (legacy) await api.saveState();
     const r = await invoke('garmin_upload', { rideId: h.rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
+    verified = r.verification?.status === 'verified';
     h.garmin = { ...r, at: new Date().toISOString() };
     return r;
   } catch (e) {
     if (!h.garmin?.url) h.garmin = { error: String(e) };
     throw e;
   } finally {
-    if (state.history.includes(h)) { await api.saveState(); refreshPhoto(h); }
+    if (state.history.includes(h)) {
+      const saved = await api.saveState();
+      if (saved && verified && includePhoto) followGarminFit(h, permission);
+      refreshPhoto(h);
+    }
   }
 }
 
