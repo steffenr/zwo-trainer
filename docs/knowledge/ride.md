@@ -14,7 +14,7 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 ### Summary image
 
-[Finish](../../ui/js/ride/summary.js) gives the ride a UUID before the FIT save. History retains `rideId` alongside the existing time and file key. Older entries may have no ID. Keep the rider ID, local start date, resolved theme, language, title, pre-test FTP and zones, power samples and displayed numbers together until rendering completes. Use the existing summary calculations so the card and history agree. Never put samples or image bytes in profile JSON.
+[Finish](../../ui/js/ride/summary.js) gives the ride a UUID before the FIT save. History retains `rideId` alongside the existing time and file key. Older entries get a [ride ID](../../ui/js/ride/id.js) on their first [Garmin upload](../../ui/js/connections.js). Save it before the upload so Rust can resolve the recording. Keep the rider ID, local start date, resolved theme, language, title, pre-test FTP and zones, power samples and displayed numbers together until rendering completes. Use the existing summary calculations so the card and history agree. Never put samples or image bytes in profile JSON.
 
 [Render](../../ui/js/ride/summary-image.js) once for a saved recording with samples. The completion dialog opens and starts authorized uploads independently. Retry image encoding from the same captured data. Closing the dialog releases its thumbnail without cancelling work or letting a late result change the next ride. Check [both themes and all three languages](../../scripts/shots/summary-image.mjs) against the [layout](../../DESIGN.md#workout-summary-image).
 

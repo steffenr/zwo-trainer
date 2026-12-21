@@ -10,8 +10,9 @@ import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
 import { $, state, planById, announce } from '../core.js';
+import { garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
-import { svcCache, svcRoute, garminVerification, checkGarminActivity } from '../connections.js';
+import { svcCache, svcRoute, checkGarminActivity } from '../connections.js';
 import { HISTORY_PAGE, historyPage } from './history-page.js';
 
 export { renderHistory };

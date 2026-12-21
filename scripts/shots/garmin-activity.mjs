@@ -5,14 +5,32 @@ import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from '
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/garmin-activity.mjs').chromium.launch();
 try {
+  const id = '57827208-10e6-412e-a95e-2c036b608ea0';
+  const malformed = [
+    { rideId: undefined }, { rideId: 'invalid' }, { accountId: 0 }, { accountId: '99' },
+    { accountId: Number.MAX_SAFE_INTEGER + 1 }, { activityId: -1 }, { basis: 'approximate' },
+  ];
   const { page, context, errors } = await newShotPage(browser, {
     fixture: loadFixture(), theme: 'dark', viewport: [1400, 900],
-    tweakRider(p) { p.history[0].rideId = '57827208-10e6-412e-a95e-2c036b608ea0'; },
+    tweakRider(p) {
+      const [legacy] = p.history;
+      p.history = [legacy, ...malformed.map((fields, i) => {
+        const association = { rideId: id.slice(0, -1) + i, accountId: 99, activityId: 21, basis: 'direct', ...fields };
+        const verification = { status: 'verified', association };
+        return { ...legacy, rideId: association.rideId, garmin: { url: 'https://connect.garmin.com/modern/activity/21', verification } };
+      })];
+    },
   });
   const s = helpers(page, server.base, 'dark');
   page.setDefaultTimeout(4000);
   await s.open('#/history');
+  assert.equal(await page.getByText('Garmin activity unverified').count(), malformed.length);
+  assert.equal(await page.getByRole('button', { name: 'Check activity again' }).count(), malformed.length);
   await s.click('[data-act=h-garmin]');
+  // A recording predating ride IDs must be saved with one before Rust resolves its upload.
+  const [saved] = await page.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history);
+  assert.match(saved.rideId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(saved.garmin.verification.association.rideId, saved.rideId);
   const row = page.locator('.hrow').nth(1);
   assert.match(await row.innerText(), /Garmin ✓/);
   assert.match(await row.innerText(), /Garmin activity verified/);

@@ -17,13 +17,15 @@ import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
 } from '../core.js';
 import { api } from '../app.js';
+import { garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
 import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
   syncMode, svcMode, SVC_LOGO, refreshServices, svcRoute, uploadToGarmin, uploadToService, garminImport,
-  manualImport, exportFit, garminVerification, checkGarminActivity,
+  manualImport, exportFit, checkGarminActivity,
 } from '../connections.js';
+import { newRideId } from './id.js';
 import { renderSummaryImage } from './summary-image.js';
 import { startRide } from './ride.js';
 
@@ -141,15 +143,6 @@ function summaryNext(plan, next) {
 }
 
 // ------------------------------------------------------------------ end of the ride
-
-/** Some webview origins expose getRandomValues but lack the secure-context randomUUID method. */
-function newRideId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join('');
-}
 
 /** Summary numbers of the recorded samples: duration, average / normalized power, HR, cadence, kJ, distance. */
 function stats(ride) {

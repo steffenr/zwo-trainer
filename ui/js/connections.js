@@ -5,8 +5,10 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
+import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
-import { html, tHtml, mount } from './html.js';
+import { garminVerification } from './components/list.js';
+import { mount } from './html.js';
 import { t } from './i18n/index.js';
 import { state, planById, workoutInfo, toast, announce } from './core.js';
 import { api } from './app.js';
@@ -14,7 +16,7 @@ import { showWeekDay } from './views/parts.js';
 
 export {
   svcCache, setSvcCache, SVC_LOGO, refreshServices, svcMode, svcRoute, syncMode, uploadToService, manualImport,
-  exportFit, garminImport, uploadToGarmin, garminVerification, checkGarminActivity,
+  exportFit, garminImport, uploadToGarmin, checkGarminActivity,
 };
 
 // ------------------------------------------------------------------ other platforms (Intervals.icu automatic, COROS manual import)
@@ -91,6 +93,11 @@ const rideStart = (h) => Math.round((h.startedAt ? Date.parse(h.startedAt) : Dat
 /** Upload a history entry to Garmin Connect; updates the entry in place and saves. */
 async function uploadToGarmin(h) {
   try {
+    // Rust resolves uploads against saved history, including rides recorded before UUIDs.
+    if (!h.rideId) {
+      h.rideId = newRideId();
+      await api.saveState();
+    }
     const r = await invoke('garmin_upload', { rideId: h.rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
     h.garmin = { ...r, at: new Date().toISOString() };
     return r;
@@ -100,18 +107,6 @@ async function uploadToGarmin(h) {
   } finally {
     if (state.history.includes(h)) await api.saveState();
   }
-}
-
-/** Keep the FIT link intact, even when a later check resolves a different activity. */
-function garminVerification(h, i) {
-  const { status, association } = h.garmin?.verification || {};
-  if (!status) return null;
-  if (status === 'verified' && association?.rideId === h.rideId && Number.isSafeInteger(association?.activityId) && association.activityId > 0) {
-    const url = `https://connect.garmin.com/modern/activity/${association.activityId}`;
-    return html`<a href="#" class="link small" data-act="open-url" data-url="${url}">${tHtml('garminVerified')}</a>`;
-  }
-  return html`<span class="garmin-check small muted">${tHtml(status === 'pending' ? 'garminPending' : 'garminUnresolved')}
-    <button class="link" data-act="garmin-check" data-i="${i}">${tHtml('garminCheck')}</button></span>`;
 }
 
 async function checkGarminActivity(el, h) {

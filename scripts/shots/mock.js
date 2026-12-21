@@ -138,12 +138,15 @@ export function tauriMock(data) {
     ],
     sync_now: () => ({ at: now(), changed: false, pulled: 0 }),
     garmin_status: () => data.garmin,
-    garmin_upload: ({ rideId }) => shots.garminPending ? {
-      activityId: null, url: 'https://connect.garmin.com/modern/activities', importStatus: 'accepted', verification: { status: 'pending' },
-    } : ({
-      activityId: 18273645, url: 'https://connect.garmin.com/modern/activity/18273645', importStatus: 'direct',
-      verification: { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'direct' } },
-    }),
+    garmin_upload: ({ rideId, path }) => {
+      if (!profile.history.some(h => rideId && h.rideId === rideId && h.fitPath === path)) throw Error('Unknown ride');
+      return shots.garminPending ? {
+        activityId: null, url: 'https://connect.garmin.com/modern/activities', importStatus: 'accepted', verification: { status: 'pending' },
+      } : {
+        activityId: 18273645, url: 'https://connect.garmin.com/modern/activity/18273645', importStatus: 'direct',
+        verification: { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'direct' } },
+      };
+    },
     garmin_check_activity: ({ rideId }) => shots.garminUnavailable ? { status: 'unresolved' } : ({ status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } }),
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
