@@ -29,7 +29,7 @@ Rides shorter than 15 minutes aren't uploaded automatically. The summary asks fi
 
 **Image** appears beside **FIT**, or on its own if the FIT save failed. You can close the summary while the image is being created. If creation fails, use **Retry** before leaving the summary. History keeps the original PNG, so changing your FTP, workout, language or theme won't change the image.
 
-Images stay on the recording computer for the life of the rider profile. Older rides and rides synced from another computer have no image button. Removing or damaging a PNG leaves the ride and its FIT files intact. Deleting the rider removes internal images and leaves copies saved elsewhere and photos on other services alone.
+Images stay on the recording computer for the life of the rider profile. Older rides and rides synced from another computer have no image button. Removing or damaging a PNG leaves the ride and its FIT files intact. Deleting the rider permanently removes internal images. Copies saved elsewhere and photos on other services stay in place. If a synced deletion cannot remove an image, **Settings → Connections** shows an error. The next sync tries again.
 
 ## Where the files are
 

@@ -23,7 +23,10 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::state::{self, Store};
+use crate::{
+    activity_image,
+    state::{self, Store},
+};
 
 pub const FORMAT: u32 = 1;
 
@@ -352,8 +355,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
     let pending = request_icloud_downloads(&pdir);
     let (remote, blocked) = read_remote(&pdir)?;
 
-    let mut deleted = vec![];
-    let (writes, ids, mut out) = store.update(|doc| {
+    let (writes, ids, deleted, mut out) = store.update(|doc| {
         let first_sync = doc["sync"]["lastSync"].is_null();
         // First sync on this Mac and the folder already has riders: drop untouched default
         // profiles here, so a fresh install doesn't add a second "Rider 1" everywhere.
@@ -399,9 +401,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
                 let del_at = r.expect("r_deleted implies a remote profile")["updatedAt"].as_str().unwrap_or("");
                 if let Some(l) = &local {
                     if ts(l) <= del_at && doc["profiles"].as_object().expect("profiles is an object").len() > 1 {
-                        if let Some(profile) = doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id) {
-                            deleted.push((id.clone(),profile));
-                        }
+                        doc["profiles"].as_object_mut().expect("profiles is an object").remove(&id);
                         if !doc["tombstones"].is_object() {
                             doc["tombstones"] = json!({});
                         }
@@ -472,12 +472,25 @@ pub fn run(store: &Store) -> Result<Value, String> {
         doc["sync"]["lastError"] = Value::Null;
         let ids: Vec<String> = doc["profiles"].as_object().expect("profiles is an object").keys().cloned().collect();
         let out = json!({ "changed": changed, "pulled": pulled, "pending": pending, "skipped": blocked.len(), "at": at, "app": Store::summary(doc) });
-        Ok((writes, ids, out))
+        let deleted: Vec<String> = doc["tombstones"].as_object().into_iter().flatten()
+            .filter(|(id, at)| at.is_string() && state::is_profile_id(id) && doc["profiles"].get(*id).is_none())
+            .map(|(id, _)| id.clone()).collect();
+        Ok((writes, ids, deleted, out))
     })?;
 
-    // Only after the profile deletion has been committed successfully.
-    for (id, profile) in deleted {
-        crate::activity_image::remove_deleted(store, &id, &profile);
+    // Retry from committed local tombstones even after a restart. Return the changed
+    // app state along with any cleanup error so the UI retires the deleted rider.
+    let mut failed = false;
+    for id in deleted {
+        if activity_image::remove_deleted(store, &id).is_err() {
+            failed = true;
+        }
+    }
+    if failed {
+        out["app"] = store.update(|doc| {
+            doc["sync"]["lastError"] = json!("imageCleanupFailed");
+            Ok(Store::summary(doc))
+        })?;
     }
     for (id, v) in &writes {
         state::write_json(&pdir.join(format!("{id}.json")), v, false)?;

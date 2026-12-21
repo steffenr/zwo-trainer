@@ -262,6 +262,7 @@ export const en = {
   syncedWith: 'Synced with {where}',
   nUpdated: '{n} updated',
   waitingIcloud: 'waiting for iCloud downloads',
+  imageCleanupFailed: 'Could not remove workout images. Sync again to retry.',
   syncFailed: 'Sync failed: {e}',
   updUpToDate: 'zwoTrainer is up to date',
   updAfterRide: 'zwoTrainer {v} is available — install it after your ride',

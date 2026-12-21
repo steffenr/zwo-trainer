@@ -261,6 +261,7 @@ export const fr = {
   syncedWith: 'Synchronisé avec {where}',
   nUpdated: '{n} mis à jour',
   waitingIcloud: 'en attente des téléchargements iCloud',
+  imageCleanupFailed: 'Impossible de supprimer les images des séances. Relancez la synchronisation pour réessayer.',
   syncFailed: 'Échec de la synchronisation : {e}',
   updUpToDate: 'zwoTrainer est à jour',
   updAfterRide: 'zwoTrainer {v} est disponible — installez-le après votre sortie',

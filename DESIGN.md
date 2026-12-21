@@ -283,7 +283,7 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
   1. live in a "⋯" menu or a secondary position;
   2. are labelled with a trailing "…";
   3. open `confirmDialog` with a clear consequence and a red confirm button.
-  Deleting files always uses the system Trash (Recycle Bin on Windows).
+  Deleting user-managed workouts and folders uses the system Trash (Recycle Bin on Windows). Deleting a rider permanently removes generated files kept inside the profile, including workout images. Leave exported copies alone.
 - **Locked items** (later plan workouts) show 🔒 and are not clickable; explain in the tooltip.
 - **Feedback:** use a toast for background results (saved, synced, uploaded), the ride hint for actions during a ride, and inline status inside the related control (upload spinners and ✓ in the ride summary and history). The update card is the one exception that stays until the rider acts, and it never appears during a ride.
 - **Motion:** 150 ms for hover/border/opacity, 200 ms for hint and popover fades, and `.4s` for gauge arcs. No bounces and no animation during ERG-critical moments. Any new decorative animation must be disabled under `prefers-reduced-motion`.

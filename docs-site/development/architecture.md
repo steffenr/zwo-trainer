@@ -110,7 +110,7 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 - `capabilities/default.json` grants `core:default` and `core:window:allow-start-dragging` (dragging the window by the top bar or the compact view) to the `main` window only. The Garmin sign-in window has no IPC at all.
 - Markup reaches the DOM only through `mount()` in `html.js`; `scripts/check-html.mjs` enforces it. Workout names come from files and are always escaped.
 - Descriptions are rendered by a tiny Markdown renderer that escapes everything and links `https://` only.
-- Deleting user content goes to the Trash (`trash` crate), never `remove_file`.
+- Send user-managed workout files and folders to the system Trash (`trash` crate). Rider deletion permanently removes generated files inside the profile. For synced deletions, verify local image ownership and the PNG checksum before removal. Preserve exported copies.
 
 ## Commands and events
 

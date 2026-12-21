@@ -105,6 +105,17 @@ try {
     assert.ok(await imagesButton.evaluate(el => el.matches(':focus')));
     assert.equal(await next.page.locator('#h-list .hrow:not(.hhead)').count(), 51);
     assert.deepEqual(await next.page.evaluate(() => window.__shots.imageBatches), [49, 1]);
+    // A temporary local file lock must not show a successful sync.
+    await s.click('#btn-settings');
+    await s.click('[data-tab="sync"]');
+    await next.page.evaluate(() => { window.__shots.cleanupFailed = true; });
+    await s.click('[data-act="sync-now"]');
+    const syncStatus = next.page.locator('#sync-status');
+    assert.match(await syncStatus.textContent(), /Impossible de supprimer/);
+    assert.match(await next.page.locator('#toast').textContent(), /Impossible de supprimer/);
+    await next.page.evaluate(() => { window.__shots.cleanupFailed = false; });
+    await s.click('[data-act="sync-now"]');
+    assert.doesNotMatch(await syncStatus.textContent(), /Impossible de supprimer/);
     assert.deepEqual(next.errors, []);
     await next.context.close();
   });

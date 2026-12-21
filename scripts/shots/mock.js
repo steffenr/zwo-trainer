@@ -139,7 +139,10 @@ export function tauriMock(data) {
       { provider: 'dropbox', label: 'Dropbox', path: null, found: false },
       { provider: 'nextcloud', label: 'Nextcloud', path: '/Users/lena/Nextcloud', found: true },
     ],
-    sync_now: () => ({ at: now(), changed: false, pulled: 0 }),
+    sync_now: () => {
+      data.sync.lastError = shots.cleanupFailed ? 'imageCleanupFailed' : null;
+      return { at: now(), changed: false, pulled: 0, app: appState() };
+    },
     garmin_status: () => data.garmin,
     garmin_upload: async ({ rideId, path }) => {
       await shots.holdGarmin;

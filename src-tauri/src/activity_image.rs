@@ -73,13 +73,17 @@ fn active_profile<'a>(doc: &'a Value, rider: &str) -> Res<&'a Value> {
     Ok(&doc["profiles"][rider])
 }
 
+fn valid_ride(ride: &str) -> bool {
+    Uuid::try_parse(ride).is_ok_and(|id| id.to_string() == ride)
+}
+
 fn valid_stem(stem: &str) -> bool {
     !stem.is_empty() && stem.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 impl<'a> Recording<'a> {
     fn new(store: &Store, rider: &'a str, ride: &'a str) -> Res<Self> {
-        if !Uuid::try_parse(ride).is_ok_and(|id| id.to_string() == ride) {
+        if !valid_ride(ride) {
             return Err("Invalid ride".into());
         }
         let dir = store.checked_activities_dir(rider)?;
@@ -139,7 +143,7 @@ pub fn begin(store: &Store, rider: &str, ride: &str) -> Res<String> {
         let (paths, row) = Recording::from_history(store, active_profile(doc, rider)?, rider, ride)?;
         let dir = store.activities_dir(rider);
         let stem = initial_stem(&dir, ride, row)?;
-        if paths.record.symlink_metadata().is_ok() || dir.join(format!("{stem}.png")).symlink_metadata().is_ok() {
+        if !missing(&paths.record) || !missing(&dir.join(format!("{stem}.png"))) {
             return Err("Image already exists".into());
         }
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -165,7 +169,7 @@ pub fn save(store: &Store, rider: &str, ride: &str, token: &str, bytes: &[u8]) -
             ImageState::Pending { token: expected } | ImageState::Publishing { token: expected, .. } => expected == token,
             ImageState::Saved { .. } => false,
         };
-        if !authorized || !png.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        if !authorized || !missing(&png) {
             return Err("Invalid image write".into());
         }
         Ok((paths, record, png))
@@ -244,20 +248,37 @@ pub fn main_window(label: &str) -> Res<()> {
     Ok(())
 }
 
-/// A sync tombstone may remove internal images, never a file named by the remote profile.
-/// Require both the old local row and its matching local record. Leave unrelated copies alone.
-pub fn remove_deleted(store: &Store, rider: &str, profile: &Value) {
-    for row in profile["history"].as_array().into_iter().flatten() {
-        let Some(ride) = row["rideId"].as_str() else { continue };
-        let Ok(paths) = Recording::new(store, rider, ride) else { continue };
-        let Ok((record, png)) = paths.load() else { continue };
-        if let Some(checksum) = record.state.checksum() {
-            if bounded_read(&png, MAX_PNG_BYTES).is_ok_and(|bytes| Sha1::digest(bytes)[..] == checksum) {
-                let _ = fs::remove_file(png);
-            }
-        }
-        let _ = fs::remove_file(paths.record);
+fn missing(path: &Path) -> bool {
+    path.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Only locally created ownership records name PNGs. The synced tombstone
+/// cannot supply paths. Failed records stay in place for the next run.
+pub fn remove_deleted(store: &Store, rider: &str) -> Res<()> {
+    let dir = store.checked_activities_dir(rider)?;
+    if missing(&dir) {
+        return Ok(());
     }
+    let mut result = Ok(());
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        let Some(ride) = name.to_str().and_then(|s| s.strip_suffix(".image.json")).filter(|s| valid_ride(s)) else { continue };
+        let paths = Recording::new(store, rider, ride)?;
+        if let Err(e) = remove_owned(&paths) {
+            result = Err(e);
+        }
+    }
+    result
+}
+
+fn remove_owned(paths: &Recording) -> Res<()> {
+    let (record, png) = paths.load()?;
+    if let Some(checksum) = record.state.checksum() {
+        if !missing(&png) && Sha1::digest(bounded_read(&png, MAX_PNG_BYTES)?)[..] == checksum {
+            fs::remove_file(png).map_err(|e| e.to_string())?;
+        }
+    }
+    fs::remove_file(&paths.record).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -572,6 +593,43 @@ mod tests {
         assert!(!path.exists());
         assert!(!dir.join(format!("{RIDE}.image.json")).exists());
         assert!(path.with_extension("fit").exists());
+        assert_eq!(fs::read(copy).unwrap(), png());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn synced_deletion_reports_unreadable_images_and_retries_after_restart() {
+        let (root, store, id) = recording(false);
+        let token = begin(&store, &id, RIDE).unwrap();
+        save(&store, &id, RIDE, &token, png()).unwrap();
+        let dir = store.activities_dir(&id);
+        let path = dir.join(format!("{RIDE}.png"));
+        let record = dir.join(format!("{RIDE}.image.json"));
+        let copy = dir.join("other.png");
+        fs::rename(&path, &copy).unwrap();
+        fs::create_dir(&path).unwrap(); // temporarily unavailable, including for privileged test users
+        let cloud = root.join("cloud");
+        let remote = cloud.join("zwoTrainer/profiles");
+        fs::create_dir_all(&remote).unwrap();
+        fs::write(remote.join(format!("{id}.json")), r#"{"updatedAt":"2099-01-01","deleted":true}"#).unwrap();
+        store.create_profile("Second rider").unwrap();
+        store
+            .update(|doc| {
+                doc["sync"] = json!({"dir": cloud});
+                Ok(())
+            })
+            .unwrap();
+        let result = crate::sync::run(&store).unwrap();
+        assert_eq!(result["app"]["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(result["app"]["sync"]["lastError"], "imageCleanupFailed");
+        assert!(record.is_file());
+        fs::remove_dir(&path).unwrap();
+        fs::copy(&copy, &path).unwrap();
+        let restarted = Store::new(&root);
+        let result = crate::sync::run(&restarted).unwrap();
+        assert!(result["app"]["sync"]["lastError"].is_null());
+        assert!(!path.exists());
+        assert!(!record.exists());
         assert_eq!(fs::read(copy).unwrap(), png());
         fs::remove_dir_all(root).unwrap();
     }

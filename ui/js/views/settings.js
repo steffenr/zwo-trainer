@@ -23,7 +23,7 @@ import { openExternal, bindActions } from '../actions.js';
 import { renderProfileChip } from '../riders.js';
 import { devicesMenu } from '../devices.js';
 import { svcMode, SVC_LOGO, syncMode, refreshServices, setSvcCache, svcCache } from '../connections.js';
-import { syncOn, syncCfg, setSyncCfg, agoText, syncLabel, runSync } from '../sync.js';
+import { syncOn, syncCfg, setSyncCfg, agoText, syncLabel, syncError, runSync } from '../sync.js';
 import { updPrefs, setUpdPrefs, checkUpdate } from '../updates.js';
 
 export { openSettings };
@@ -128,7 +128,7 @@ function settingsSyncTab(s, { garmin, targets, svcs }) {
   const sp = syncOn() ? syncCfg.provider : 'off';
   const where = PLAT.onThisMachine;
   const syncRow = (id, label, path, found, extra = null) => html`<label class="sync-opt ${found ? '' : 'na'}"><input type="radio" name="syncp" value="${id}" ${sp === id ? 'checked' : ''} ${found ? '' : 'disabled'}><span><b>${label}</b><small class="muted">${extra || (path ? path.replace(/^\/Users\/[^/]+/, '~') : tHtml('syncNotFound', { where }))}</small></span></label>`;
-  const syncState = syncCfg.lastError ? html`<span class="danger-text">${syncCfg.lastError}</span>` : syncCfg.lastSync ? tHtml('lastSynced', { when: agoText(syncCfg.lastSync) }) : tHtml('notSyncedYet');
+  const syncState = syncCfg.lastError ? html`<span class="danger-text">${syncError()}</span>` : syncCfg.lastSync ? tHtml('lastSynced', { when: agoText(syncCfg.lastSync) }) : tHtml('notSyncedYet');
   return html`
       <div class="svc">
         <div class="svc-head"><span class="svc-logo sync">${SYNC_ICON}</span>
