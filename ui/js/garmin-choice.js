@@ -1,20 +1,12 @@
 // The checked default is independent of permission. Publish an explicit decision
 // to the running app only after the profile write succeeds.
+// app.js imports these handlers through connections.js. Use api only after boot.
 import { api } from './app.js';
 import { state } from './core.js';
-import { html, tHtml } from './html.js';
 
 export const imageEnabled = () => state.settings.garmin?.autoImage !== false;
 export const choicePending = () => imageEnabled() && state.settings.garmin?.imageNoticeSeen !== true;
 export const imageApproved = () => imageEnabled() && !choicePending() && state.settings.garmin?.mode !== 'off';
-
-export function imageNotice() {
-  return html`<div class="photo-choice" role="group" aria-labelledby="photo-notice">
-    <p class="small" id="photo-notice">${tHtml('photoNotice')}</p>
-    <button class="btn ghost sm" data-act="photo-disable">${tHtml('photoDisable')}</button>
-    <button class="btn primary sm" data-act="photo-keep">${tHtml('photoKeep')}</button>
-  </div>`;
-}
 
 // Cancelling a pending follow-up is permanent for that FIT, even if the
 // rider reconnects or turns the checkbox back on before encoding finishes.

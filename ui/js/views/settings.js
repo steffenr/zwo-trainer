@@ -7,7 +7,8 @@
 // (renderProfileChip; a new rider opens Settings), and through actions.js, devices.js and connections.js,
 // which import app.js. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
-import { cancelAutomaticPhotos, choicePending, imageEnabled, imageNotice, saveImageChoice } from '../garmin-choice.js';
+import { cancelAutomaticPhotos, choicePending, imageEnabled, saveImageChoice } from '../garmin-choice.js';
+import { imageNotice } from '../components/notice.js';
 import { refreshHistoryPhotos } from './history.js';
 import { ZONES } from '../render.js';
 import { invoke } from '../ble.js';

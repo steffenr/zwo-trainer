@@ -15,12 +15,12 @@ import { html, raw, tHtml, mount } from '../html.js';
 import { thumbnail, summaryPreview, exportImage } from '../components/summary-image.js';
 import { badge } from '../components/indicators.js';
 import {
-  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast,
+  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast, announce,
 } from '../core.js';
 import { api } from '../app.js';
-import { choicePending, imageApproved, imageNotice, saveImageChoice } from '../garmin-choice.js';
-import { garminPhoto } from '../garmin-photo.js';
-import { garminVerification } from '../components/list.js';
+import { choicePending, imageApproved, saveImageChoice } from '../garmin-choice.js';
+import { imageNotice } from '../components/notice.js';
+import { garminPhoto, garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
 import { refreshGarminHistory, refreshServiceHistory, imagePending } from '../views/history.js';
 import { weekDay } from '../views/parts.js';
@@ -114,8 +114,8 @@ const SHORT_RIDE_S = 15 * 60;
  * Upload / Don't upload. Until answered, the destinations show their manual buttons.
  */
 const summaryShortRide = (seconds, names) => html`<div class="short-ride" role="group" aria-labelledby="short-ride-q">
-          <p id="short-ride-q" aria-live="polite">${tHtml('shortRideQ', { time: fmtTime(seconds), names: names.join(', ') })}</p>
-          <button class="btn ghost sm" data-act="short-skip">${tHtml('dontUpload')}</button><button class="btn primary sm" data-act="short-up">${tHtml('upload')}</button>
+          <p id="short-ride-q">${tHtml('shortRideQ', { time: fmtTime(seconds), names: names.join(', ') })}</p>
+          <button class="btn ghost sm" data-act="short-skip">${tHtml('dontUpload')}</button><button class="btn sm" data-act="short-up">${tHtml('upload')}</button>
         </div>`;
 
 /**
@@ -303,8 +303,16 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     pending.delete(started);
     const question = $('#short-ride-q', summary);
     if (!question) return;
-    if (!pending.size) question.closest('.short-ride').remove();
-    else question.textContent = t('shortRideQ', { time: fmtTime(entry.doneDuration), names: names().join(', ') });
+    if (!pending.size) {
+      question.closest('.short-ride').remove();
+      announce(t('shortUploadsStarted'));
+      return;
+    }
+    const updated = t('shortRideQ', { time: fmtTime(entry.doneDuration), names: names().join(', ') });
+    if (question.textContent !== updated) {
+      question.textContent = updated;
+      announce(updated);
+    }
   };
   // A recoverable save failure keeps the original request pending until
   // a successful retry or the last in-flight save after the summary closes.

@@ -6,7 +6,7 @@
 // Import cycles with app.js (api, route, setMode …) and with the views (they bind their actions here, and
 // actions open the preview or update a history row). Safe because nothing from those modules is used while
 // this module is evaluated: VIEW_ACTIONS only holds functions that run on a click.
-import { attachPhoto } from './garmin-photo.js';
+import { photoActions } from './garmin-photo.js';
 import { saveRecipe } from './builder/plans.js';
 import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
@@ -96,10 +96,6 @@ const VIEW_ACTIONS = {
   'trash-folder': (el) => trashItem(el.dataset.rel, true),
   'open-url': (el) => openExternal('open_url', { url: el.dataset.url }),
   // ride history rows (data-i = index in state.history)
-  'garmin-photo': (el) => attachPhoto(el),
-  'photo-check': (el) => attachPhoto(el),
-  'photo-absent': (el) => attachPhoto(el),
-  'photo-retry': (el) => attachPhoto(el),
   'h-fit': (el) => exportFit(historyOf(el).fitPath),
   'h-svc-man': (el) => manualImport(el.dataset.id, historyOf(el).fitPath),
   'h-svc': async (el) => {
@@ -142,7 +138,7 @@ function bindActions(root, handlers = {}) {
   root.onclick = async (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || !root.contains(el)) return;
-    const fn = handlers[el.dataset.act] ?? VIEW_ACTIONS[el.dataset.act];
+    const fn = handlers[el.dataset.act] ?? VIEW_ACTIONS[el.dataset.act] ?? photoActions[el.dataset.act];
     if (!fn) return;
     if (el.matches('a, button')) e.preventDefault();   // links have no real href target; buttons may sit in forms
     e.stopPropagation();

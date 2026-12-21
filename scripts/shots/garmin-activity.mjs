@@ -1,4 +1,5 @@
 // Real summary and history with synthetic Tauri results. No credentials or external requests.
+import { uploadShortRide } from './garmin-helpers.mjs';
 import assert from 'node:assert/strict';
 import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
 
@@ -52,13 +53,7 @@ try {
       shots.garminPending = true;
       if (hold) shots.holdGarmin = new Promise((resolve) => { shots.releaseGarmin = resolve; });
     }, hold);
-    await button('Details').click();
-    await button('Start workout').click();
-    await button('Start').click();
-    await ride.tick(2000);
-    await button('End workout').click();
-    await button('Save as done').click();
-    await ride.click('[data-act=short-up]');
+    await uploadShortRide(ride, button);
     return { summary, button };
   };
 

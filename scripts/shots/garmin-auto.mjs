@@ -86,12 +86,14 @@ try {
   // the photo only after the separate consent is durable.
   const short = await open({ mode: 'auto' }, { duration: 899, hold: 'Garmin' });
   const question = short.page.locator('.short-ride');
+  assert.equal(await short.page.locator('.photo-choice .primary').count(), 0);
   assert.match(await question.innerText(), /Garmin Connect, Intervals.icu/);
   assert.doesNotMatch(await question.innerText(), /photo/);
   await short.button('Keep enabled').press('Enter');
   await short.page.getByText(/Garmin Connect with photo/).waitFor();
   await short.s.click('[data-act=svc-up]');
   assert.doesNotMatch(await question.innerText(), /Intervals/);
+  assert.match(await short.page.locator('#modal-live').textContent(), /Garmin Connect with photo/);
   await short.button('Preview').waitFor();
   await short.s.click('[data-act=short-up]');
   await short.button('Start next now').click();
@@ -146,6 +148,12 @@ try {
   await recovered.page.getByText('Garmin photo attached').waitFor();
   assert.deepEqual(await recovered.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await recovered.close();
+
+  const individual = await open(enabled, { duration: 60 });
+  await individual.s.click('[data-act=garmin-up]');
+  await individual.s.click('[data-act=svc-up]');
+  assert.equal(await individual.page.locator('#modal-live').textContent(), 'All automatic uploads started.');
+  await individual.close();
 
   const manual = await open(enabled, { duration: 60 });
   await manual.s.click('[data-act=garmin-up]');

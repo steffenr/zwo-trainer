@@ -1,5 +1,7 @@
 // Both entry points keep the originating controls mounted while the rider looks at the PNG.
-import { garminPhoto, setPhotoImageAvailable, refreshPhoto } from '../garmin-photo.js';
+// actions.js imports the history view, which imports this preview. Bind only after boot.
+import { garminPhoto } from './list.js';
+import { setPhotoImageAvailable, refreshPhoto } from '../garmin-photo.js';
 import { invoke } from '../ble.js';
 import { $, state, modal, openModal, onDialogEnd, closeModal } from '../core.js';
 import { bindActions } from '../actions.js';
@@ -26,7 +28,7 @@ export async function exportImage(button, entry) {
     }
     if (result === 'extension') mount(message, html`<span class="danger-text">${tHtml('pngExtension')}</span>`);
     if (result === 'exists') mount(message, html`<span class="danger-text">${tHtml('pngExists')}</span>`);
-    if (result === 'saved') mount(message, html`<span class="ok-text">${tHtml('pngSaved')}</span>`);
+    if (result === 'saved') mount(message, tHtml('pngSaved'));
   } catch {
     mount(message, html`<span class="danger-text">${tHtml('pngSaveFailed')}</span>`);
   } finally {

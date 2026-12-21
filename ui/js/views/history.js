@@ -6,7 +6,7 @@
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
 import { choicePending, imageApproved, saveImageChoice } from '../garmin-choice.js';
-import { garminPhoto, setPhotoImageAvailable, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
+import { setPhotoImageAvailable, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
 import { fmtTime } from '../render.js';
 import { fmtLocale, t } from '../i18n/index.js';
 import { html, tHtml, tText, mount } from '../html.js';
@@ -14,7 +14,7 @@ import { menuBtn } from '../components/buttons.js';
 import { invoke } from '../ble.js';
 import { previewHistory } from '../components/summary-image.js';
 import { $, state, planById, announce, modal, ride, choiceDialog } from '../core.js';
-import { garminVerification } from '../components/list.js';
+import { garminPhoto, garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
 import { svcCache, svcRoute, garminUploading, checkGarminActivity } from '../connections.js';
 import { HISTORY_PAGE, historyPage } from './history-page.js';

@@ -800,6 +800,7 @@ export const en = {
   stCadence: 'cadence',
   stEnergy: 'energy',
   rideFile: 'Ride file',
+  shortUploadsStarted: 'All automatic uploads started.',
   shortRideQ: 'Short ride ({time}). Upload to {names}?',
   dontUpload: 'Don’t upload',
   saveFit: 'Save .fit',

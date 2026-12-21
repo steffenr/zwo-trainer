@@ -1,4 +1,5 @@
 // Exercise the real ride and PNG with synthetic Tauri responses. No external traffic.
+import { uploadShortRide, checkContrast } from './garmin-helpers.mjs';
 import assert from 'node:assert/strict';
 import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
 
@@ -31,13 +32,7 @@ try {
     shots.holdImage = new Promise(resolve => { shots.releaseImage = resolve; });
     shots.holdPhoto = new Promise(resolve => { shots.releasePhoto = resolve; });
   });
-  await button('Details').click();
-  await button('Start workout').click();
-  await button('Start').click();
-  await s.tick(2000);
-  await button('End workout').click();
-  await button('Save as done').click();
-  await s.click('[data-act=short-up]');
+  await uploadShortRide(s, button);
   await page.getByText('Garmin activity verified').waitFor();
   assert.equal(await attach.count(), 0);
   await page.evaluate(() => window.__shots.releaseImage());
@@ -143,14 +138,14 @@ try {
   assert.deepEqual(manual.errors, []);
   await manual.context.close();
 
-  for (const changeFile of [() => window.__shots.images.clear(), damage]) {
+  for (const [theme, changeFile] of [['light', () => window.__shots.images.clear()], ['dark', damage]]) {
     const missing = await newShotPage(browser, {
-      fixture: { ...loadFixture(), images }, theme: 'dark', viewport: [1200, 800],
+      fixture: { ...loadFixture(), images }, theme, viewport: [1200, 800],
       tweakRider(p) { p.history = history; },
     });
     const imageView = missing.page;
     imageView.setDefaultTimeout(4000);
-    await helpers(imageView, server.base, 'dark').open('#/history');
+    await helpers(imageView, server.base, theme).open('#/history');
     await imageView.getByRole('button', { name: 'Image', exact: true }).click();
     await imageView.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
     await imageView.evaluate(changeFile);
@@ -159,6 +154,7 @@ try {
     assert.equal(await imageView.locator('[data-act=garmin-photo]').count(), 0);
     await imageView.getByRole('button', { name: 'Save PNG' }).press('Enter');
     await imageView.getByText('PNG saved.').waitFor();
+    await checkContrast(imageView.getByText('PNG saved.'));
     assert.equal(await imageView.evaluate(() => window.__shots.exported), images[0][1].png);
     assert.deepEqual(missing.errors, []);
     await missing.context.close();

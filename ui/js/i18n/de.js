@@ -799,6 +799,7 @@ export const de = {
   stCadence: 'Trittfrequenz',
   stEnergy: 'Arbeit',
   rideFile: 'Fahrtdatei',
+  shortUploadsStarted: 'Alle automatischen Uploads wurden gestartet.',
   shortRideQ: 'Kurze Fahrt ({time}). Zu {names} hochladen?',
   dontUpload: 'Nicht hochladen',
   saveFit: '.fit speichern',

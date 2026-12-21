@@ -118,8 +118,3 @@
   grid-column: 2 / -1;
   &:empty { display: none; }
 }
-
-.photo-choice {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
-  & p { margin: 0; color: var(--text-2); flex-basis: 100%; }
-}

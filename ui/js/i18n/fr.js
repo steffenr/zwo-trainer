@@ -799,6 +799,7 @@ export const fr = {
   stCadence: 'cadence',
   stEnergy: 'travail',
   rideFile: 'Fichier de la sortie',
+  shortUploadsStarted: 'Tous les envois automatiques ont démarré.',
   shortRideQ: 'Sortie courte ({time}). L’envoyer vers {names} ?',
   dontUpload: 'Ne pas envoyer',
   saveFit: 'Enregistrer le .fit',

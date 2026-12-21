@@ -1,49 +1,12 @@
 // Shared across history, preview and summary. Rust resolves the activity and owns the job.
 import { invoke, listen } from './ble.js';
 import { ride, state } from './core.js';
-import { html, mount, tHtml } from './html.js';
+import { mount } from './html.js';
+import { photoContent } from './components/list.js';
 
 const sending = new Set();
 const pending = new WeakMap();
 const key = (rider, id) => rider + '/' + id;
-
-export function garminPhoto(entry) {
-  return entry.rideId && html`<span class="garmin-photo small" tabindex="-1" data-photo="${entry.rideId}" data-rider="${state.id}" role="status"></span>`;
-}
-
-function content(photo, missing) {
-  switch (photo?.status) {
-    case 'ready': return !missing && html`<button class="link small" data-act="garmin-photo">${tHtml('photoAttach')}</button>`;
-    case 'checking': return html`<span class="spinner"></span> ${tHtml('photoChecking')}`;
-    case 'sending': return html`<span class="spinner"></span> ${tHtml('photoSending')}`;
-    case 'confirmed':
-    case 'unknown': {
-      const url = `https://connect.garmin.com/modern/activity/${photo.activityId}`;
-      const link = html`<a href="#" class="link small" data-act="open-url" data-url="${url}">${tHtml(photo.status === 'confirmed' ? 'photoAttached' : 'photoUnknown')}</a>`;
-      if (photo.status === 'confirmed') return link;
-      if (photo.blocked) return html`${link} ${tHtml('photoConnection')}`;
-      return html`${link}
-        <button class="link small" data-act="photo-check">${tHtml('photoCheck')}</button>
-        ${photo.unavailable && tHtml('imageUnavailable')}
-        ${photo.checkFailed && html`<span class="danger-text">${tHtml('photoCheckFailed')}</span>`}
-        ${photo.review && !missing && html`<span>${tHtml('photoDuplicate')}</span>
-          <label><input type="checkbox" data-act="photo-absent"> ${tHtml('photoAbsent')}</label>
-          <button class="btn ghost sm" data-act="photo-retry" data-review="${photo.review}" disabled>${tHtml('photoRetry')}</button>`}`;
-    }
-    case 'oversize': return tHtml('photoOversize');
-    case 'login':
-    case 'denied':
-    case 'failed': {
-      if (photo.blocked) return tHtml('photoConnection');
-      if (photo.unavailable || missing) return tHtml('imageUnavailable');
-      const message = photo.status === 'login' ? 'photoLogin' : photo.status === 'denied' ? 'photoDenied' : 'photoFailed';
-      return html`<span class="danger-text">${tHtml(message)}</span>
-        <button class="link small" data-act="${photo.unreserved ? 'garmin-photo' : 'photo-retry'}">${tHtml('photoRetry')}</button>`;
-    }
-    case 'unavailable': return tHtml('imageUnavailable');
-    default: return null;
-  }
-}
 
 function photoHosts(riderId, rideId) {
   if (state.id !== riderId || (ride && !ride.ending)) return [];
@@ -67,7 +30,7 @@ export function setPhotoImageAvailable(entry, available) {
 function renderPhoto(host, photo) {
   displayed.set(host, photo);
   const focused = host.contains(document.activeElement);
-  mount(host, content(photo, unavailable.has(key(host.dataset.rider, host.dataset.photo))));
+  mount(host, photoContent(photo, unavailable.has(key(host.dataset.rider, host.dataset.photo))));
   if (focused) (host.querySelector('button, a') || host).focus({ preventScroll: true });
 }
 
@@ -113,23 +76,26 @@ export function watchPhotos() {
   }).catch(() => {});
 }
 
-export function attachPhoto(el) {
-  const host = el.closest('[data-photo]');
-  if (!host) return;
-  const { rider: riderId, photo: rideId } = host.dataset;
-  switch (el.dataset.act) {
-    case 'photo-absent':
-      host.querySelector('[data-act=photo-retry]').disabled = !el.checked;
-      return;
-    case 'photo-check':
-      return runPhoto('check_garmin_photo', { riderId, rideId });
-    case 'photo-retry':
-      if (el.dataset.review && !host.querySelector('input:checked')) return;
-      return runPhoto('retry_garmin_photo', { riderId, rideId, review: el.dataset.review || null });
-    default:
-      return sendPhoto(riderId, rideId);
-  }
+function photoAction(handler) {
+  return el => {
+    const host = el.closest('[data-photo]');
+    if (!host) return;
+    const { rider: riderId, photo: rideId } = host.dataset;
+    return handler({ riderId, rideId }, host, el);
+  };
 }
+
+export const photoActions = {
+  'garmin-photo': photoAction(({ riderId, rideId }) => sendPhoto(riderId, rideId)),
+  'photo-check': photoAction(args => runPhoto('check_garmin_photo', args)),
+  'photo-absent': photoAction((_, host, el) => {
+    host.querySelector('[data-act=photo-retry]').disabled = !el.checked;
+  }),
+  'photo-retry': photoAction((args, host, el) => {
+    if (el.dataset.review && !host.querySelector('input:checked')) return;
+    return runPhoto('retry_garmin_photo', { ...args, review: el.dataset.review || null });
+  }),
+};
 
 export function sendPhoto(riderId, rideId, automatic = false) {
   return runPhoto('attach_garmin_photo', { riderId, rideId, automatic });
