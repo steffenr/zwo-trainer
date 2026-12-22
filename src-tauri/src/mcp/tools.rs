@@ -14,7 +14,9 @@ use crate::zwo;
 
 /// Shown for a write tool while changes are off (a client may still list it from earlier).
 const WRITES_OFF: &str = "Changes are off. Allow them in zwoTrainer: Settings → App → AI assistants.";
-const WRITE_TOOLS: [&str; 2] = ["add_workout", "set_next_workout"];
+const WRITE_TOOLS: [&str; 3] = ["add_workout", "set_next_workout", "create_plan"];
+/// Longest plan create_plan writes, like the app's plan builder.
+const MAX_PLAN_WEEKS: u32 = 16;
 
 /// Where the permissions come from.
 pub enum Gate {
@@ -136,8 +138,8 @@ impl Tools {
             tools.push(tool(
                 "add_workout",
                 "Save a new ZWO workout into the workouts folder (default 'My Workouts'; pass a folder like \
-                 'My Workouts/AI' to group them, not a plan's folder). The XML is validated with the app's parser and saved under a \
-                 free file name - nothing is overwritten. The open app shows it within a second.",
+                 'My Workouts/AI' to group them, not a plan's folder - use create_plan for a plan). The XML is validated with the \
+                 app's parser and saved under a free file name - nothing is overwritten. The open app shows it within a second.",
                 &json!({
                     "type": "object",
                     "properties": {
@@ -157,6 +159,34 @@ impl Tools {
                         "file": { "type": "string", "description": "Library-relative workout path" },
                         "clear": { "type": "boolean", "description": "true empties the queue; don't pass `file` then" }
                     }
+                }),
+            ));
+            tools.push(tool(
+                "create_plan",
+                "Create a new training plan: one new top-level folder with every workout in it, named WeekNN_DayNN_<title>.zwo \
+                 so the app lists it under Plans with week and day labels. Give at least two weeks, numbered from 1 without gaps, \
+                 and at most one workout per week and day. Each XML is validated like add_workout. The plan appears complete or \
+                 not at all, and an existing folder is never changed - choose a new name. The open app shows it within a second.",
+                &json!({
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "Plan and folder name, e.g. 'Marathon Prep 4wk' (up to 55 characters, no / \\ : * ? \" < > |)" },
+                        "description": { "type": "string", "description": "Optional Markdown overview shown on the plan page (saved as README.md)" },
+                        "workouts": {
+                            "type": "array",
+                            "description": "Every session of the plan",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "week": { "type": "integer", "minimum": 1, "maximum": MAX_PLAN_WEEKS },
+                                    "day": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Day of the week, 1 = first training day" },
+                                    "xml": { "type": "string", "description": "The complete ZWO XML document" }
+                                },
+                                "required": ["week", "day", "xml"]
+                            }
+                        }
+                    },
+                    "required": ["name", "workouts"]
                 }),
             ));
         }
@@ -184,6 +214,7 @@ impl Tools {
             "get_ride_summary" => self.get_ride_summary(args),
             "add_workout" => self.add_workout(args),
             "set_next_workout" => self.set_next_workout(args),
+            "create_plan" => self.create_plan(args),
             _ => return Err(CallError::UnknownTool),
         };
         out.map_err(CallError::Failed)
@@ -379,21 +410,7 @@ impl Tools {
     fn add_workout(&mut self, args: &Value) -> Result<Value, String> {
         let xml = req_str(args, "xml")?;
         let folder = opt_str(args, "folder")?.filter(|f| !f.is_empty()).unwrap_or_else(|| crate::builder::FOLDER.to_string());
-        if xml.len() as u64 > library::MAX_ZWO_BYTES {
-            return Err(format!("Workout is larger than {} MB", library::MAX_ZWO_BYTES / (1024 * 1024)));
-        }
-        if !crate::builder::valid_xml_text(&xml) {
-            return Err("Workout contains characters XML does not allow".into());
-        }
-        let workout = zwo::parse(&xml)?;
-        if workout.segments.is_empty() || workout.duration == 0 {
-            return Err(
-                "The workout has no steps with a duration, e.g. <workout><SteadyState Duration=\"600\" Power=\"0.7\"/></workout>".into()
-            );
-        }
-        if workout.segments.iter().any(|s| [s.p0, s.p1].into_iter().flatten().any(|p| !(0.0..=MAX_POWER).contains(&p))) {
-            return Err("Power must be between 0 and 5 (500 % of FTP), e.g. 0.9 for 90 %".into());
-        }
+        let workout = check_workout(&xml)?;
         let root = self.ctx.library_root()?;
         let dir = library::inside_root(&root, &folder)?;
         let folder = library::rel_string(std::path::Path::new(&folder));
@@ -404,7 +421,7 @@ impl Tools {
         let (lib, profile) = (self.scan()?, self.ctx.profile()?);
         let started = |id: &str| profile["activePlan"] == id || profile["plans"][id].is_object();
         if lib.plans.iter().any(|p| p.id.eq_ignore_ascii_case(&folder) && (p.kind == "plan" || started(&p.id))) {
-            return Err(format!("`{folder}` is a plan. Use another folder, e.g. 'My Workouts/AI'."));
+            return Err(format!("`{folder}` is a plan. Use another folder, e.g. 'My Workouts/AI', or create_plan for a new plan."));
         }
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = crate::builder::filename(&workout.name);
@@ -442,6 +459,87 @@ impl Tools {
             "duration": workout.duration,
             "tss": zwo::estimate_tss(&workout.segments),
         }))
+    }
+
+    /// A new plan folder with every workout, published in one step like the app's plan builder
+    /// (plan.rs): staged in a hidden folder, which the scanner and the folder watch ignore, then
+    /// renamed into place without replacing anything. Adding to an existing folder is add_workout's
+    /// job, and it refuses plans, so a plan's length never changes under a rider's progress.
+    fn create_plan(&mut self, args: &Value) -> Result<Value, String> {
+        let name = req_str(args, "name")?;
+        if !crate::plan::valid_name(&name) {
+            return Err("Choose a plan name of up to 55 characters without / \\ : * ? \" < > |, e.g. 'Marathon Prep 4wk'.".into());
+        }
+        let description = opt_str(args, "description")?.filter(|d| !d.trim().is_empty());
+        if description.as_ref().is_some_and(|d| d.len() > library::MAX_DESCRIPTION || d.contains('\0')) {
+            return Err(format!("The description must be text of up to {} KB", library::MAX_DESCRIPTION / 1024));
+        }
+        let items = args.get("workouts").and_then(Value::as_array).ok_or("`workouts` must be a list of { week, day, xml }")?;
+        let max = MAX_PLAN_WEEKS as usize * 7;
+        if items.is_empty() || items.len() > max {
+            return Err(format!("A plan has 1 to {max} workouts"));
+        }
+        let mut sessions = std::collections::BTreeMap::new();
+        for (i, item) in items.iter().enumerate() {
+            let at = |e: String| format!("Workout {}: {e}", i + 1);
+            if let Some((k, _)) = item
+                .as_object()
+                .ok_or_else(|| at("must be an object { week, day, xml }".into()))?
+                .iter()
+                .find(|(k, _)| !["week", "day", "xml"].contains(&k.as_str()))
+            {
+                return Err(at(format!("unknown field `{k}`. Available: week, day, xml")));
+            }
+            let week = opt_u32(item, "week").map_err(at)?.ok_or_else(|| at("`week` is required".into()))?;
+            let day = opt_u32(item, "day").map_err(at)?.ok_or_else(|| at("`day` is required".into()))?;
+            if !(1..=MAX_PLAN_WEEKS).contains(&week) || !(1..=7).contains(&day) {
+                return Err(at(format!("week must be 1 to {MAX_PLAN_WEEKS} and day 1 to 7")));
+            }
+            let xml = req_str(item, "xml").map_err(at)?;
+            let workout = check_workout(&xml).map_err(at)?;
+            if sessions.insert((week, day), (xml, workout)).is_some() {
+                return Err(format!("Week {week} day {day} has two workouts. Give each day one workout."));
+            }
+        }
+        let weeks: std::collections::BTreeSet<u32> = sessions.keys().map(|(w, _)| *w).collect();
+        if weeks.len() < 2 {
+            return Err("A plan spans at least two weeks. For single workouts use add_workout.".into());
+        }
+        if !weeks.iter().copied().eq(1..=weeks.len() as u32) {
+            return Err("Number the weeks from 1 without gaps, so the plan's progress counts every week.".into());
+        }
+        let root = self.ctx.library_root()?;
+        let lib = self.scan()?;
+        let dest = library::inside_root(&root, &name)?;
+        // Case-insensitive too: the folder may move to a case-insensitive disk, and riders read names, not bytes.
+        if dest.symlink_metadata().is_ok() || lib.plans.iter().any(|p| p.id.eq_ignore_ascii_case(&name)) {
+            return Err(format!("`{name}` already exists in the workouts folder. Choose another name."));
+        }
+        let staging = root.join(format!(".plan-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
+        let mut files = vec![];
+        let staged = (|| -> std::io::Result<()> {
+            if let Some(d) = &description {
+                write_new(&staging.join("README.md"), d)?;
+            }
+            for ((week, day), (xml, workout)) in &sessions {
+                let title = crate::builder::filename(&workout.name);
+                let title = if title.trim_matches('_').is_empty() { "Workout".to_string() } else { title };
+                let file = format!("Week{week:02}_Day{day:02}_{title}.zwo");
+                write_new(&staging.join(&file), xml)?;
+                files.push(format!("{name}/{file}"));
+            }
+            crate::publish::publish_new(&staging, &dest)
+        })();
+        if let Err(e) = staged {
+            let _ = std::fs::remove_dir_all(&staging);
+            if dest.symlink_metadata().is_ok() {
+                return Err(format!("`{name}` already exists in the workouts folder. Choose another name."));
+            }
+            return Err(format!("Couldn't save the plan in {}: {e}", root.display()));
+        }
+        let (duration, tss) = sessions.values().fold((0, 0), |(d, t), (_, w)| (d + w.duration, t + zwo::estimate_tss(&w.segments)));
+        Ok(json!({ "plan": name, "weeks": weeks.len(), "workouts": files.len(), "duration": duration, "tss": tss, "files": files }))
     }
 
     /// Queue (or clear) the workout for the next session in the active rider's profile.
@@ -518,6 +616,35 @@ const RIDE_FIELDS: [&str; 12] =
 
 /// Most power a step may ask for, as a fraction of FTP; the same limit as the builder's writer.
 const MAX_POWER: f64 = 5.0;
+
+/// A workout the app can show and ride: size and characters, the app's parser, at least one step
+/// with a duration, power within the builder's limits. Shared by add_workout and create_plan.
+fn check_workout(xml: &str) -> Result<zwo::Workout, String> {
+    if xml.len() as u64 > library::MAX_ZWO_BYTES {
+        return Err(format!("Workout is larger than {} MB", library::MAX_ZWO_BYTES / (1024 * 1024)));
+    }
+    if !crate::builder::valid_xml_text(xml) {
+        return Err("Workout contains characters XML does not allow".into());
+    }
+    let workout = zwo::parse(xml)?;
+    if workout.segments.is_empty() || workout.duration == 0 {
+        return Err(
+            "The workout has no steps with a duration, e.g. <workout><SteadyState Duration=\"600\" Power=\"0.7\"/></workout>".into()
+        );
+    }
+    if workout.segments.iter().any(|s| [s.p0, s.p1].into_iter().flatten().any(|p| !(0.0..=MAX_POWER).contains(&p))) {
+        return Err("Power must be between 0 and 5 (500 % of FTP), e.g. 0.9 for 90 %".into());
+    }
+    Ok(workout)
+}
+
+/// Write a file that must not exist yet, and flush it to disk.
+fn write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
 
 fn pick(from: &Value, keys: &[&str]) -> Value {
     keys.iter().map(|k| ((*k).to_string(), from[*k].clone())).collect()
@@ -737,7 +864,7 @@ mod tests {
         assert!(matches!(ro.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
         assert!(matches!(ro.call("nope", &json!({})), Err(CallError::UnknownTool)));
         let rw = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
-        assert_eq!(rw.catalog().len(), 9);
+        assert_eq!(rw.catalog().len(), 10);
     }
 
     /// The Settings gate is read on every request: a connected assistant loses access or changes
@@ -753,7 +880,7 @@ mod tests {
         assert_eq!(t.catalog().len(), 7);
         assert!(matches!(t.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
         store.set_mcp_access(true, true).unwrap();
-        assert_eq!(t.catalog().len(), 9);
+        assert_eq!(t.catalog().len(), 10);
         assert!(t.call("add_workout", &json!({ "xml": MINI })).is_ok());
         store.set_mcp_access(false, false).unwrap();
         assert!(matches!(t.call("list_plans", &json!({})), Err(CallError::Failed(m)) if m == ACCESS_OFF));
@@ -955,6 +1082,67 @@ mod tests {
             assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder }))).contains("plan"));
         }
         assert_eq!(names(&l.join("base-6wk")).len(), 2);
+    }
+
+    fn session(week: u32, day: u32, title: &str) -> Value {
+        json!({ "week": week, "day": day, "xml": format!(r#"<workout_file><name>{title}</name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#) })
+    }
+
+    #[test]
+    fn create_plan_publishes_a_plan_the_app_lists() {
+        let (d, l) = fixture("plan-new");
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let out = t
+            .call(
+                "create_plan",
+                &json!({
+                    "name": "Marathon Prep 4wk",
+                    "description": "# Marathon prep\nTwo weeks.",
+                    "workouts": [session(2, 1, "Endurance 90"), session(1, 3, "Sweet Spot"), session(1, 1, "Endurance 75")],
+                }),
+            )
+            .unwrap();
+        assert_eq!((out["plan"].as_str(), out["weeks"].as_u64(), out["workouts"].as_u64()), (Some("Marathon Prep 4wk"), Some(2), Some(3)));
+        assert_eq!(out["files"][0], "Marathon Prep 4wk/Week01_Day01_Endurance 75.zwo", "files come in week and day order");
+        let dir = l.join("Marathon Prep 4wk");
+        assert_eq!(
+            names(&dir),
+            ["README.md", "Week01_Day01_Endurance 75.zwo", "Week01_Day03_Sweet Spot.zwo", "Week02_Day01_Endurance 90.zwo"]
+        );
+        let lib = library::Cache::default().read(&l);
+        let plan = lib.plans.iter().find(|p| p.id == "Marathon Prep 4wk").unwrap();
+        assert_eq!((plan.kind, plan.count), ("plan", 3), "the scanner lists it as a plan");
+        assert!(names(&l).iter().all(|n| !n.starts_with(".plan-")), "no staging folder is left");
+        // the new folder is a plan: add_workout keeps out of it
+        assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": "Marathon Prep 4wk" }))).contains("plan"));
+    }
+
+    #[test]
+    fn create_plan_writes_all_or_nothing_and_never_into_an_existing_folder() {
+        let (d, l) = fixture("plan-bad");
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let two = [session(1, 1, "A"), session(2, 1, "B")];
+        let mut bad = |args: Value| failed(t.call("create_plan", &args));
+        assert!(bad(json!({ "name": "base-6wk", "workouts": two })).contains("already exists"));
+        assert!(bad(json!({ "name": "BASE-6WK", "workouts": two })).contains("already exists"), "names clash regardless of case");
+        assert!(bad(json!({ "name": "One", "workouts": [session(1, 1, "A"), session(1, 2, "B")] })).contains("two weeks"));
+        assert!(bad(json!({ "name": "Gap", "workouts": [session(1, 1, "A"), session(3, 1, "B")] })).contains("without gaps"));
+        assert!(bad(json!({ "name": "Twice", "workouts": [session(1, 1, "A"), session(1, 1, "B"), session(2, 1, "C")] }))
+            .contains("two workouts"));
+        assert!(bad(json!({ "name": "Days", "workouts": [session(1, 8, "A"), session(2, 1, "B")] })).contains("day 1 to 7"));
+        assert!(bad(json!({ "name": "Field", "workouts": [{ "week": 1, "day": 1, "xml": MINI, "zone": 2 }, session(2, 1, "B")] }))
+            .contains("`zone`"));
+        let broken = json!({ "week": 2, "day": 1, "xml": "<workout_file><workout/></workout_file>" });
+        assert!(bad(json!({ "name": "Broken", "workouts": [session(1, 1, "A"), broken] })).starts_with("Workout 2:"));
+        for name in ["a/b", ".hidden", "", " padded", "My Workouts", "__proto__"] {
+            assert!(bad(json!({ "name": name, "workouts": two })).contains("plan name"), "{name:?}");
+        }
+        let before = names(&l);
+        assert!(
+            !before.iter().any(|n| ["One", "Gap", "Twice", "Days", "Field", "Broken"].contains(&n.as_str()) || n.starts_with('.')),
+            "{before:?}"
+        );
+        assert_eq!(names(&l.join("base-6wk")).len(), 2, "the existing plan is untouched");
     }
 
     #[test]

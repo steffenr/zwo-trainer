@@ -58,7 +58,7 @@ fn both_binaries_serve_tools_once_allowed() {
     assert_eq!(tool_count(&serve(APP, &["mcp"], &read)), 7, "the app binary serves MCP with `mcp`");
     assert_eq!(tool_count(&serve(DEV, &[], &read)), 7);
     let write = data_dir("write", r#"{"enabled":true,"write":true}"#);
-    assert_eq!(tool_count(&serve(APP, &["mcp"], &write)), 9, "changes allowed: the write tools appear");
+    assert_eq!(tool_count(&serve(APP, &["mcp"], &write)), 10, "changes allowed: the write tools appear");
     let _ = std::fs::remove_dir_all(read);
     let _ = std::fs::remove_dir_all(write);
 }
