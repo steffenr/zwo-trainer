@@ -9,6 +9,8 @@ cd src-tauri
 cargo test --locked
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --features mcp            # with the optional MCP server
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo audit                                   # dependency advisories (cargo install cargo-audit)
 ZWO_TEST_DIR=~/Downloads/zwo cargo test scan_real_library -- --nocapture   # parse a real library
 ```
@@ -38,6 +40,7 @@ node --test scripts/*.test.mjs
 | `i18n.test.mjs` | plurals (French 0 is singular), placeholders, fallback |
 | `battery.test.mjs` · `avatar.test.mjs` · `sound.test.mjs` | device badges, avatar contrast and countdown timing |
 | `workout-row.test.mjs` · `history-page.test.mjs` | workout rows and history pagination |
+| `cargo-manifest.test.mjs` | `cargo tauri dev` starts the app, not the MCP server |
 | `updater-manifest.test.mjs` · `check-knowledge.test.mjs` | release signatures and knowledge navigation |
 
 ## Static checks
@@ -60,6 +63,7 @@ The `scripts/shots/` mock (a `window.__TAURI__` stub with a sample rider and lib
 npx -y playwright install chromium                          # once
 npx -y -p playwright node scripts/shots/planner.mjs         # plan creation, recovery, layouts
 npx -y -p playwright node scripts/shots/plan-ride.mjs       # scheduled tests, progress, trainer targets
+npx -y -p playwright node scripts/shots/queued-ride.mjs     # queued workout: started, not startable, removed
 npx -y -p playwright node scripts/shots/builder.mjs         # builder workflow in en/de/fr
 npx -y -p playwright node scripts/shots/builder-chart.mjs   # gestures and history
 npx -y -p playwright node scripts/shots/builder-reorder.mjs # block ordering and keyboard focus

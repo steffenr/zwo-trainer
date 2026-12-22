@@ -6,13 +6,14 @@ It is a small local program (`zwotrainer-mcp`) that talks to the assistant over 
 
 ## Build it
 
-The binary is not part of the app bundle yet; build it from the source:
+The binary is not part of the app bundle yet; build it from the source, starting in the repository root:
 
 ```sh
+cd src-tauri
 cargo build --release --features mcp --bin zwotrainer-mcp
 ```
 
-The binary is `src-tauri/target/release/zwotrainer-mcp`.
+The binary is `src-tauri/target/release/zwotrainer-mcp`. Start zwoTrainer once before you connect an assistant: the server reads the data the app has saved and never creates any itself.
 
 ## Connect an assistant
 
@@ -69,8 +70,8 @@ With `--allow-write` two more tools appear:
 
 | Tool | What it does |
 |---|---|
-| `add_workout` | Saves a ZWO the assistant wrote into the workouts folder (validated, never overwrites; `folder` defaults to *My Workouts*, e.g. `My Workouts/AI`) |
-| `set_next_workout` | Queues one workout for the next session, or clears the queue |
+| `add_workout` | Saves a ZWO the assistant wrote into the workouts folder (validated, never overwrites; `folder` defaults to *My Workouts*, e.g. `My Workouts/AI`; folders of plans are refused) |
+| `set_next_workout` | Queues one workout for the next session (`file`), or empties the queue (`clear: true`) |
 
 ## Queued workout
 
@@ -78,10 +79,11 @@ The queued workout appears on Home above your plan:
 
 <Shot name="home-queued" alt="Home with the queued workout card above the active plan" />
 
-Start it from there, preview it, or remove it with ✕. Starting it clears the queue.
+Start it from there, preview it, or remove it with ✕. Once its ride opens, the queue is empty, no matter where you started it.
 
 ## Privacy and limits
 
 - The server only reads your local files and talks to the assistant you started. Nothing is sent anywhere else, and `secrets.json` is never read.
-- `add_workout` and `set_next_workout` only exist with `--allow-write`.
+- The assistant sees your ride numbers, but not where ride files are stored or your upload records. If it runs in the cloud, what it reads is sent to its provider.
+- `add_workout` and `set_next_workout` only exist with `--allow-write`. Without it, the server changes nothing on your computer.
 - Use `set_next_workout` while zwoTrainer is closed: the running app keeps the profile in memory and would overwrite the change. `add_workout` is safe while the app runs - the library picks the new file up on its next scan.
