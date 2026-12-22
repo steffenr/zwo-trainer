@@ -286,6 +286,11 @@ impl Cache {
                 }
             }
         }
+        self.read(root)
+    }
+
+    /// `scan` without restoring recovery files: another process may need them for a save in progress.
+    pub fn read(&self, root: &Path) -> Library {
         let mut plans = vec![];
         let mut singles = vec![];
         self.walk(root, Path::new(""), false, &mut plans, &mut singles, &mut HashSet::new());

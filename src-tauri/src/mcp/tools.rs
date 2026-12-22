@@ -24,7 +24,11 @@ impl Tools {
 
     fn scan(&mut self) -> Result<Library, String> {
         let root = self.ctx.library_root()?;
-        Ok(self.cache.scan(&root))
+        let lib = self.cache.read(&root);
+        if !lib.exists {
+            return Err(format!("Workouts folder not found: {}", lib.root));
+        }
+        Ok(lib)
     }
 
     pub fn catalog(&self) -> Vec<Value> {
@@ -103,7 +107,7 @@ impl Tools {
             tools.push(tool(
                 "add_workout",
                 "Save a new ZWO workout into the workouts folder (default 'My Workouts'; pass a folder like \
-                 'My Workouts/AI' to group them). The XML is validated with the app's parser and saved under a \
+                 'My Workouts/AI' to group them, not a plan's folder). The XML is validated with the app's parser and saved under a \
                  free file name - nothing is overwritten. Needs --allow-write.",
                 &json!({
                     "type": "object",
@@ -116,11 +120,14 @@ impl Tools {
             ));
             tools.push(tool(
                 "set_next_workout",
-                "Queue one workout for the next session (shown on Home), or clear the queue by omitting `file`. \
+                "Queue one workout for the next session (shown on Home) with `file`, or empty the queue with `clear`. \
                  Use it while the app is closed: a running app would overwrite the change. Needs --allow-write.",
                 &json!({
                     "type": "object",
-                    "properties": { "file": { "type": "string", "description": "Library-relative workout path; omit to clear" } }
+                    "properties": {
+                        "file": { "type": "string", "description": "Library-relative workout path" },
+                        "clear": { "type": "boolean", "description": "true empties the queue; don't pass `file` then" }
+                    }
                 }),
             ));
         }
@@ -128,6 +135,8 @@ impl Tools {
     }
 
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, CallError> {
+        let Some(spec) = self.catalog().into_iter().find(|t| t["name"] == name) else { return Err(CallError::UnknownTool) };
+        known_args(&spec, args).map_err(CallError::Failed)?;
         let out = match name {
             "list_workouts" => self.list_workouts(args),
             "get_workout" => self.get_workout(args),
@@ -136,8 +145,8 @@ impl Tools {
             "get_rider_profile" => self.get_rider_profile(args),
             "list_rides" => self.list_rides(args),
             "get_ride_summary" => self.get_ride_summary(args),
-            "add_workout" if self.allow_write => self.add_workout(args),
-            "set_next_workout" if self.allow_write => self.set_next_workout(args),
+            "add_workout" => self.add_workout(args),
+            "set_next_workout" => self.set_next_workout(args),
             _ => return Err(CallError::UnknownTool),
         };
         out.map_err(CallError::Failed)
@@ -247,7 +256,7 @@ impl Tools {
         let zones: Vec<f64> = p["settings"]["zones"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
         let active = match p["activePlan"].as_str() {
             Some(id) => {
-                let name = self.scan()?.plans.iter().find(|pl| pl.id == id).map(|pl| pl.name.clone());
+                let name = self.scan().ok().and_then(|l| l.plans.into_iter().find(|pl| pl.id == id)).map(|pl| pl.name);
                 json!({ "id": id, "name": name })
             }
             None => Value::Null,
@@ -255,8 +264,8 @@ impl Tools {
         let tests: Vec<Value> = p["tests"]
             .as_array()
             .map(|a| {
+                // stored newest first
                 a.iter()
-                    .rev()
                     .take(5)
                     .map(|t| {
                         json!({
@@ -279,7 +288,7 @@ impl Tools {
             "tests": tests,
             "activePlan": active,
             "favorites": p["favorites"],
-            "nextWorkout": p["nextWorkout"],
+            "nextWorkout": if p["nextWorkout"]["file"].is_string() { p["nextWorkout"].clone() } else { Value::Null },
         }))
     }
 
@@ -295,13 +304,7 @@ impl Tools {
                     .filter(|h| since.as_ref().is_none_or(|s| h["at"].as_str().is_some_and(|at| at >= s.as_str())))
                     .filter(|h| plan.as_ref().is_none_or(|pl| h["plan"].as_str() == Some(pl.as_str())))
                     .take(limit)
-                    .map(|h| {
-                        json!({
-                            "at": h["at"], "title": h["title"], "plan": h["plan"], "doneDuration": h["doneDuration"],
-                            "avgPower": h["avgPower"], "np": h["np"], "avgHr": h["avgHr"], "maxHr": h["maxHr"],
-                            "avgCadence": h["avgCadence"], "tss": h["tss"], "status": h["status"], "completed": h["completed"],
-                        })
-                    })
+                    .map(|h| pick(h, &RIDE_FIELDS))
                     .collect()
             })
             .unwrap_or_default();
@@ -312,19 +315,23 @@ impl Tools {
         let at = req_str(args, "at")?;
         let p = self.ctx.profile()?;
         let history = p["history"].as_array().cloned().unwrap_or_default();
-        let mut out = history.iter().find(|h| h["at"].as_str() == Some(at.as_str())).cloned().ok_or_else(|| {
+        let ride = history.iter().find(|h| h["at"].as_str() == Some(at.as_str())).ok_or_else(|| {
             let times: Vec<&str> = history.iter().filter_map(|h| h["at"].as_str()).take(10).collect();
             format!("Unknown ride: {at}. Available: {}", times.join(", "))
         })?;
         // The workout it rode, when it is still in the library, and how the TSS compares.
         let mut planned = Value::Null;
         let mut ratio = Value::Null;
-        if let (Some(file), Ok(root)) = (out["file"].as_str(), self.ctx.library_root()) {
+        if let (Some(file), Ok(root)) = (ride["file"].as_str(), self.ctx.library_root()) {
             if let Ok(loaded) = library::load(&root, file) {
                 let tss = zwo::estimate_tss(&loaded.workout.segments);
                 planned = json!({ "duration": loaded.workout.duration, "tss": tss });
-                ratio = compliance(out["tss"].as_f64(), tss);
+                ratio = compliance(ride["tss"].as_f64(), tss);
             }
+        }
+        let mut out = pick(ride, &RIDE_FIELDS);
+        for k in ["file", "startedAt", "planDuration", "kj", "distanceKm"] {
+            out[k] = ride[k].clone();
         }
         out["planned"] = planned;
         out["compliance"] = ratio;
@@ -342,11 +349,26 @@ impl Tools {
             return Err("Workout contains characters XML does not allow".into());
         }
         let workout = zwo::parse(&xml)?;
-        let root = self.ctx.library_root()?;
-        if !root.is_dir() {
-            return Err(format!("Workouts folder not found: {}", root.display()));
+        if workout.segments.is_empty() || workout.duration == 0 {
+            return Err(
+                "The workout has no steps with a duration, e.g. <workout><SteadyState Duration=\"600\" Power=\"0.7\"/></workout>".into()
+            );
         }
+        if workout.segments.iter().any(|s| [s.p0, s.p1].into_iter().flatten().any(|p| !(0.0..=MAX_POWER).contains(&p))) {
+            return Err("Power must be between 0 and 5 (500 % of FTP), e.g. 0.9 for 90 %".into());
+        }
+        let root = self.ctx.library_root()?;
         let dir = library::inside_root(&root, &folder)?;
+        let folder = library::rel_string(std::path::Path::new(&folder));
+        if folder.split('/').any(|part| part.starts_with('.')) {
+            return Err("zwoTrainer doesn't show folders starting with a dot".into());
+        }
+        // Another workout in a plan would change its length and the rider's progress.
+        let (lib, profile) = (self.scan()?, self.ctx.profile()?);
+        let started = |id: &str| profile["activePlan"] == id || profile["plans"][id].is_object();
+        if lib.plans.iter().any(|p| p.id.eq_ignore_ascii_case(&folder) && (p.kind == "plan" || started(&p.id))) {
+            return Err(format!("`{folder}` is a plan. Use another folder, e.g. 'My Workouts/AI'."));
+        }
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = crate::builder::filename(&workout.name);
         let base = if name.trim_matches('_').is_empty() { "ai-workout".to_string() } else { name };
@@ -387,7 +409,11 @@ impl Tools {
 
     /// Queue (or clear) the workout for the next session in the active rider's profile.
     fn set_next_workout(&mut self, args: &Value) -> Result<Value, String> {
-        let file = opt_str(args, "file")?.filter(|f| !f.is_empty());
+        let file = match (opt_str(args, "file")?, opt_bool(args, "clear")?.unwrap_or(false)) {
+            (Some(f), false) => Some(f),
+            (None, true) => None,
+            _ => return Err("Pass either `file`, or `clear: true` to empty the queue".into()),
+        };
         if let Some(f) = &file {
             let lib = self.scan()?;
             let known = lib.singles.iter().any(|w| &w.file == f) || lib.plans.iter().any(|p| p.workouts.iter().any(|w| &w.file == f));
@@ -395,18 +421,11 @@ impl Tools {
                 return Err(format!("Unknown workout: {f}"));
             }
         }
-        let id = self.ctx.profile()?["id"].as_str().ok_or("No rider profile")?.to_string();
-        let next = self.ctx.store().update(|doc| {
-            let p = &mut doc["profiles"][&id];
-            let at = crate::state::now_iso();
-            p["nextWorkout"] = match &file {
-                Some(f) => json!({ "file": f, "at": &at }),
-                None => Value::Null,
-            };
-            p["updatedAt"] = json!(at);
-            Ok(p["nextWorkout"].clone())
-        })?;
-        Ok(json!({ "nextWorkout": next }))
+        // `updatedAt` stays: it would make every setting of this copy win the next sync. The queue
+        // has its own time for that (sync::merge), also when it is emptied.
+        let next = json!({ "file": file, "at": crate::state::now_iso() });
+        self.ctx.update_profile(|p| p["nextWorkout"] = next.clone())?;
+        Ok(json!({ "nextWorkout": if file.is_some() { next } else { Value::Null } }))
     }
 
     fn get_plan_progress(&mut self, args: &Value) -> Result<Value, String> {
@@ -453,6 +472,29 @@ impl Handler for Tools {
 
     fn call(&mut self, name: &str, args: Value) -> Result<Value, CallError> {
         Tools::call(self, name, &args)
+    }
+}
+
+/// What the assistant sees of a ride. History entries also hold local paths and upload records.
+const RIDE_FIELDS: [&str; 12] =
+    ["at", "title", "plan", "doneDuration", "avgPower", "np", "avgHr", "maxHr", "avgCadence", "tss", "status", "completed"];
+
+/// Most power a step may ask for, as a fraction of FTP; the same limit as the builder's writer.
+const MAX_POWER: f64 = 5.0;
+
+fn pick(from: &Value, keys: &[&str]) -> Value {
+    keys.iter().map(|k| ((*k).to_string(), from[*k].clone())).collect()
+}
+
+/// Reject argument names the tool doesn't have: ignoring a typo would run it with a default instead.
+fn known_args(spec: &Value, args: &Value) -> Result<(), String> {
+    let known = spec["inputSchema"]["properties"].as_object().expect("every tool has properties");
+    match args.as_object().into_iter().flatten().find(|(k, _)| !known.contains_key(*k)) {
+        Some((k, _)) => {
+            let names: Vec<&str> = known.keys().map(String::as_str).collect();
+            Err(format!("Unknown argument `{k}`. Available: {}", names.join(", ")))
+        }
+        None => Ok(()),
     }
 }
 
@@ -692,10 +734,11 @@ mod tests {
         assert!(r["nextWorkout"]["at"].as_str().unwrap().len() > 10);
         let saved = crate::state::Store::new(&d).active_profile();
         assert_eq!(saved["nextWorkout"]["file"], F_A);
-        // The profile's timestamp follows the queue, so profile sync carries it.
-        assert_eq!(saved["updatedAt"], saved["nextWorkout"]["at"]);
-        let r = t.call("set_next_workout", &json!({})).unwrap();
+        let r = t.call("set_next_workout", &json!({ "clear": true })).unwrap();
         assert_eq!(r["nextWorkout"], Value::Null);
+        assert_eq!(t.call("get_rider_profile", &json!({})).unwrap()["nextWorkout"], Value::Null);
+        // The time of clearing stays, so sync doesn't bring the workout back.
+        assert!(crate::state::Store::new(&d).active_profile()["nextWorkout"]["at"].is_string());
         assert!(
             matches!(t.call("set_next_workout", &json!({ "file": "nope.zwo" })), Err(CallError::Failed(ref m)) if m.contains("nope.zwo"))
         );
@@ -729,6 +772,151 @@ mod tests {
         assert_eq!(compliance(Some(0.0), 100), Value::Null);
         assert_eq!(compliance(Some(50.0), 0), Value::Null);
         assert_eq!(compliance(Some(62.0), 100).as_f64(), Some(62.0));
+    }
+
+    fn failed(r: Result<Value, CallError>) -> String {
+        match r {
+            Err(CallError::Failed(m)) => m,
+            other => panic!("expected a tool error, got {other:?}"),
+        }
+    }
+
+    /// Change the fixture's rider in state.json.
+    fn edit_rider(data: &std::path::Path, f: impl FnOnce(&mut Value)) {
+        let path = data.join("state.json");
+        let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        f(&mut doc["profiles"]["p_a"]);
+        std::fs::write(path, doc.to_string()).unwrap();
+    }
+
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn rider_profile_has_the_latest_five_tests() {
+        let (d, _l) = fixture("latest-tests");
+        // Newest first, as the app stores them.
+        edit_rider(&d, |p| {
+            p["tests"] = (1..=7).rev().map(|n| json!({ "at": format!("2026-0{n}-01T00:00:00Z"), "ftp": 200 + n })).collect()
+        });
+        let p = tools(d).call("get_rider_profile", &json!({})).unwrap();
+        let ftps: Vec<i64> = p["tests"].as_array().unwrap().iter().map(|t| t["ftp"].as_i64().unwrap()).collect();
+        assert_eq!(ftps, [207, 206, 205, 204, 203]);
+    }
+
+    #[test]
+    fn missing_data_is_an_error_and_creates_nothing() {
+        let d = tmp("missing-data");
+        failed(tools(d.clone()).call("get_rider_profile", &json!({})));
+        failed(Tools::new(Context::new(d.clone(), None, None), true).call("set_next_workout", &json!({ "clear": true })));
+        assert!(!d.exists());
+    }
+
+    #[test]
+    fn damaged_data_is_an_error_and_stays_in_place() {
+        let d = tmp("damaged-data");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("state.json"), "{ broken").unwrap();
+        failed(tools(d.clone()).call("get_rider_profile", &json!({})));
+        assert_eq!(names(&d), ["state.json"]);
+        assert_eq!(std::fs::read_to_string(d.join("state.json")).unwrap(), "{ broken");
+    }
+
+    #[test]
+    fn missing_workouts_folder_is_an_error() {
+        let (d, l) = fixture("missing-lib");
+        std::fs::remove_dir_all(&l).unwrap();
+        let mut t = tools(d);
+        assert!(failed(t.call("list_workouts", &json!({}))).contains("not found"));
+        // The rider's numbers don't depend on the folder.
+        assert_eq!(t.call("get_rider_profile", &json!({})).unwrap()["ftp"], 250.0);
+    }
+
+    #[test]
+    fn listing_leaves_recovery_files_to_the_app() {
+        let (d, l) = fixture("recovery");
+        let dir = l.join("My Workouts");
+        std::fs::create_dir_all(&dir).unwrap();
+        // The app holds the original here while it saves an edit.
+        let recovery = format!(".{}.recovery", uuid::Uuid::new_v4());
+        std::fs::write(dir.join(&recovery), MINI).unwrap();
+        tools(d).call("list_workouts", &json!({})).unwrap();
+        assert_eq!(names(&dir), [recovery]);
+    }
+
+    #[test]
+    fn ride_summary_leaves_out_paths_and_uploads() {
+        let (d, _l) = fixture("ride-fields");
+        edit_rider(&d, |p| {
+            p["history"][0]["fitPath"] = json!("/Users/lena/activities/a.fit");
+            p["history"][0]["garmin"] = json!({ "activityId": 1 });
+            p["history"][0]["kj"] = json!(486);
+        });
+        let r = tools(d).call("get_ride_summary", &json!({ "at": "2026-01-05T10:00:00Z" })).unwrap();
+        assert!(r.get("fitPath").is_none() && r.get("garmin").is_none(), "{r}");
+        assert_eq!(r["file"], F_SOLO);
+        assert_eq!(r["kj"], 486);
+    }
+
+    #[test]
+    fn add_workout_rejects_workouts_nobody_can_ride() {
+        let (d, l) = fixture("unrideable");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        for body in [
+            "",
+            "<workout></workout>",
+            r#"<workout><Steady Duration="600" Power="0.7"/></workout>"#,
+            r#"<workout><SteadyState Duration="0" Power="0.7"/></workout>"#,
+            r#"<workout><SteadyState Duration="600" Power="900"/></workout>"#,
+        ] {
+            failed(t.call("add_workout", &json!({ "xml": format!("<workout_file><name>x</name>{body}</workout_file>") })));
+        }
+        assert!(!l.join("My Workouts").exists());
+    }
+
+    #[test]
+    fn add_workout_rejects_hidden_folders() {
+        let (d, l) = fixture("hidden");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        for folder in [".ai", "My Workouts/.drafts"] {
+            failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder })));
+        }
+        assert!(!l.join(".ai").exists() && !l.join("My Workouts").exists());
+    }
+
+    #[test]
+    fn add_workout_keeps_out_of_plans() {
+        let (d, l) = fixture("into-plan");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        for folder in ["base-6wk", "base-6wk/"] {
+            assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder }))).contains("plan"));
+        }
+        assert_eq!(names(&l.join("base-6wk")).len(), 2);
+    }
+
+    #[test]
+    fn a_mistyped_call_keeps_the_queue() {
+        let (d, _l) = fixture("mistyped");
+        let mut t = Tools::new(Context::new(d, None, None), true);
+        t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
+        for args in
+            [json!({ "workout": F_B }), json!({}), json!({ "file": "" }), json!({ "file": F_B, "clear": true }), json!({ "clear": false })]
+        {
+            failed(t.call("set_next_workout", &args));
+        }
+        assert!(failed(t.call("list_workouts", &json!({ "text": "a" }))).contains("text"));
+        assert_eq!(t.call("get_rider_profile", &json!({})).unwrap()["nextWorkout"]["file"], F_A);
+    }
+
+    #[test]
+    fn queueing_does_not_make_the_whole_profile_newer() {
+        let (d, _l) = fixture("queue-ts");
+        let mut t = Tools::new(Context::new(d.clone(), None, None), true);
+        t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
+        assert_eq!(crate::state::Store::new(&d).active_profile()["updatedAt"], "2020-01-01T00:00:00Z");
     }
 
     #[test]

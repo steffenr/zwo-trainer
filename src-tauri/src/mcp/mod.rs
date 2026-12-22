@@ -26,16 +26,18 @@ impl Context {
         Self { data_dir, workouts, profile }
     }
 
-    pub fn store(&self) -> state::Store {
+    fn store(&self) -> state::Store {
         state::Store::new(&self.data_dir)
     }
 
     /// The rider chosen with `--profile`, otherwise the active one.
     pub fn profile(&self) -> Result<Value, String> {
-        match &self.profile {
-            Some(p) => self.store().profile(p),
-            None => Ok(self.store().active_profile()),
-        }
+        self.store().profile(self.profile.as_deref())
+    }
+
+    /// Change the same rider's profile.
+    pub fn update_profile(&self, f: impl FnOnce(&mut Value)) -> Result<(), String> {
+        self.store().update_existing(self.profile.as_deref(), f)
     }
 
     /// `--workouts-dir`, else the rider's `settings.zwoDir`, else the default folder.
@@ -70,13 +72,15 @@ pub enum Invocation {
 pub fn parse_args(args: &[String]) -> Result<Invocation, String> {
     let mut out = Args { data_dir: state::default_data_dir(), workouts: None, profile: None, allow_write: false };
     let mut it = args.iter();
+    // MCP clients start the server without a shell, so `~` arrives as it is.
+    let folder = |v: Option<&String>, flag: &str| v.map(|d| state::expand(d)).ok_or(format!("{flag} needs a folder"));
     while let Some(a) = it.next() {
         match a.as_str() {
             "--help" | "-h" => return Ok(Invocation::Help),
             "--version" => return Ok(Invocation::Version),
             "--allow-write" => out.allow_write = true,
-            "--data-dir" => out.data_dir = PathBuf::from(it.next().ok_or("--data-dir needs a folder")?),
-            "--workouts-dir" => out.workouts = Some(PathBuf::from(it.next().ok_or("--workouts-dir needs a folder")?)),
+            "--data-dir" => out.data_dir = folder(it.next(), a)?,
+            "--workouts-dir" => out.workouts = Some(folder(it.next(), a)?),
             "--profile" => out.profile = Some(it.next().ok_or("--profile needs a rider id or name")?.clone()),
             other => return Err(format!("Unknown option: {other}")),
         }
@@ -134,6 +138,16 @@ mod tests {
         assert!(matches!(parse_args(&["--version".into()]).ok().unwrap(), Invocation::Version));
         assert!(parse_args(&["--nope".into()]).unwrap_err().contains("--nope"));
         assert!(parse_args(&["--profile".into()]).unwrap_err().contains("--profile"));
+    }
+
+    #[test]
+    fn folders_expand_the_home_directory() {
+        // MCP clients start the server without a shell, so `~` arrives as it is.
+        let home = dirs::home_dir().unwrap();
+        let v = ["--workouts-dir", "~/zwo", "--data-dir", "~/data"].map(String::from);
+        let Ok(Invocation::Run(a)) = parse_args(&v) else { panic!("run expected") };
+        assert_eq!(a.workouts, Some(home.join("zwo")));
+        assert_eq!(a.data_dir, home.join("data"));
     }
 
     #[test]

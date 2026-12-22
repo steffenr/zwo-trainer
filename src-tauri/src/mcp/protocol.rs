@@ -132,7 +132,11 @@ fn handle(line: &str, handler: &mut dyn Handler) -> Option<Value> {
 
 fn call(handler: &mut dyn Handler, params: &Value) -> Result<Value, RpcError> {
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("tools/call needs a tool name"))?;
-    let args = params.get("arguments").cloned().unwrap_or(json!({}));
+    let args = match params.get("arguments") {
+        None | Some(Value::Null) => json!({}),
+        Some(a) if a.is_object() => a.clone(),
+        Some(_) => return Err(RpcError::invalid_params("`arguments` must be an object")),
+    };
     match handler.call(name, args) {
         Ok(v) => Ok(json!({ "content": [{ "type": "text", "text": v.to_string() }] })),
         Err(CallError::Failed(m)) => Ok(json!({ "content": [{ "type": "text", "text": m }], "isError": true })),
@@ -246,6 +250,16 @@ mod tests {
         let r = one(r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nope"}}"#);
         assert_eq!(r["error"]["code"], -32602);
         assert!(r["error"]["message"].as_str().unwrap().contains("nope"));
+    }
+
+    #[test]
+    fn arguments_must_be_an_object() {
+        for args in [r#""{\"a\":1}""#, "[1]", "5"] {
+            let line = format!(r#"{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"echo","arguments":{args}}}}}"#);
+            assert_eq!(one(&line)["error"]["code"], -32602, "{args}");
+        }
+        let r = one(r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":null}}"#);
+        assert_eq!(r["result"]["content"][0]["text"], "{}");
     }
 
     #[test]
