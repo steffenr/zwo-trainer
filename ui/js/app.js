@@ -35,6 +35,8 @@ import { autoConnect, onButton, onSensor, setBattery, setDev, devicesTitle, devi
 import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
 import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
+import { cancelAutomaticPhotos } from './garmin-choice.js';
+import { watchPhotos } from './garmin-photo.js';
 import { initUpdates } from './updates.js';
 import { detachDraft } from './builder/drafts.js';
 
@@ -49,7 +51,17 @@ const api = {
   appState: () => invoke('app_state'),
   library: () => invoke('scan_library'),
   workout: (file) => invoke('load_workout', { file }),
-  saveState: () => { indexHistory(); return invoke('save_profile', { profile: state }).then((r) => { scheduleSync(); return r; }).catch((e) => toast(t('couldNotSave', { e }))); },
+  saveState: async (profile = state) => {
+    indexHistory();
+    try {
+      await invoke('save_profile', { profile });
+      scheduleSync();
+      return true;
+    } catch (e) {
+      toast(t('couldNotSave', { e }));
+      return false;
+    }
+  },
 };
 
 // ------------------------------------------------------------------ boot
@@ -84,6 +96,7 @@ async function boot() {
   await loadLibrary();
   refreshServices();
   autoConnect();
+  watchPhotos();
   initUpdates();
   if (params.get('sim') === '1') { trainer.startSim(); hrm.startSim(); }
 }
@@ -92,6 +105,8 @@ async function boot() {
 function applyAppState(a) {
   if (a.sync !== undefined) setSyncCfg(a.sync || {});
   setProfiles(a.profiles);
+  const garmin = a.profile.settings.garmin;
+  if (state?.id !== a.profile.id || garmin?.mode === 'off' || garmin?.autoImage === false) cancelAutomaticPhotos();
   setState(a.profile);
   indexHistory();
   applyTheme();

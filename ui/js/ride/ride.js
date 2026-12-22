@@ -15,7 +15,7 @@ import { gearTable, virtualSpeed, targetWatts } from '../vshift.js';
 import { protocolById, plannedProtocol, isTestWorkout, classifyTest, prepareTestWorkout } from '../tests.js';
 import { t, pct } from '../i18n/index.js';
 import { endChoices } from './end.js';
-import { recordingFill } from './recording.js';
+import { recordingFill, recordedStep } from './recording.js';
 import { loadSounds, countdown } from '../sound.js';
 import { html, tHtml, tText, mount } from '../html.js';
 import { IC } from '../components/icons.js';
@@ -134,6 +134,7 @@ class Ride {
     this.running = false;
     this.started = false;
     this.intensity = 100;
+    this.intensityChanges = [];
     this.samples = [];
     this.lastSec = -1;
     this.segIdx = -1;
@@ -454,6 +455,11 @@ class Ride {
   /** Intensity ± in % (controller, keys, buttons); scales every target until the end of the ride. */
   adjust(d) {
     const old = this.intensity;
+    // A throttled tick can still owe samples from before this adjustment.
+    if (this.running) {
+      const until = this.t + (performance.now() - this.last) * SPEED / 1000;
+      this.intensityChanges.push({ until, multiplier: this.mult() });
+    }
     this.intensity = Math.max(50, Math.min(150, this.intensity + d));
     this.drive(); this.render(true);
     if (this.intensity !== old && motionOK()) restartAnim($('#int-val'), this.intensity > old ? 'roll-up' : 'roll-down', ['roll-up', 'roll-down']);
@@ -480,6 +486,7 @@ class Ride {
   /** Jump to a time in the workout. Callers go through go(), which applies the FTP-test rules (no skipping inside a measured effort). */
   seek(to) {
     this.t = Math.max(0, Math.min(this.w.duration - 0.01, to));
+    this.intensityChanges.length = 0;
     this.lastSec = Math.floor(this.t) - 1; // record from where the jump lands, never the skipped seconds
     this.beeped.clear();
     this.drive(); this.render(true);
@@ -514,6 +521,7 @@ class Ride {
     if (this.ending) return;
     if (!this.started) { this.started = true; this.startedAt = new Date(); $('#ready')?.remove(); }
     this.running = !this.running;
+    this.intensityChanges.length = 0;
     this.autoPaused = !this.running && auto;
     this.idleFor = 0; this.pedalFor = 0;
     if (this.running) trainer.resume();
@@ -593,13 +601,15 @@ class Ride {
       if (fill) {
         this.lastSec = fill.sec;
         for (let ts = fill.from; ts <= fill.sec; ts++) {
-          const i = Math.max(0, segmentAt(this.w.segments, Math.min(ts, this.w.duration - 0.01)));
+          const multiplier = this.intensityChanges.find((change) => ts < change.until)?.multiplier ?? this.mult();
+          const step = recordedStep(this.w, ts, multiplier, ftp());
           const wall = fill.nowWall - (fill.sec - ts) * 1000;
-          this.samples.push({ t: ts, p: fresh('power'), c: fresh('cadence'), hr: fresh('hr'), v: this.vsSpeed ?? fresh('speed'), tp: this.targetW, seg: i, measure: this.w.segments[i]?.measure, wall });
-          const tag = this.w.segments[i]?.measure;
+          this.samples.push({ t: ts, p: fresh('power'), c: fresh('cadence'), hr: fresh('hr'), v: this.vsSpeed ?? fresh('speed'), ...step, wall });
+          const tag = step.measure;
           if (tag) { const acc = ((this.effAcc ||= {})[tag] ||= { sum: 0, n: 0 }); acc.sum += this.samples[this.samples.length - 1].p || 0; acc.n++; }
         }
       }
+      this.intensityChanges.length = 0;
       if (this.t >= this.w.duration) return this.finish(true);
       // ramp tests end by themselves once the rider can no longer hold the target
       const cs = this.w.segments[this.segIdx];

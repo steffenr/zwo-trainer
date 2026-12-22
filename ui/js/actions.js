@@ -4,8 +4,9 @@
 // folders to the trash.
 //
 // Import cycles with app.js (api, route, setMode …) and with the views (they bind their actions here, and
-// actions open the preview or redraw the history). Safe because nothing from those modules is used while
+// actions open the preview or update a history row). Safe because nothing from those modules is used while
 // this module is evaluated: VIEW_ACTIONS only holds functions that run on a click.
+import { photoActions } from './garmin-photo.js';
 import { saveRecipe } from './builder/plans.js';
 import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
@@ -17,7 +18,7 @@ import {
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
 import { favs, isFav, fileInPlan } from './views/parts.js';
 import { wf, openPreview } from './views/library.js';
-import { renderHistory } from './views/history.js';
+import { refreshGarminHistory, refreshServiceHistory, historyPhotoPermission } from './views/history.js';
 import { uploadToService, manualImport, exportFit, garminImport, uploadToGarmin } from './connections.js';
 import { startRide } from './ride/ride.js';
 
@@ -98,17 +99,24 @@ const VIEW_ACTIONS = {
   'h-fit': (el) => exportFit(historyOf(el).fitPath),
   'h-svc-man': (el) => manualImport(el.dataset.id, historyOf(el).fitPath),
   'h-svc': async (el) => {
+    const h = historyOf(el);
     toast(t('uploading'));
-    try { await uploadToService(historyOf(el), el.dataset.id); toast(t('uploaded')); } catch (err) { toast(String(err.message || err)); }
-    refreshView();
+    try { await uploadToService(h, el.dataset.id); toast(t('uploaded')); } catch (err) { toast(String(err.message || err)); }
+    refreshServiceHistory(h);
   },
   'h-garmin': async (el) => {
     const h = historyOf(el);
+    el.disabled = true;
     const g = await invoke('garmin_status').catch(() => ({}));
-    if (!g.connected) return garminImport(h.fitPath);
-    el.disabled = true; el.textContent = t('uploading');
-    await uploadToGarmin(h).catch((err) => toast(String(err)));
-    renderHistory();
+    if (!el.isConnected || h.garmin?.url) return;
+    if (!g.connected) {
+      el.disabled = false;
+      return garminImport(h.fitPath);
+    }
+    el.textContent = t('uploading');
+    const riderId = state.id;
+    await uploadToGarmin(h, historyPhotoPermission(h)).catch((err) => toast(String(err)));
+    refreshGarminHistory(riderId, h);
   },
 };
 
@@ -130,7 +138,7 @@ function bindActions(root, handlers = {}) {
   root.onclick = async (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || !root.contains(el)) return;
-    const fn = handlers[el.dataset.act] ?? VIEW_ACTIONS[el.dataset.act];
+    const fn = handlers[el.dataset.act] ?? VIEW_ACTIONS[el.dataset.act] ?? photoActions[el.dataset.act];
     if (!fn) return;
     if (el.matches('a, button')) e.preventDefault();   // links have no real href target; buttons may sit in forms
     e.stopPropagation();

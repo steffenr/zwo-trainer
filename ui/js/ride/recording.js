@@ -1,6 +1,5 @@
-// Pure timing of the Ride's 1 Hz recording fill: which whole seconds one tick records and at what wall
-// time. No DOM and no imports, so node can test it (scripts/ride-recording.test.mjs). Ride.tick keeps the
-// samples themselves (power, cadence, segment, effort sums).
+// Ride.tick owns sensor readings and effort sums. Record each step against its own workout second.
+import { powerAt, segmentAt } from '../zwo.js';
 
 /**
  * The seconds one tick records. `lastSec` is the last recorded second, `sampleCount` the samples recorded
@@ -19,4 +18,13 @@ export function recordingFill({ t, lastSec, sampleCount, startedAt, speed = 1, n
   // wall time per sample: one second apart, ending at now (real time; fast-forward spaces them 1 s)
   const nowWall = speed > 1 ? startedAt + (sampleCount + sec - from) * 1000 : now;
   return { sec, from, nowWall };
+}
+
+/** Capture the target now, before a seek, intensity change or shortened ramp can rewrite it.
+ * Keep fractional watts so rounding to a trainer command cannot change the target's zone. */
+export function recordedStep(workout, ts, multiplier, ftp) {
+  const seg = Math.max(0, segmentAt(workout.segments, Math.min(ts, workout.duration - 0.01)));
+  const step = workout.segments[seg];
+  const power = step.erg === false ? null : powerAt(step, ts - step.start);
+  return { seg, measure: step.measure, tp: power === null ? null : power * multiplier * ftp };
 }

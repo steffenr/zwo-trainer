@@ -80,6 +80,22 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 - Third-party colours appear only on that service's own control: Garmin `#1d1d1f` (button and logo tile flip to light in dark mode via `--garmin-bg` / `--garmin-ink`). The favourite star uses `--star`.
 - Avatar colours (user choice): `#338cff #59bf59 #ff6639 #b47cff #00a3c4 #e0a800 #ff4d8d #7f7f7f` or any custom colour.
 
+### Workout summary image
+
+In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full portrait inside the preview dialog and restore focus to the originating button when it closes.
+
+In the small completion dialog, reserve 96 × 120 px for the thumbnail below the statistics. Make the thumbnail a button and place **Preview** and **Save PNG** beside it. In the shared preview, place **Back** and **Save PNG** below the image and keep save feedback near the buttons. Show progress or a retry in the same row. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
+
+In Garmin Connect settings, put one checkbox beneath the connected upload selector. Explain the image contents beside the first-use actions **Disable** and **Keep enabled**. In the summary, keep that choice above the short-ride question. Name the photo in the question only when included and announce changes to the remaining destinations. Let both sets of buttons wrap independently.
+
+Keep the photo action and outcome below Garmin’s activity status in the ride summary and history. Wrap long translated actions. Show progress inline and leave the FIT result visible.
+
+Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
+
+The profile takes about half the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. With targets alone, place the localized no-power note beneath the profile. Leave out axes, legend, grid and secondary bars.
+
+Place large duration, average power in W and TSS values above localized labels. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
+
 ## Typography
 
 | Role | Font | Size / weight |
@@ -271,7 +287,7 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
   1. live in a "⋯" menu or a secondary position;
   2. are labelled with a trailing "…";
   3. open `confirmDialog` with a clear consequence and a red confirm button.
-  Deleting files always uses the system Trash (Recycle Bin on Windows).
+  Deleting user-managed workouts and folders uses the system Trash (Recycle Bin on Windows). Deleting a rider permanently removes generated files kept inside the profile, including workout images. Leave exported copies alone.
 - **Locked items** (later plan workouts) show 🔒 and are not clickable; explain in the tooltip.
 - **Feedback:** use a toast for background results (saved, synced, uploaded), the ride hint for actions during a ride, and inline status inside the related control (upload spinners and ✓ in the ride summary and history). The update card is the one exception that stays until the rider acts, and it never appears during a ride.
 - **Motion:** 150 ms for hover/border/opacity, 200 ms for hint and popover fades, and `.4s` for gauge arcs. No bounces and no animation during ERG-critical moments. Any new decorative animation must be disabled under `prefers-reduced-motion`.

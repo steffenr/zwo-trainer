@@ -9,7 +9,7 @@ Set it up under **Settings → Connections → Profile sync**.
 | Question | Answer |
 |---|---|
 | What's synced? | All riders: avatar, FTP and zones, weight, settings, plan progress, favourites, ride history, FTP tests and the FIT files. |
-| What isn't? | Paired devices, the workouts folder, the Garmin FIT folder, sign-ins and API keys, update settings, compact-window size, builder and planner drafts. |
+| What isn't? | Workout images, paired devices, the workouts folder, the Garmin FIT folder, sign-ins and API keys, update settings, compact-window size, builder and planner drafts. |
 | Does it sync the workouts? | No. Put your workouts folder in a synced folder yourself if you want that. |
 | It says "waiting for iCloud downloads" | iCloud hasn't downloaded some files yet. zwoTrainer asks it to and tries again next time; those riders are left alone until then. |
 | When does it run? | At launch, about 4 s after a change, on window focus (if the last sync is over a minute old), every 5 minutes, and with **Sync now**. Never during a ride. |
@@ -35,6 +35,15 @@ zwoTrainer/
 
 Only rider files and real FIT files are picked up. Conflict copies such as `p_… (1).json`, and anything else left in the folder, are ignored, so nothing unexpected ends up in your ride history or gets uploaded.
 
+## Upload a ride and its photo from different computers
+
+1. Save your ride on the recording computer. Sync both computers so the ride and its FIT files appear in [History](/guide/history) on the other computer. The image stays on the recording computer.
+2. On the other computer, sign in to [Garmin Connect](/connections/garmin) and select **Garmin** beside the ride. Wait for **Garmin activity verified**. If needed, use **Check activity again** on this computer.
+3. Sync back to the recording computer. Sign in to the same Garmin account and select **Attach photo to Garmin** in History. zwoTrainer checks the account, activity owner, sport, start time and recorded duration before sending the photo. The FIT only needs one upload.
+4. After the next sync, both computers show **Garmin photo attached**. Only the recording computer shows **Image**.
+
+Sync shares the ride and account IDs, the verified Garmin activity ID, how it was verified and the successful photo receipt (image ID and time). The PNG, failed or pending attempts and temporary photo links stay out of the sync folder. Sync never starts an upload.
+
 ## How conflicts are resolved
 
 ```mermaid
@@ -52,6 +61,8 @@ The rules are predictable and never bring back what you deleted:
 
 - **The newer copy of a rider wins** for what it owns: name, avatar, settings and favourites.
 - **Ride history and FTP tests** are merged from both sides; nothing ridden is lost.
+- **Automatic Garmin photos** follow your most recent explicit choice, even if a different setting changed later. If two choices have the same timestamp, disabling wins.
+- **Garmin confirmations** survive newer edits to the same ride. If the computers disagree about the account or activity before you attach a photo, syncing again cannot resolve the conflict. On the computer that uploaded the FIT, sign in to the original Garmin account and choose **Check activity again**. Sync both computers after verification.
 - **Plan progress** merges per workout; the later mark wins. Unmarking a workout on one computer can therefore come back from the other; losing a ridden workout would be worse.
 - **Personal bests** merge per duration; the higher one wins.
 - **An applied FTP test** that the other side hasn't seen brings its FTP along, even if the other computer saved something unrelated later.

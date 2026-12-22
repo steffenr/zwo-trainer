@@ -5,15 +5,20 @@
 //
 // Import cycle with app.js (api.saveState). Safe because nothing from app.js is used while this module is
 // evaluated, only inside functions that run after boot.
+import { photoRequest, takePhotoPermission } from './garmin-choice.js';
+import { refreshPhoto, sendPhoto } from './garmin-photo.js';
+import { newRideId } from './ride/id.js';
 import { invoke } from './ble.js';
+import { garminVerification } from './components/list.js';
+import { mount } from './html.js';
 import { t } from './i18n/index.js';
-import { state, planById, workoutInfo, toast } from './core.js';
+import { $, ride, state, planById, workoutInfo, toast, announce } from './core.js';
 import { api } from './app.js';
 import { showWeekDay } from './views/parts.js';
 
 export {
   svcCache, setSvcCache, SVC_LOGO, refreshServices, svcMode, svcRoute, syncMode, uploadToService, manualImport,
-  exportFit, garminImport, uploadToGarmin,
+  exportFit, garminImport, uploadToGarmin, garminUploading, checkGarminActivity,
 };
 
 // ------------------------------------------------------------------ other platforms (Intervals.icu automatic, COROS manual import)
@@ -87,16 +92,85 @@ function rideMeta(h) {
 /** Ride start (unix seconds) — lets Garmin uploads find the activity while it's processing. */
 const rideStart = (h) => Math.round((h.startedAt ? Date.parse(h.startedAt) : Date.parse(h.at) - (h.doneDuration || 0) * 1000) / 1000);
 
-/** Upload a history entry to Garmin Connect; updates the entry in place and saves. */
-async function uploadToGarmin(h) {
-  try {
-    const r = await invoke('garmin_upload', { path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
-    h.garmin = { activityId: r.activityId, url: r.url, at: new Date().toISOString() };
-    await api.saveState();
-    return r;
-  } catch (e) {
-    h.garmin = { error: String(e) };
-    await api.saveState();
-    throw e;
+// Uploads outlive the summary. A second request for the same ride shares the first result.
+const garminUploads = new Map();
+const uploadKey = (h) => `${state.id}/${h.rideId}`;
+const garminUploading = (h) => garminUploads.has(uploadKey(h));
+
+async function uploadToGarmin(h, photoPermission) {
+  const legacy = !h.rideId;
+  if (legacy) h.rideId = newRideId();
+  const key = uploadKey(h);
+  if (!garminUploads.has(key)) {
+    garminUploads.set(key, sendGarminFit(h, legacy, photoPermission).finally(() => garminUploads.delete(key)));
   }
+  return garminUploads.get(key);
+}
+
+// A sync may replace all history objects while a transfer is running.
+function currentRide(riderId, rideId) {
+  return state.id === riderId && state.history.find(h => h.rideId === rideId);
+}
+
+async function followGarminFit(riderId, rideId, at) {
+  if (!await takePhotoPermission(rideId, at)) return;
+  const current = currentRide(riderId, rideId)?.garmin;
+  if (current?.at === at && current?.verification?.status === 'verified') await sendPhoto(riderId, rideId, true);
+}
+
+async function sendGarminFit(h, legacy, photoPermission) {
+  const riderId = state.id;
+  const { rideId } = h;
+  const rememberRequest = photoRequest(rideId, photoPermission);
+  try {
+    // Rust resolves uploads against saved history, including rides recorded before UUIDs.
+    if (legacy && !await api.saveState()) throw Error(t('uploadFailed'));
+    const result = await invoke('garmin_upload', { rideId, path: h.fitPath, ...rideMeta(h), start: rideStart(h) });
+    h.garmin = { at: new Date().toISOString(), ...result };
+    return result;
+  } catch (e) {
+    if (!h.garmin?.url) h.garmin = { error: String(e) };
+    throw e;
+  } finally {
+    const current = currentRide(riderId, rideId);
+    if (current && (current === h || !current.garmin?.url || current.garmin.at === h.garmin.at)) {
+      current.garmin = h.garmin;
+      const saved = await api.saveState();
+      const status = h.garmin.verification?.status;
+      if (saved && (status === 'verified' || status === 'pending')) {
+        rememberRequest(h.garmin.at);
+        if (status === 'verified') followGarminFit(riderId, rideId, h.garmin.at);
+      }
+      if (state.id === riderId) refreshPhoto(current);
+    }
+  }
+}
+
+async function checkGarminActivity(el, h) {
+  if (el.getAttribute('aria-disabled') === 'true') return;
+  el.setAttribute('aria-disabled', 'true');
+  el.textContent = t('garminChecking');
+  const riderId = state.id, { rideId } = h, { at } = h.garmin;
+  let verification;
+  try {
+    verification = await invoke('garmin_check_activity', { rideId });
+  } catch {
+    verification = { status: 'unresolved' };
+  }
+  h = currentRide(riderId, rideId);
+  if (!h?.garmin || h.garmin.at !== at) return;
+  h.garmin.verification = verification;
+  if (await api.saveState() && verification.status === 'verified' && state.id === riderId) {
+    followGarminFit(riderId, rideId, at);
+  }
+  const i = state.history.indexOf(h);
+  if (i < 0 || (ride && !ride.ending)) return;
+  refreshPhoto(h);
+  // The summary may have closed or the rider may have reopened History during the check.
+  const host = ride ? el.closest('dialog[open] [data-garmin-verification]') : $(`#h-list [data-garmin-verification="${i}"]`);
+  if (!host) return;
+  const focused = host.contains(document.activeElement);
+  mount(host, garminVerification(h, i));
+  if (focused) host.querySelector('button, a')?.focus({ preventScroll: true });
+  if (!host.closest('dialog')) announce(host.textContent.trim());
 }

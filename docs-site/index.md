@@ -47,7 +47,7 @@ description: Ride Zwift .zwo workouts on a Bluetooth smart trainer in ERG mode, 
     <a class="zt-tile" href="./guide/plan-builder"><span class="k">02 · Planner</span><h3>Create a plan offline</h3><p>Four to sixteen weeks around your weekdays, with recovery weeks, optional FTP tests and swaps.</p><span class="go">Create a plan →</span></a>
     <a class="zt-tile" href="./guide/workout-builder"><span class="k">03 · Builder</span><h3>Create a workout</h3><p>Generate suggestions or build block by block on a chart you can drag, then save a standard <code>.zwo</code>.</p><span class="go">Create a workout →</span></a>
     <a class="zt-tile" href="./guide/ftp-tests"><span class="k">04 · FTP tests</span><h3>Know your FTP</h3><p>Ramp, Ramp Lite, 20-minute, 8-minute and Power Profile tests. One click applies the result.</p><span class="go">FTP tests →</span></a>
-    <a class="zt-tile" href="./guide/riding"><span class="k">05 · Ride</span><h3>Riding a workout</h3><p>ERG, intensity, cadence targets, auto-pause, coach line, countdown sounds and the summary.</p><span class="go">Riding →</span></a>
+    <a class="zt-tile" href="./guide/riding"><span class="k">05 · Ride</span><h3>Riding a workout</h3><p>ERG, intensity, cadence targets and the ride summary. Save your power profile as a PNG or attach it to Garmin Connect.</p><span class="go">Riding →</span></a>
     <a class="zt-tile" href="./guide/compact-view"><span class="k">06 · Compact</span><h3>Ride beside a video</h3><p>A 960 × 195 bar or a tall column with power, heart rate, cadence and the workout graph.</p><span class="go">Compact view →</span></a>
   </div>
 </section>
