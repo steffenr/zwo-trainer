@@ -8,6 +8,8 @@ homepage = "https://steffenr.github.io/zwo-trainer/"
 repository = "https://github.com/steffenr/zwo-trainer"
 edition = "2021"
 rust-version = "1.90"
+# `cargo tauri dev` calls a bare `cargo run`, which can't choose between two binaries.
+default-run = "zwotrainer"
 
 [lib]
 name = "zwotrainer_lib"
