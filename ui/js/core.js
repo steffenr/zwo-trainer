@@ -15,7 +15,7 @@ export {
   library, setLibrary, state, setState, profiles, setProfiles, lastRidden, indexHistory, lastRiddenText,
   live, fresh, trainer, hrm, ctrls,
   shifting, bounds, ftp, maxHr, weight, wkg, mode, planById, allWorkouts, workoutInfo, folderOf, indexLibrary,
-  relDate, planProgress, queuedWorkout, ride, setRide, justDone, setJustDone, pointerFocused, setPointerFocused, restartAnim,
+  relDate, planProgress, queuedWorkout, clearQueue, ride, setRide, justDone, setJustDone, pointerFocused, setPointerFocused, restartAnim,
   modal, onDialogEnd, openModal, closeModal, confirmDialog, choiceDialog, announce, toast, rovingKey,
 };
 
@@ -91,6 +91,8 @@ const queuedWorkout = () => {
   const info = q?.file && workoutInfo(q.file);
   return info ? { ...q, info } : null;
 };
+/** Empty the queue; the caller saves. The time stays, so sync doesn't bring the workout back from another computer. */
+const clearQueue = () => { state.nextWorkout = { file: null, at: new Date().toISOString() }; };
 const folderOf = (file) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '');
 
 /** Rebuild the lookup maps over the scanned library (workout by file, plan by id) after a scan. */
