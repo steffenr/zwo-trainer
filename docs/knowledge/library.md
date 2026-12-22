@@ -1,0 +1,35 @@
+# Workout library and ZWO
+
+**Scope** — Library discovery, folder classification, workout parsing and file-backed descriptions.
+
+**Related knowledge** — [Entry point](../../AGENTS.md) · [Builder saves](builder.md#saving) · [Scheduled tests](planner.md#scheduled-tests) · [Safe markup](ui.md#markup-and-actions)
+
+## Rules and decisions
+
+### Paths and scanning
+
+Treat library files and paths as untrusted. Resolve UI paths through [library::inside_root](../../src-tauri/src/library.rs) before accessing files. Use `Path::join` for native paths and slash-separated relative IDs for stored references. Send user deletions to the Trash.
+
+Preserve modification-time caching and check the 2 MiB ZWO limit before reading. The library may contain thousands of files. A linked directory can point back up the tree, so track resolved folders during traversal. A linked builder workout retains its `built` marker while `linked` restricts editing to a copy.
+
+### Plans and collections
+
+A folder needs multiple weeks for automatic plan classification. Some converters name every file with week one, even for unrelated workouts. Follow [isPlan](../../ui/js/views/parts.js) in the UI. Rider overrides take priority, followed by active or started plans, then the scanner's classification. Only show week and day labels where meaningful.
+
+[Sidebar groups](../../ui/js/views/library.js) start expanded. Keep collapsed state local to the session. Toggling a group preserves selection and results. Filter custom workouts by `built` independently of edit eligibility so mixed folders and plans stay visible.
+
+### ZWO parsing
+
+[Rust](../../src-tauri/src/zwo.rs) owns parsing for scans, loads and fixtures. [JavaScript](../../ui/js/zwo.js) consumes parsed segments; don't add a JavaScript parser back. Keep TSS, zone limits and classification consistent across both implementations.
+
+- `PowerLow` is the starting value and `PowerHigh` the ending value. Cooldowns descend.
+- Expand `IntervalsT` into on/off segments with repetition metadata.
+- Clamp element duration to 24 hours and repeats to 1,000. Reject workouts over 48 hours and skip them during scans. Match the limits in the [builder model](../../ui/js/builder/model.js), editor fields and Rust writer.
+
+## Pitfalls
+
+Choose the folder-named Markdown file first, then README.md, then a sole Markdown file. Cap reads at 64 KiB on a UTF-8 boundary. [Description rendering](../../ui/js/markdown.js) escapes untrusted HTML. Preserve code and links before processing emphasis so punctuation inside URLs stays literal. Enforce HTTPS in both the renderer and [open_link](../../src-tauri/src/lib.rs).
+
+## Verification
+
+Run the Rust library and ZWO tests and the [Markdown](../../scripts/markdown.test.mjs), [zone band](../../scripts/zone-bands.test.mjs) and [mixed folder](../../scripts/shots/builder-library.mjs) checks as applicable. After changing parser or scan output, rebuild [screenshot fixtures](../../scripts/shots/fixture/make.mjs) with `node scripts/shots/fixture/make.mjs` and inspect the generated diff.

@@ -46,7 +46,7 @@ The site shares the app's design (see [DESIGN.md](https://github.com/steffenr/zw
 | `<Zones />` | the logo's stepped zone blocks |
 | `<kbd>Space</kbd>` | a key |
 | `::: tip` / `info` / `warning` / `danger` | callouts |
-| ` ```mermaid ` | a diagram, drawn in the docs' colours in both themes |
+| ` ```mermaid ` | a diagram, drawn in the docs' colours in both themes; click it (or press Enter) to open it full screen with zoom and pan |
 
 Screenshots are scripted, never taken by hand. A missing view means a new shot in `scripts/shots/shots.mjs` (see [Screenshots](/development/screenshots)).
 
@@ -73,4 +73,4 @@ Screenshots are scripted, never taken by hand. A missing view means a new shot i
 
 ## Publishing
 
-`pages.yml` builds this site and deploys it as of the latest release tag, filling the current version into the download page. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.
+`pages.yml` builds this site and deploys it as of the latest release tag; the build fills the app version from `src-tauri/Cargo.toml` into the `<version>` placeholders of the download and install pages. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link or a leftover `<version>` placeholder fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.

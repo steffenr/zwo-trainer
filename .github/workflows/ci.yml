@@ -67,6 +67,8 @@ jobs:
         run: node scripts/check-css.mjs
       - name: Markup writes go through html`` / mount()
         run: node scripts/check-html.mjs
+      - name: Agent guidance links and reachable knowledge pages
+        run: node scripts/check-knowledge.mjs
 
   # The docs site (VitePress, docs-site/). The build fails on dead links, so a broken link fails
   # the pull request instead of the release's Pages deploy.
@@ -85,13 +87,22 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          # Regression guard: the app version must be filled into every <version> placeholder,
+          # in the HTML and in the page chunks VitePress renders on in-site navigation.
+          if grep -rq '&lt;version&gt;' .vitepress/dist; then
+            grep -rn '&lt;version&gt;' .vitepress/dist
+            exit 1
+          fi
 
+  # macos-15-intel instead of macos-latest: the arm64 runners are heavily oversubscribed and
+  # jobs time out after 15 minutes with "not acquired by Runner of type hosted". The Intel pool
+  # is reliable, and arm64 is still compiled by build-app.yml when a release is built.
   check:
     name: check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

@@ -1,9 +1,19 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
 // This is the whole GitHub Pages site, published at https://steffenr.github.io/zwo-trainer/ (pages.yml builds it).
 // Screenshots (public/img/<name>-{dark,light}.webp) are written by scripts/shots/run.mjs; the fonts are vendored
 // in .vitepress/theme/fonts/, so the site loads nothing from another host.
+
+// The app version for the installer file names on the download and install pages. Cargo.toml is its
+// single source of truth (scripts/sync-version.mjs). Filling it in before markdown renders keeps the
+// pre-rendered HTML and the client-side page chunks in step: patching only the built HTML left the
+// placeholder in the chunk that VitePress renders on in-site navigation.
+const version = readFileSync(new URL('../../src-tauri/Cargo.toml', import.meta.url), 'utf8').match(
+  /^\[package\][\s\S]*?^version = "([^"]+)"/m,
+)?.[1]
+if (!version) throw new Error('no [package] version in src-tauri/Cargo.toml')
 
 export default withMermaid(
   defineConfig({
@@ -170,6 +180,12 @@ export default withMermaid(
     },
     markdown: {
       theme: { light: 'github-light', dark: 'github-dark' },
+      // <version> (or &lt;version&gt; in raw HTML) in the source becomes the app version.
+      config: (md) => {
+        md.core.ruler.before('normalize', 'app-version', (state) => {
+          state.src = state.src.replaceAll('&lt;version&gt;', version).replaceAll('<version>', version)
+        })
+      },
     },
     // Diagram colours come from custom.css, so both themes match the app.
     mermaid: {

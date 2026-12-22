@@ -823,9 +823,7 @@ mod tests {
         assert_eq!(acl_account(Some(""), Some("u")), Some("u".into()));
     }
 
-    /// One history entry of realistic size: the keys a finished ride writes (`AGENTS.md`,
-    /// "Data model": file, plan, title, at, status, doneDuration, avgPower, np, …, fitPath,
-    /// garmin, services).
+    /// One history entry of realistic size, based on finishRide in ui/js/ride/summary.js.
     fn history_entry(i: usize) -> Value {
         let at = iso_from_unix(1_700_000_000 + i as i64 * 86_400);
         let week = i % 12 + 1;

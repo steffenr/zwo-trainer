@@ -2,7 +2,7 @@
 
 zwoTrainer is a [Tauri 2](https://tauri.app) app: a Rust core and a plain HTML, CSS and JavaScript interface with no bundler, no framework and no Node at runtime. Building it needs Rust and the platform's Tauri prerequisites, nothing else.
 
-Before changing code, read [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md) (architecture, conventions, the gotchas) and [DESIGN.md](https://github.com/steffenr/zwo-trainer/blob/develop/DESIGN.md) (the visual system). They are written for humans and coding agents alike.
+Start with [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md) to find the rules, implementation notes and checks for your task. For interface changes, follow [DESIGN.md](https://github.com/steffenr/zwo-trainer/blob/develop/DESIGN.md).
 
 ## Prerequisites
 
@@ -31,8 +31,6 @@ Installers end up in `src-tauri/target/release/bundle/`. On the first Bluetooth 
 | `?profile=<id>` | skip "Who's riding?" |
 
 ## Product principles
-
-Changes are measured against these; see [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGENTS.md#what-this-is):
 
 - **Lightweight and fast:** no bundler, no frontend framework, no runtime downloads (except the signed update and the Garmin consumer pair). Start-up and a scan of ~2,600 files stay well under a second.
 - **Not in scope:** video courses, calendar scheduling, music, social features.
