@@ -124,10 +124,18 @@ async function contactSheet(items, file) {
 }
 
 // ------------------------------------------------------------------ shot context (the API shots.mjs uses: see helpers() in lib.mjs)
+/** The fixture, or a copy that the shot's library(lib) hook adjusts (e.g. marks a plan). */
+function fixtureFor(shot) {
+  if (!shot.library) return fixture;
+  const copy = structuredClone(fixture);
+  shot.library(copy.library);
+  return copy;
+}
+
 async function capture(shot, theme) {
   // fake clock, paused: time moves only through s.tick() (runFor), never with the real time the
   // machine needs, so every run renders the same pixels
-  const { page, context, errors } = await newShotPage(browser, { base, fixture, theme, viewport: shot.viewport, scale: shot.scale || 1, free: shot.free, tweakRider: shot.rider });
+  const { page, context, errors } = await newShotPage(browser, { base, fixture: fixtureFor(shot), theme, viewport: shot.viewport, scale: shot.scale || 1, free: shot.free, tweakRider: shot.rider });
   try {
     const target = await shot.run(shotHelpers(page, base, theme));
     await page.mouse.move(0, 0);

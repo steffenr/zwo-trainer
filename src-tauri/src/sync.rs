@@ -15,6 +15,8 @@
 //!    (the higher one), and the FTP of an applied test newer than the other side's applied test
 //!    wins over the newer profile's FTP. (Unmarking a workout as done can come back from the
 //!    other Mac this way; losing a ridden workout would be worse.)
+//!  - the queued workout merges by its own time: the MCP server sets it without making the
+//!    whole profile newer (clearing it keeps the time, with no file);
 //!  - machine-specific settings stay local: paired devices, workouts folder, Garmin FIT folder;
 //!  - a deleted profile leaves a tombstone, so it is removed on the other Macs too;
 //!  - secrets (Garmin session) are never synced — sign in once per Mac.
@@ -155,6 +157,10 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     }
     if older["settings"]["bests"].is_object() && out["settings"].is_object() {
         out["settings"]["bests"] = merge_bests(&newer["settings"]["bests"], &older["settings"]["bests"]);
+    }
+    let queued = |p: &Value| p["nextWorkout"]["at"].as_str().unwrap_or("").to_string();
+    if queued(older) > queued(newer) {
+        out["nextWorkout"] = older["nextWorkout"].clone();
     }
     // A test the newer side hasn't seen yet, applied after the newer side's own applied test,
     // brings its FTP along. A test it has seen was already superseded there (e.g. by hand).
@@ -531,6 +537,26 @@ mod tests {
         assert_eq!(m["settings"]["devices"]["trainer"]["id"], "x");
         assert_eq!(m["history"].as_array().unwrap().len(), 2);
         assert_eq!(m["history"][0]["at"], "2026-09-05T00:00:00Z");
+    }
+
+    #[test]
+    fn the_queued_workout_merges_by_its_own_time() {
+        // Mac A queued a workout after Mac B changed its settings; A's profile is the older one.
+        let mut a = prof("Me", "2026-10-01T10:00:00Z", &[]);
+        a["nextWorkout"] = json!({ "file": "a.zwo", "at": "2026-10-03T10:00:00Z" });
+        let mut b = prof("Me", "2026-10-02T10:00:00Z", &[]);
+        b["settings"]["ftp"] = json!(270);
+        b["nextWorkout"] = Value::Null;
+        for m in [merge(&a, &b), merge(&b, &a)] {
+            assert_eq!(m["settings"]["ftp"], 270, "settings of the newer profile");
+            assert_eq!(m["nextWorkout"]["file"], "a.zwo", "later queue");
+        }
+        // Clearing it later on B wins over A's queue, also when A's profile is newer.
+        b["nextWorkout"] = json!({ "file": null, "at": "2026-10-04T10:00:00Z" });
+        a["updatedAt"] = json!("2026-10-05T10:00:00Z");
+        for m in [merge(&a, &b), merge(&b, &a)] {
+            assert_eq!(m["nextWorkout"]["file"], Value::Null, "cleared later");
+        }
     }
 
     #[test]

@@ -104,7 +104,7 @@ fn encode(doc: &Document) -> Result<String, String> {
     encode_xml(&doc.name, &doc.blocks, &format!("{MARK}{meta} -->"))
 }
 
-fn valid_xml_text(text: &str) -> bool {
+pub(crate) fn valid_xml_text(text: &str) -> bool {
     // Rust chars already exclude surrogates.
     text.chars().all(|c| matches!(c, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..))
 }

@@ -7,7 +7,7 @@ zwoTrainer has no built-in catalogue. Your library is a plain folder of Zwift `.
 | Question | Answer |
 |---|---|
 | Where is it? | `~/Downloads/zwo` by default; **Settings → App → Workouts folder** to change it. It belongs to this computer and isn't synced. |
-| A new file doesn't show | **Settings → App → Rescan**. |
+| A new file doesn't show | New, changed and deleted files show up within a second. Inside a linked folder, on some network drives, or if the folder was missing at launch, use **Settings → App → Rescan**. |
 | A file is skipped | Unreadable XML, larger than 2 MB, or longer than 48 hours. |
 | My folder is a plan but shows as a collection | It spans only one week. Use the folder's **⋯ → Use as plan**. |
 | Can several riders share it? | Yes. Each rider keeps their own progress, favourites and history. |
@@ -26,6 +26,10 @@ zwo/                          ← the workouts folder
 │   └── …
 └── My Workouts/               what you save in the workout builder
 ```
+
+### Changes from other apps
+
+zwoTrainer watches the folder while it runs. Copy files in with Finder or Explorer, let a cloud app sync them, or let an AI assistant save one, and the library updates in place. The screen you're on stays where it is. During a ride nothing changes on screen; the library catches up when the ride ends. The workout builder and the plan builder keep your unsaved work, and their lists update the next time you open them.
 
 ### Plan or collection
 

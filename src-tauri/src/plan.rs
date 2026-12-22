@@ -60,20 +60,15 @@ pub fn save_selected(store: &crate::state::Store, selected: &str, name: &str, ov
     save(&root, name, overview, weeks, &reserved, publish_new)
 }
 
-fn save(
-    root: &Path,
-    name: &str,
-    overview: &str,
-    weeks: &[Vec<Session>],
-    reserved: &HashSet<String>,
-    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
-) -> Res<Value> {
-    // The folder id also becomes a property of the UI's plain progress object.
-    if builder::filename(name) != name
-        || name.trim() != name
-        || name.eq_ignore_ascii_case(builder::FOLDER)
-        || library::pretty_folder(name).trim().is_empty()
-        || matches!(
+/// A top-level plan folder name that works on every platform: no separators or reserved
+/// characters, not hidden, not My Workouts. The folder id also becomes a property of the UI's
+/// plain progress object, so Object.prototype names are refused. Shared with the MCP server.
+pub(crate) fn valid_name(name: &str) -> bool {
+    builder::filename(name) == name
+        && name.trim() == name
+        && !name.eq_ignore_ascii_case(builder::FOLDER)
+        && !library::pretty_folder(name).trim().is_empty()
+        && !matches!(
             name,
             "__proto__"
                 | "constructor"
@@ -88,7 +83,17 @@ fn save(
                 | "__lookupGetter__"
                 | "__lookupSetter__"
         )
-    {
+}
+
+fn save(
+    root: &Path,
+    name: &str,
+    overview: &str,
+    weeks: &[Vec<Session>],
+    reserved: &HashSet<String>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Res<Value> {
+    if !valid_name(name) {
         return Err("Choose a portable plan name of up to 55 characters.".into());
     }
     if !(4..=16).contains(&weeks.len())

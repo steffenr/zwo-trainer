@@ -7,7 +7,7 @@ import { fmtDur, miniProfile } from '../render.js';
 import { markdownSummary } from '../markdown.js';
 import { html, raw, tHtml, tText, mount } from '../html.js';
 import { badge } from '../components/indicators.js';
-import { $, library, state, bounds, planById, planProgress, lastRidden, lastRiddenText } from '../core.js';
+import { $, library, state, bounds, planById, planProgress, queuedWorkout, lastRidden, lastRiddenText } from '../core.js';
 import { bindActions } from '../actions.js';
 import { planRecipe } from '../builder/plans.js';
 import { isPlan, planMeta, progressBar, weekDay } from './parts.js';
@@ -56,10 +56,31 @@ function planCard(p) {
   return html`<a class="plan-card card ${isActive ? 'active' : ''}" href="#/plan/${encodeURIComponent(p.id)}">
         <div class="pc-top"><h3>${p.name}</h3>${isActive ? badge(tHtml('badgeActive')) : pp.finished && badge(tHtml('badgeDone'), 'ok')}</div>
         <div class="meta">${raw(planMeta(p))}</div>
-        ${planRecipe(p.id) && badge(tHtml('plOwn'), 'muted')}
+        ${planRecipe(p.id) ? badge(tHtml('plOwn'), 'muted') : p.source === 'ai' && badge(tHtml('plAi'), 'muted')}
         ${p.description && html`<p class="pc-desc">${markdownSummary(p.description, 110)}</p>`}
         ${pp.started && progressBar(pp, p.id)}
       </a>`;
+}
+
+/** Queued for the next session (set from the MCP server or the app): ride it, preview it or clear it. */
+function queuedCard() {
+  const q = queuedWorkout();
+  if (!q) return null;
+  return html`<section class="hero card queued">
+        <div class="upnext">
+          <div class="upnext-info">
+            <div class="eyebrow">${tHtml('queuedNext')}</div>
+            <h2>${q.info.title}</h2>
+            <div class="meta">${fmtDur(q.info.duration)} · TSS ~${q.info.tss}</div>
+          </div>
+          <div class="upnext-profile">${raw(miniProfile(q.info.profile, bounds(), { width: 420, height: 64 }))}</div>
+          <div class="upnext-actions">
+            <button class="btn primary big" data-act="start-queued" data-file="${q.file}">${tHtml('startWorkout')}</button>
+            <button class="btn ghost" data-act="preview" data-file="${q.file}">${tHtml('details')}</button>
+            <button class="btn ghost" data-act="clear-queued" aria-label="${tText('queuedClear')}" title="${tText('queuedClear')}">✕</button>
+          </div>
+        </div>
+      </section>`;
 }
 
 /** Home (Plans mode): hero with the active plan and its next workout, then all plans as cards with a search. */
@@ -71,12 +92,13 @@ function renderHome() {
   const plans = library.plans.filter(isPlan);
   const collections = library.plans.length - plans.length;
   mount(v, html`
+    ${queuedCard()}
     ${hero}
     <section class="section">
       <div class="section-head">
         <h2>${tHtml('plans')} <small>${plans.length}</small></h2>
         <div class="b-row">
-          <select id="plan-filter" aria-label="${tText('filterPlans')}"><option value="">${tHtml('allPlans')}</option><option value="own">${tHtml('plOwn')}</option></select>
+          <select id="plan-filter" aria-label="${tText('filterPlans')}"><option value="">${tHtml('allPlans')}</option><option value="own">${tHtml('plOwn')}</option><option value="ai">${tHtml('plAi')}</option></select>
           <input type="search" id="plan-search" aria-label="${tText('filterPlans')}" placeholder="${tText('filterPlans')}" autocomplete="off">
           <button class="btn primary" data-act="create-plan">+ ${tHtml('plCreate')}</button>
         </div>
@@ -85,9 +107,12 @@ function renderHome() {
       ${collections > 0 && html`<p class="muted small coll-note">${tHtml('collNote', { n: collections, workouts: workoutsLink() })}</p>`}
     </section>`);
   const grid = $('#plan-grid');
+  // Self-created plans keep a recipe in this browser; AI-generated ones carry a mark in their folder.
+  const origin = { own: (p) => planRecipe(p.id), ai: (p) => p.source === 'ai' };
   const draw = (q = '') => {
     const ql = q.toLowerCase();
-    const shown = plans.filter((p) => (!$('#plan-filter').value || planRecipe(p.id)) &&
+    const only = origin[$('#plan-filter').value];
+    const shown = plans.filter((p) => (!only || only(p)) &&
       (!ql || p.name.toLowerCase().includes(ql) || p.id.toLowerCase().includes(ql)));
     mount(grid, shown.length ? html`${shown.map(planCard)}` : html`<p class="muted">${tHtml('noPlansMatch')}</p>`);
   };

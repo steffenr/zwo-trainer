@@ -8,10 +8,24 @@ homepage = "https://steffenr.github.io/zwo-trainer/"
 repository = "https://github.com/steffenr/zwo-trainer"
 edition = "2021"
 rust-version = "1.90"
+# `cargo tauri dev` calls a bare `cargo run`, which can't choose between two binaries.
+default-run = "zwotrainer"
 
 [lib]
 name = "zwotrainer_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The MCP server for AI assistants (issue #82), no extra dependencies. On by default: the app
+# binary serves it with `zwotrainer mcp` once the rider allows it in Settings → App.
+default = ["mcp"]
+mcp = []
+
+# The same server as a binary of its own, for development (cargo build --bin zwotrainer-mcp).
+[[bin]]
+name = "zwotrainer-mcp"
+path = "src/bin/zwotrainer-mcp.rs"
+required-features = ["mcp"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -36,6 +50,7 @@ base64 = "0.23"
 percent-encoding = "2"
 trash = "5"
 dirs = "7"
+notify = "8"
 
 [lints.clippy]
 unwrap_used = "warn"

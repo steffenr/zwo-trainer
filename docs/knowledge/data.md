@@ -10,6 +10,8 @@
 
 The UI edits the active profile and calls `api.saveState()`. Apply the fresh app summary after Rust changes profiles or syncs. Preserve unknown fields. For additive changes, supply defaults in [state.rs](../../src-tauri/src/state.rs) and tolerate missing keys in the UI. Breaking changes require a schema version bump and migration in `Store::build`, called by `Store::load`.
 
+`Store::update` holds a lock file while it rewrites `state.json`, because the MCP server can write to it too. The app continues without the lock after two seconds so a stuck process cannot block saving a ride.
+
 Use `write_json` for state and `write_bytes` for activity data. Sync the temporary file before renaming. Preserve a damaged JSON object as `<name>.corrupt-<unix>` before creating defaults. Refuse writes when the file cannot be read or moved aside.
 
 Keep credentials per profile in `secrets.json`. Apply owner-only access before rename (0600 on Unix, best-effort Windows ACL via `icacls`). Never log or sync secrets.
@@ -19,6 +21,7 @@ Keep credentials per profile in `secrets.json`. Apply owner-only access before r
 [Sync](../../src-tauri/src/sync.rs) serializes runs. Read the folder before taking the store lock, merge under the lock and perform file writes afterwards. Surface failed writes so the next run can retry. Keep devices, workout root, Garmin folder, update preferences and compact geometry local.
 
 - Start with the newer profile. Merge plan entries by latest timestamp per workout and bests by higher power per duration. Retain deletion tombstones.
+- Merge the queued workout by its own time, since [the MCP server](mcp.md#writing) sets it without changing the profile's `updatedAt`.
 - Union history by time and file without a cap. Merge tests by timestamp. Carry FTP from a later applied test only if the newer profile has never seen it. Otherwise a manual FTP correction could be lost.
 - Accept valid profile IDs only. Ignore cloud conflict filenames. Block unreadable, malformed, oversized and pending placeholder profiles from overwrite, deletion and tombstoning. On first sync with pending or blocked files, hold pristine profiles back and leave `lastSync` unset.
 
