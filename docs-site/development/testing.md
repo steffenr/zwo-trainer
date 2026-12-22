@@ -69,6 +69,7 @@ npx -y -p playwright node scripts/shots/builder-chart.mjs   # gestures and histo
 npx -y -p playwright node scripts/shots/builder-reorder.mjs # block ordering and keyboard focus
 npx -y -p playwright node scripts/shots/builder-layout.mjs  # layouts and stale suggestions
 npx -y -p playwright node scripts/shots/builder-library.mjs # mixed folders, plans and removal
+npx -y -p playwright node scripts/shots/library-watch.mjs   # outside library changes: redraw, builder, rides
 npx -y -p playwright node scripts/shots/compact-fit.mjs     # compact view never overflows (~10 min for all)
 ```
 

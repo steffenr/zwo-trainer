@@ -73,6 +73,8 @@ With `--allow-write` two more tools appear:
 | `add_workout` | Saves a ZWO the assistant wrote into the workouts folder (validated, never overwrites; `folder` defaults to *My Workouts*, e.g. `My Workouts/AI`; folders of plans are refused) |
 | `set_next_workout` | Queues one workout for the next session (`file`), or empties the queue (`clear: true`) |
 
+A workout saved with `add_workout` shows up in the open app within a second; there's no need to restart it or rescan.
+
 ## Queued workout
 
 The queued workout appears on Home above your plan:

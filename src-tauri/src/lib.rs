@@ -18,19 +18,21 @@ mod shifter;
 mod state;
 mod sync;
 mod updater;
+mod watch;
 mod zwo;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 struct App {
     store: Arc<state::Store>,
     cache: Arc<library::Cache>,
+    watch: Arc<watch::LibraryWatch>,
     ble: Arc<ble::Ble>,
     shifters: Arc<shifter::Controllers>,
     awake: Mutex<Option<std::process::Child>>,
@@ -166,11 +168,20 @@ fn switch_profile(app: State<'_, App>, id: String) -> Res<Value> {
 // ---------------------------------------------------------------- library
 
 /// Scanning reads up to thousands of files: on a blocking thread, never on an async worker
-/// (Bluetooth events and other commands run there).
+/// (Bluetooth events and other commands run there). Every scan also makes sure the scanned folder
+/// is watched (watch.rs), so a newly picked folder or rider is followed and outside changes emit
+/// `library-changed`.
 #[tauri::command]
-async fn scan_library(app: State<'_, App>) -> Res<library::Library> {
-    let (root, cache) = (app.store.zwo_dir(), app.cache.clone());
-    tokio::task::spawn_blocking(move || cache.scan(&root)).await.map_err(|e| e.to_string())
+async fn scan_library(handle: tauri::AppHandle, app: State<'_, App>) -> Res<library::Library> {
+    let (root, cache, watch) = (app.store.zwo_dir(), app.cache.clone(), app.watch.clone());
+    tokio::task::spawn_blocking(move || {
+        watch.ensure(&root, move || {
+            let _ = handle.emit("library-changed", ());
+        });
+        cache.scan(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -808,6 +819,7 @@ pub fn run() {
             app.manage(App {
                 store: Arc::new(state::Store::new(&data_dir)),
                 cache: Arc::new(library::Cache::default()),
+                watch: Arc::new(watch::LibraryWatch::default()),
                 shifters: shifter::Controllers::new(app.handle().clone(), ble.clone()),
                 ble,
                 awake: Mutex::new(None),
