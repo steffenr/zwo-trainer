@@ -742,7 +742,7 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         let state = format!(
             r#"{{"version":2,"activeProfile":"p_a","profiles":{{"p_a":{{"id":"p_a","name":"Lena","updatedAt":"2020-01-01T00:00:00Z",
-            "settings":{{"ftp":250,"weight":68,"maxHr":188,"zones":[55,75,90,105],"zwoDir":"{lib}"}},
+            "settings":{{"ftp":250,"weight":68,"maxHr":188,"zones":[55,75,90,105],"zwoDir":{lib}}},
             "activePlan":"base-6wk",
             "plans":{{"base-6wk":{{"startedAt":"2026-01-01T00:00:00Z","entries":{{"{F_A}":{{"status":"done","at":"2026-01-02T00:00:00Z"}}}}}}}},
             "history":[
@@ -753,8 +753,10 @@ mod tests {
             ],
             "tests":[{{"at":"2026-01-01T10:00:00Z","protocol":"ramp","name":"Ramp Test","ftp":250,"prevFtp":240,"vo2":52.1,"accepted":true}}],
             "favorites":["{F_SOLO}"]}}}}}}"#,
-            lib = lib.display()
+            // A JSON string, escaped: Windows paths have backslashes (C:\Users\…).
+            lib = serde_json::to_string(&lib).unwrap()
         );
+        serde_json::from_str::<Value>(&state).expect("the fixture's state.json is valid JSON on every platform");
         std::fs::write(data.join("state.json"), state).unwrap();
         (data, lib)
     }
