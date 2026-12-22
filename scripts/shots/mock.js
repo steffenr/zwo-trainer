@@ -2,7 +2,7 @@
 // Injected with page.addInitScript(tauriMock, data) before the app loads, so it must be self-contained:
 // no imports, no closures over module variables. Never part of ui/ or the app bundle.
 //
-// data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower }
+// data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower, mcp? }
 // window.__shots: emit(event, payload) to fake Rust events, ride (virtual rider: target, free watts),
 // calls[] / unknown[] for debugging. Saved devices auto-connect as in the app, no ?sim=1 needed.
 export function tauriMock(data) {
@@ -23,6 +23,10 @@ export function tauriMock(data) {
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
+  // AI assistants (Settings → App): off like a fresh install unless data.mcp says otherwise
+  data.mcp ||= { enabled: false, write: false };
+  const MCP_CMD = '/Applications/zwoTrainer.app/Contents/MacOS/zwotrainer';
+  const mcpConfig = () => JSON.stringify({ mcpServers: { zwotrainer: { command: MCP_CMD, args: ['mcp'] } } }, null, 2);
 
   // ---- virtual devices: what Rust + a real trainer would do (connect, ERG targets, sensor and battery events)
   // The rider holds the ERG target (±2 %); in free ride / all-out efforts it rides `ride.free` watts (shots
@@ -141,6 +145,8 @@ export function tauriMock(data) {
     garmin_upload: () => ({ activityId: 18273645, url: 'https://connect.garmin.com/modern/activity/18273645' }),
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
+    mcp_status: () => ({ available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }),
+    mcp_prefs: ({ enabled, write }) => { data.mcp = { enabled, write: enabled && write }; return { available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }; },
     update_check: () => null,
     save_activity: () => ({ path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } }),
     ble_current: () => ({}),

@@ -1,14 +1,24 @@
 # MCP server
 
-**Scope** — The optional `zwotrainer-mcp` binary that gives AI assistants access to workouts, plans and rides.
+**Scope** — The MCP server in the app binary (`zwotrainer mcp`) that gives AI assistants access to workouts, plans and rides, and its Settings switch.
 
-**Related knowledge** — [Entry point](../../AGENTS.md) · [Library paths](library.md#paths-and-scanning) · [Profiles and sync](data.md#sync) · [User guide](../../docs-site/connections/mcp.md)
+**Related knowledge** — [Entry point](../../AGENTS.md) · [Library paths](library.md#paths-and-scanning) · [Watching the folder](library.md#watching-the-folder) · [Profiles and sync](data.md#sync) · [User guide](../../docs-site/connections/mcp.md)
 
 ## Rules and decisions
 
 ### Process and protocol
 
-The server is a separate stdio binary behind the `mcp` Cargo feature (issue #82). It adds no network access, Tauri command or permission. Send only protocol messages to stdout and diagnostics to stderr.
+The server speaks stdio (issue #82). MCP clients start the servers they use, so it can't live inside the running app. [main.rs](../../src-tauri/src/main.rs) hands `zwotrainer mcp …` to [mcp::main](../../src-tauri/src/mcp/mod.rs) before Tauri starts, so releases ship it without a sidecar, extra signing or version drift. The `mcp` feature is on by default. The development binary `zwotrainer-mcp` calls the same function. The server adds no network access or permission. Send only protocol messages to stdout and diagnostics to stderr.
+
+Release builds on Windows use the GUI subsystem. Clients connect pipes for stdin and stdout, which such a process can use, but `--help` typed in a console prints nothing there.
+
+### Access
+
+The rider allows access and changes in Settings → App ([settings.js](../../ui/js/views/settings.js)) through `mcp_status` / `mcp_prefs` in [lib.rs](../../src-tauri/src/lib.rs). The choice is the machine-local root key `mcp: { enabled, write }` in `state.json`, like `updates`, and isn't synced: the server runs on this computer. Both are off by default, and `write` never holds without `enabled` ([McpAccess](../../src-tauri/src/state.rs)).
+
+The server refuses to start without access, so the client shows why. [Tools](../../src-tauri/src/mcp/tools.rs) read the setting again on every request: turning something off applies to a connected assistant, so no restart is involved anywhere. A write call while changes are off is a tool error naming the setting rather than an unknown tool, since a client may still list the tool from earlier. `--allow-write` is still parsed so older configurations keep working, but grants nothing.
+
+`mcp_status` builds the configuration Copy setup puts on the clipboard. Use the running executable, or `$APPIMAGE` for an AppImage, whose executable sits in a mount that moves on every start.
 
 [protocol.rs](../../src-tauri/src/mcp/protocol.rs) is written by hand to avoid a dependency. Keep it behind `serve()` and `Handler` so [the tools](../../src-tauri/src/mcp/tools.rs) stay independent of it. Report an unknown tool as a protocol error and a bad argument as a tool error the assistant can read. Reject unknown argument names, because ignoring a typo would run the tool with a default.
 
@@ -24,7 +34,7 @@ The server opens the app's own `state.json` and workouts folder, and the app may
 
 ### Writing
 
-Offer write tools only with `--allow-write`.
+Offer write tools only while the rider allows changes.
 
 - `add_workout` resolves its folder through `inside_root`, publishes a new file and never replaces one. Reject hidden folders and workouts without steps, since the app would not show or start them. Reject plan folders, since another file changes the plan's length and progress.
 - `set_next_workout` writes `nextWorkout: { file, at }` through `Store::update_existing`, which requires the lock file shared with the app. Leave `updatedAt` alone. Changing it would make old settings on this computer win the next sync.
@@ -38,4 +48,4 @@ A running app keeps the profile in memory and replaces a newly queued workout wi
 
 ## Verification
 
-Run `cargo test --locked --features mcp` and Clippy with `--all-features`. A default build compiles neither the server nor its tests. Run the [queue check](../../scripts/shots/queued-ride.mjs) after changing how rides start, using the [browser instructions](../../docs-site/development/testing.md#browser-tests).
+Run `cargo test --locked`. [tests/mcp.rs](../../src-tauri/tests/mcp.rs) starts both binaries over stdio, with access off and on. Run Clippy with `--all-features` too. Run the [Settings check](../../scripts/shots/settings-mcp.mjs) after changing the switches, and the [queue check](../../scripts/shots/queued-ride.mjs) after changing how rides start, using the [browser instructions](../../docs-site/development/testing.md#browser-tests).

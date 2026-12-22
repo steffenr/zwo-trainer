@@ -6,10 +6,9 @@ Run focused checks while editing. Before pushing, run the Rust and Node suites, 
 
 ```bash
 cd src-tauri
-cargo test --locked
+cargo test --locked                           # includes the MCP server (default feature) and tests/mcp.rs
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --features mcp            # with the optional MCP server
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo audit                                   # dependency advisories (cargo install cargo-audit)
 ZWO_TEST_DIR=~/Downloads/zwo cargo test scan_real_library -- --nocapture   # parse a real library
@@ -69,8 +68,9 @@ npx -y -p playwright node scripts/shots/builder-chart.mjs   # gestures and histo
 npx -y -p playwright node scripts/shots/builder-reorder.mjs # block ordering and keyboard focus
 npx -y -p playwright node scripts/shots/builder-layout.mjs  # layouts and stale suggestions
 npx -y -p playwright node scripts/shots/builder-library.mjs # mixed folders, plans and removal
-npx -y -p playwright node scripts/shots/library-watch.mjs   # outside library changes: redraw, builder, rides
 npx -y -p playwright node scripts/shots/compact-fit.mjs     # compact view never overflows (~10 min for all)
+npx -y -p playwright node scripts/shots/library-watch.mjs   # outside library changes: redraw, builder, rides
+npx -y -p playwright node scripts/shots/settings-mcp.mjs    # AI assistant switches and Copy setup
 ```
 
 ## By hand

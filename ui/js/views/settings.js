@@ -158,8 +158,34 @@ function settingsSyncTab(s, { garmin, targets, svcs }) {
 
 const ABOUT_LINKS = [['https://steffenr.github.io/zwo-trainer/', 'website'], ['https://github.com/steffenr/zwo-trainer', 'sourceCode'], ['https://github.com/steffenr/zwo-trainer/releases/latest/download/THIRD-PARTY-NOTICES.html', 'thirdParty'], ['https://buymeacoffee.com/steffenr', 'buyCoffee']];
 
-/** App: appearance, language, workouts folder, devices, updates, about. */
-function settingsAppTab(s) {
+/** The mcp_status Rust returned when Settings opened ({ available, enabled, write, command, config }). */
+let mcpSetup = {};
+
+/** AI assistants: access, changes and the client configuration to copy (Rust gates the server on both). */
+const mcpGroup = (m) => m.available && html`
+      <h3>${tHtml('mcpTitle')} <small class="muted">${tHtml('mcpHint')}</small></h3>
+      <div class="form">
+        ${checkField('mcpOn', m.enabled, tHtml('mcpOn'))}
+        ${checkField('mcpWrite', m.write, tHtml('mcpWrite'))}
+      </div>
+      <div class="dev-sum"><p class="muted small">${tHtml('mcpSetupHint')}</p><button class="btn ghost sm" data-act="mcp-copy">${tHtml('mcpCopy')}</button></div>`;
+
+/** Copy text to the clipboard; the selection fallback covers webviews without the async Clipboard API. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall back below */ }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.readOnly = true;
+  area.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+  modal.append(area); // inside the open dialog: elements behind a modal dialog can't be selected
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
+}
+
+/** App: appearance, language, workouts folder, devices, updates, AI assistants, about. */
+function settingsAppTab(s, ctx) {
   const devs = s.devices || {};
   const none = t('none');
   return html`
@@ -172,6 +198,7 @@ function settingsAppTab(s) {
       <h3>${tHtml('devices')}</h3>
       <div class="dev-sum"><p class="muted small">${tHtml('devicesSummary', { trainer: devs.trainer?.name || none, hr: devs.hr?.name || none, shifter: (devs.controllers || []).map((c) => c.name).join(' + ') || none })}</p><button class="btn ghost sm" data-act="devices">${tHtml('manageDevices')}</button></div>
       ${updPrefs.available && html`<h3>${tHtml('updates')}</h3><div class="form upd-form"><div class="frow">${checkField('updAuto', updPrefs.auto !== false, tHtml('updAuto'))}<button class="btn ghost sm" data-act="upd-check">${tHtml('checkNow')}</button></div></div>`}
+      ${mcpGroup(ctx.mcp)}
       <h3>${tHtml('about')}</h3>
       <p class="muted small">zwoTrainer <span id="app-ver"></span> · ${tHtml('mitLicense')} · © 2026 SteffenR</p>
       <p class="about-links small">${ABOUT_LINKS.map(([url, l], i) => html`${i > 0 && html`<span aria-hidden="true"> · </span>`}<a href="#" class="link" data-act="link" data-url="${url}">${tHtml(l)}</a>`)}</p>`;
@@ -185,8 +212,9 @@ function settingsAppTab(s) {
  */
 async function openSettings(tab = 'rider') {
   const s = state.settings;
-  const [garmin, targets, svcs] = await Promise.all([invoke('garmin_status').catch(() => ({})), invoke('sync_targets').catch(() => []), refreshServices()]);
-  const ctx = { garmin, targets, svcs };
+  const [garmin, targets, svcs, mcp] = await Promise.all([invoke('garmin_status').catch(() => ({})), invoke('sync_targets').catch(() => []), refreshServices(), invoke('mcp_status').catch(() => ({}))]);
+  mcpSetup = mcp;
+  const ctx = { garmin, targets, svcs, mcp };
   openModal(html`
     ${dialogHead(html`${tHtml('settings')} <small class="muted">· ${state.name}</small>`)}
     <div class="tabs" id="set-tabs" role="tablist" aria-label="${tText('settings')}">${SETTINGS_TABS.map(([k, l]) => html`<button role="tab" id="tab-${k}" aria-controls="pane-${k}" aria-selected="${String(tab === k)}" tabindex="${tab === k ? 0 : -1}" data-tab="${k}" class="${tab === k ? 'on' : ''}">${tHtml(l)}</button>`)}</div>
@@ -194,7 +222,7 @@ async function openSettings(tab = 'rider') {
       ${tabPane('rider', tab, settingsRiderTab(s))}
       ${tabPane('riding', tab, settingsRidingTab(s, shifting()))}
       ${tabPane('sync', tab, settingsSyncTab(s, ctx))}
-      ${tabPane('app', tab, settingsAppTab(s))}
+      ${tabPane('app', tab, settingsAppTab(s, ctx))}
     </div>
     <div class="modal-actions set-foot"><span class="set-status muted small" id="set-status" role="status">${tHtml('autoSaved')}</span><button class="btn" data-act="close">${tHtml('done')}</button></div>`, 'small settings');
 
@@ -285,6 +313,21 @@ function bindSettingsFields(s, { save, savedOk, svcs, targets }) {
   f('garminAuto').onchange = (e) => { s.garmin = { ...(s.garmin || {}), autoOpen: e.target.checked }; save(); };
   const updAuto = f('updAuto');
   if (updAuto) updAuto.onchange = () => invoke('update_prefs', { auto: updAuto.checked }).then((p) => { setUpdPrefs(p); savedOk(); }).catch((err) => toast(String(err)));
+  // AI assistants: machine-local, saved by Rust; changes need access, and so does copying the setup
+  const mcpOn = f('mcpOn'), mcpWrite = f('mcpWrite');
+  if (mcpOn) {
+    const mcpCopy = $('[data-act="mcp-copy"]', modal);
+    const showMcp = () => { mcpWrite.disabled = mcpCopy.disabled = !mcpOn.checked; if (!mcpOn.checked) mcpWrite.checked = false; };
+    const saveMcp = () => {
+      showMcp();
+      invoke('mcp_prefs', { enabled: mcpOn.checked, write: mcpWrite.checked })
+        .then((m) => { mcpSetup = m; mcpOn.checked = m.enabled; mcpWrite.checked = m.write; showMcp(); savedOk(); })
+        .catch((err) => toast(String(err)));
+    };
+    showMcp();
+    mcpOn.onchange = saveMcp;
+    mcpWrite.onchange = saveMcp;
+  }
 
   // segmented controls (radio groups) save at once
   const SEGS = {
@@ -348,6 +391,7 @@ function settingsActions(svcs) {
     },
     link: (el) => openExternal('open_link', { url: el.dataset.url }),
     devices: () => { closeModal(); devicesMenu($('#btn-devices')); },
+    'mcp-copy': async () => toast(t(mcpSetup.config && await copyText(mcpSetup.config) ? 'mcpCopied' : 'mcpCopyFailed')),
     'upd-check': async (el) => { const u = await busy(el, t('checking'), () => checkUpdate(false)); if (u && !ride) closeModal(); },
     dir: async () => { await pickDir(); openSettings('app'); },
     rescan: async (el) => {

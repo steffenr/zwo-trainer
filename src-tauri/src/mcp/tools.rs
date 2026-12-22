@@ -2,24 +2,46 @@
 //! tool error (`CallError::Failed`) an assistant can read, an unknown name is a protocol error.
 //!
 //! Reads go through `Context` (state.json + the workouts folder, the same files the app uses);
-//! writes exist only with `--allow-write` and are atomic and path-checked.
+//! writes exist only while the rider allows them in Settings and are atomic and path-checked.
 
 use serde_json::{json, Value};
 
 use crate::library::{self, Library};
 use crate::mcp::protocol::{CallError, Handler};
-use crate::mcp::Context;
+use crate::mcp::{Context, ACCESS_OFF};
+use crate::state::McpAccess;
 use crate::zwo;
+
+/// Shown for a write tool while changes are off (a client may still list it from earlier).
+const WRITES_OFF: &str = "Changes are off. Allow them in zwoTrainer: Settings → App → AI assistants.";
+const WRITE_TOOLS: [&str; 2] = ["add_workout", "set_next_workout"];
+
+/// Where the permissions come from.
+pub enum Gate {
+    /// The rider's choice in Settings, read again on every request, so turning access or changes
+    /// off applies to an assistant that is already connected.
+    Settings,
+    /// Fixed for tests: access on, changes as given.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Fixed { write: bool },
+}
 
 pub struct Tools {
     ctx: Context,
     cache: library::Cache,
-    allow_write: bool,
+    gate: Gate,
 }
 
 impl Tools {
-    pub fn new(ctx: Context, allow_write: bool) -> Self {
-        Self { ctx, cache: library::Cache::default(), allow_write }
+    pub fn new(ctx: Context, gate: Gate) -> Self {
+        Self { ctx, cache: library::Cache::default(), gate }
+    }
+
+    fn access(&self) -> McpAccess {
+        match self.gate {
+            Gate::Settings => self.ctx.access(),
+            Gate::Fixed { write } => McpAccess { enabled: true, write },
+        }
     }
 
     fn scan(&mut self) -> Result<Library, String> {
@@ -31,7 +53,14 @@ impl Tools {
         Ok(lib)
     }
 
+    /// The tools to offer now: the write tools only while changes are allowed.
     pub fn catalog(&self) -> Vec<Value> {
+        self.catalog_for(self.access())
+    }
+
+    /// The tools `access` allows; a write tool's schema is looked up with writes on, so a call
+    /// can say that changes are off instead of "unknown tool".
+    fn catalog_for(&self, access: McpAccess) -> Vec<Value> {
         let mut tools = vec![
             tool(
                 "list_workouts",
@@ -103,12 +132,12 @@ impl Tools {
                 }),
             ),
         ];
-        if self.allow_write {
+        if access.write {
             tools.push(tool(
                 "add_workout",
                 "Save a new ZWO workout into the workouts folder (default 'My Workouts'; pass a folder like \
                  'My Workouts/AI' to group them, not a plan's folder). The XML is validated with the app's parser and saved under a \
-                 free file name - nothing is overwritten. Needs --allow-write.",
+                 free file name - nothing is overwritten. The open app shows it within a second.",
                 &json!({
                     "type": "object",
                     "properties": {
@@ -121,7 +150,7 @@ impl Tools {
             tools.push(tool(
                 "set_next_workout",
                 "Queue one workout for the next session (shown on Home) with `file`, or empty the queue with `clear`. \
-                 Use it while the app is closed: a running app would overwrite the change. Needs --allow-write.",
+                 Use it while the app is closed: a running app would overwrite the change.",
                 &json!({
                     "type": "object",
                     "properties": {
@@ -135,7 +164,15 @@ impl Tools {
     }
 
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, CallError> {
-        let Some(spec) = self.catalog().into_iter().find(|t| t["name"] == name) else { return Err(CallError::UnknownTool) };
+        let access = self.access();
+        let all = self.catalog_for(McpAccess { enabled: true, write: true });
+        let Some(spec) = all.into_iter().find(|t| t["name"] == name) else { return Err(CallError::UnknownTool) };
+        if !access.enabled {
+            return Err(CallError::Failed(ACCESS_OFF.into()));
+        }
+        if !access.write && WRITE_TOOLS.contains(&name) {
+            return Err(CallError::Failed(WRITES_OFF.into()));
+        }
         known_args(&spec, args).map_err(CallError::Failed)?;
         let out = match name {
             "list_workouts" => self.list_workouts(args),
@@ -594,7 +631,7 @@ mod tests {
     }
 
     fn tools(data: PathBuf) -> Tools {
-        Tools::new(Context::new(data, None, None), false)
+        Tools::new(Context::new(data, None, None), Gate::Fixed { write: false })
     }
 
     #[test]
@@ -693,19 +730,39 @@ mod tests {
     const MINI: &str = r#"<workout_file><name>AI Name</name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#;
 
     #[test]
-    fn write_tools_need_the_flag() {
+    fn write_tools_need_permission() {
         let (d, _l) = fixture("wr1");
-        let mut ro = Tools::new(Context::new(d.clone(), None, None), false);
+        let mut ro = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: false });
         assert_eq!(ro.catalog().len(), 7);
-        assert!(matches!(ro.call("add_workout", &json!({ "xml": MINI })), Err(CallError::UnknownTool)));
-        let rw = Tools::new(Context::new(d, None, None), true);
+        assert!(matches!(ro.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
+        assert!(matches!(ro.call("nope", &json!({})), Err(CallError::UnknownTool)));
+        let rw = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         assert_eq!(rw.catalog().len(), 9);
+    }
+
+    /// The Settings gate is read on every request: a connected assistant loses access or changes
+    /// as soon as the rider turns them off, and gains changes without reconnecting.
+    #[test]
+    fn settings_gate_follows_the_rider() {
+        let (d, _l) = fixture("gate");
+        let store = crate::state::Store::new(&d);
+        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Settings);
+        assert!(matches!(t.call("list_plans", &json!({})), Err(CallError::Failed(m)) if m == ACCESS_OFF));
+        store.set_mcp_access(true, false).unwrap();
+        assert!(t.call("list_plans", &json!({})).is_ok());
+        assert_eq!(t.catalog().len(), 7);
+        assert!(matches!(t.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
+        store.set_mcp_access(true, true).unwrap();
+        assert_eq!(t.catalog().len(), 9);
+        assert!(t.call("add_workout", &json!({ "xml": MINI })).is_ok());
+        store.set_mcp_access(false, false).unwrap();
+        assert!(matches!(t.call("list_plans", &json!({})), Err(CallError::Failed(m)) if m == ACCESS_OFF));
     }
 
     #[test]
     fn add_workout_never_overwrites() {
         let (d, l) = fixture("wr2");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         let a = t.call("add_workout", &json!({ "xml": MINI, "folder": "My Workouts" })).unwrap();
         assert_eq!(a["file"], "My Workouts/AI Name.zwo");
         assert_eq!(a["duration"], 600);
@@ -717,7 +774,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_bad_input() {
         let (d, _l) = fixture("wr3");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         assert!(matches!(t.call("add_workout", &json!({ "xml": "<nope" })), Err(CallError::Failed(_))));
         let big = format!("<workout_file><name>x</name>{}</workout_file>", " ".repeat(library::MAX_ZWO_BYTES as usize));
         assert!(matches!(t.call("add_workout", &json!({ "xml": big })), Err(CallError::Failed(ref m)) if m.contains("larger")));
@@ -728,7 +785,7 @@ mod tests {
     #[test]
     fn set_next_workout_sets_and_clears() {
         let (d, _l) = fixture("wr4");
-        let mut t = Tools::new(Context::new(d.clone(), None, None), true);
+        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true });
         let r = t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         assert_eq!(r["nextWorkout"]["file"], F_A);
         assert!(r["nextWorkout"]["at"].as_str().unwrap().len() > 10);
@@ -747,7 +804,7 @@ mod tests {
     #[test]
     fn add_workout_names_an_unnamed_workout() {
         let (d, l) = fixture("wr5");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         let xml = r#"<workout_file><name></name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#;
         let r = t.call("add_workout", &json!({ "xml": xml })).unwrap();
         assert_eq!(r["file"], "My Workouts/ai-workout.zwo");
@@ -760,7 +817,7 @@ mod tests {
         let foreign = l.join("My Workouts/.AI Name.zwo.tmp");
         std::fs::create_dir_all(foreign.parent().unwrap()).unwrap();
         std::fs::write(&foreign, "other process").unwrap();
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         t.call("add_workout", &json!({ "xml": MINI })).unwrap();
         assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "other process");
         assert!(l.join("My Workouts/AI Name.zwo").is_file());
@@ -811,7 +868,10 @@ mod tests {
     fn missing_data_is_an_error_and_creates_nothing() {
         let d = tmp("missing-data");
         failed(tools(d.clone()).call("get_rider_profile", &json!({})));
-        failed(Tools::new(Context::new(d.clone(), None, None), true).call("set_next_workout", &json!({ "clear": true })));
+        failed(
+            Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true })
+                .call("set_next_workout", &json!({ "clear": true })),
+        );
         assert!(!d.exists());
     }
 
@@ -864,7 +924,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_workouts_nobody_can_ride() {
         let (d, l) = fixture("unrideable");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         for body in [
             "",
             "<workout></workout>",
@@ -880,7 +940,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_hidden_folders() {
         let (d, l) = fixture("hidden");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         for folder in [".ai", "My Workouts/.drafts"] {
             failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder })));
         }
@@ -890,7 +950,7 @@ mod tests {
     #[test]
     fn add_workout_keeps_out_of_plans() {
         let (d, l) = fixture("into-plan");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         for folder in ["base-6wk", "base-6wk/"] {
             assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder }))).contains("plan"));
         }
@@ -900,7 +960,7 @@ mod tests {
     #[test]
     fn a_mistyped_call_keeps_the_queue() {
         let (d, _l) = fixture("mistyped");
-        let mut t = Tools::new(Context::new(d, None, None), true);
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
         t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         for args in
             [json!({ "workout": F_B }), json!({}), json!({ "file": "" }), json!({ "file": F_B, "clear": true }), json!({ "clear": false })]
@@ -914,7 +974,7 @@ mod tests {
     #[test]
     fn queueing_does_not_make_the_whole_profile_newer() {
         let (d, _l) = fixture("queue-ts");
-        let mut t = Tools::new(Context::new(d.clone(), None, None), true);
+        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true });
         t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         assert_eq!(crate::state::Store::new(&d).active_profile()["updatedAt"], "2020-01-01T00:00:00Z");
     }

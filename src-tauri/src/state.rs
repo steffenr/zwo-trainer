@@ -27,6 +27,23 @@ pub fn default_data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_IDENTIFIER)
 }
 
+/// AI assistant (MCP) access, from the root `mcp` key of state.json. Machine-local like `updates`:
+/// the server runs on this computer, so the choice isn't synced. Off until the rider turns it on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct McpAccess {
+    /// Assistants may read the library, plans, profile and history.
+    pub enabled: bool,
+    /// They may also add workouts and queue the next one (only with `enabled`).
+    pub write: bool,
+}
+
+impl McpAccess {
+    pub fn from_doc(doc: &Value) -> Self {
+        let enabled = doc["mcp"]["enabled"].as_bool().unwrap_or(false);
+        Self { enabled, write: enabled && doc["mcp"]["write"].as_bool().unwrap_or(false) }
+    }
+}
+
 fn default_settings() -> Value {
     json!({
         "ftp": 250,
@@ -322,6 +339,21 @@ impl Store {
     /// machine-local, so it is not part of the profile summary `app_state()` returns.
     pub fn auto_update(&self) -> bool {
         self.read(|doc| doc["updates"]["auto"].as_bool().unwrap_or(true)).unwrap_or(true)
+    }
+
+    /// What AI assistants may do (Settings → App). Read without writing, so the MCP server can call
+    /// it; missing or unreadable data means no access.
+    pub fn mcp_access(&self) -> McpAccess {
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        self.load_existing().map(|doc| McpAccess::from_doc(&doc)).unwrap_or_default()
+    }
+
+    /// Change the AI assistant access; writes need access, so turning access off also turns them off.
+    pub fn set_mcp_access(&self, enabled: bool, write: bool) -> Result<McpAccess, String> {
+        self.update(|doc| {
+            doc["mcp"] = json!({ "enabled": enabled, "write": enabled && write });
+            Ok(McpAccess::from_doc(doc))
+        })
     }
 
     /// Id of the active rider, read without cloning the whole profile (history, plans, tests).
@@ -880,6 +912,23 @@ mod tests {
         })
         .unwrap();
         assert!(!s.auto_update());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// AI assistant access is off without data or the key, and writes never outlive access.
+    #[test]
+    fn mcp_access_is_off_by_default_and_writes_need_access() {
+        let dir = tmp("mcp-access");
+        let s = Store::new(&dir);
+        assert_eq!(s.mcp_access(), McpAccess::default(), "no state.json: no access");
+        assert!(!dir.join("state.json").exists(), "reading access creates no data");
+        s.save_profile(s.active_profile()).unwrap();
+        assert_eq!(s.mcp_access(), McpAccess::default(), "older state.json without the key: no access");
+        assert_eq!(s.set_mcp_access(true, true).unwrap(), McpAccess { enabled: true, write: true });
+        assert_eq!(s.mcp_access(), McpAccess { enabled: true, write: true });
+        assert_eq!(s.set_mcp_access(false, true).unwrap(), McpAccess::default(), "turning access off turns writes off");
+        let raw = json!({ "mcp": { "enabled": false, "write": true } });
+        assert_eq!(McpAccess::from_doc(&raw), McpAccess::default(), "a hand-edited write flag needs access too");
         let _ = std::fs::remove_dir_all(dir);
     }
 

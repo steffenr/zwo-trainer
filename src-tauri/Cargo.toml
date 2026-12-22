@@ -16,10 +16,12 @@ name = "zwotrainer_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-# The MCP server for AI assistants (issue #82): its own binary, no extra dependencies.
+# The MCP server for AI assistants (issue #82), no extra dependencies. On by default: the app
+# binary serves it with `zwotrainer mcp` once the rider allows it in Settings → App.
+default = ["mcp"]
 mcp = []
 
-# The MCP server is a second, optional binary (cargo build --features mcp --bin zwotrainer-mcp).
+# The same server as a binary of its own, for development (cargo build --bin zwotrainer-mcp).
 [[bin]]
 name = "zwotrainer-mcp"
 path = "src/bin/zwotrainer-mcp.rs"
