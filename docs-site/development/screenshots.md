@@ -33,7 +33,7 @@ After parser or scan changes, rebuild the fixture first: `node scripts/shots/fix
 
 ## Adding a shot
 
-1. Add an entry to `scripts/shots/shots.mjs`: `name`, `about`, `viewport`, `scale` (1 for 1600 × 1000 screens, 2 for dialogs and cards), optionally `rider(p)` to adjust the sample rider, and `run(s)` returning the selector to capture.
+1. Add an entry to `scripts/shots/shots.mjs`: `name`, `about`, `viewport`, `scale` (1 for 1600 × 1000 screens, 2 for dialogs and cards), optionally `rider(p)` to adjust the sample rider and `library(lib)` to adjust a copy of the fixture library (e.g. mark a plan), and `run(s)` returning the selector to capture.
 2. Use it:
    - on a page: `<Shot name="<name>" alt="…" />`, with `card` for dialogs (dark and light are picked by the theme).
 3. Run it and check the contact sheet. A command the mock doesn't know shows as `unmocked: …`; add it to `R` in `mock.js`.

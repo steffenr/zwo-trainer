@@ -44,6 +44,15 @@ export default [
     async run(s) { await s.open(); },
   },
   {
+    name: 'home-ai', about: 'Plan cards on Home: an AI-generated plan (create_plan over MCP) and the plan filter',
+    viewport: [1200, 900], scale: 2,
+    library: (lib) => { lib.plans.find((p) => p.name.startsWith('Climb Prep')).source = 'ai'; },
+    async run(s) {
+      await s.open();
+      return '.section:has(#plan-grid)';
+    },
+  },
+  {
     name: 'planner', about: 'Offline plan preview with indoor and outdoor load, recovery weeks and workout profiles',
     async run(s) {
       await s.open('#/planner');
