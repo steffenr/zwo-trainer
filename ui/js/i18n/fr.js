@@ -3,6 +3,7 @@ export const fr = {
   // Plan builder
   plCreate: 'Créer un plan',
   plOwn: 'Créés par moi',
+  plAi: 'Générés par IA',
   plSimilar: 'Créer un plan similaire',
   plRider: 'Cycliste',
   plWeek: 'Semaine type',

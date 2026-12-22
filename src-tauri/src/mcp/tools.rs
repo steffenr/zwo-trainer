@@ -308,7 +308,7 @@ impl Tools {
                     }
                 }
                 json!({
-                    "id": p.id, "name": p.name, "kind": p.kind, "weeks": p.weeks, "count": p.count,
+                    "id": p.id, "name": p.name, "kind": p.kind, "source": p.source, "weeks": p.weeks, "count": p.count,
                     "duration": p.duration, "started": ps["startedAt"], "finished": ps["finishedAt"],
                     "done": done, "skipped": skipped,
                 })
@@ -519,6 +519,8 @@ impl Tools {
         std::fs::create_dir(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
         let mut files = vec![];
         let staged = (|| -> std::io::Result<()> {
+            // Marks the plan as AI-generated for the app's plan list (library::folder_source).
+            write_new(&staging.join(library::FOLDER_META), "{\"source\":\"ai\"}\n")?;
             if let Some(d) = &description {
                 write_new(&staging.join("README.md"), d)?;
             }
@@ -1107,11 +1109,18 @@ mod tests {
         let dir = l.join("Marathon Prep 4wk");
         assert_eq!(
             names(&dir),
-            ["README.md", "Week01_Day01_Endurance 75.zwo", "Week01_Day03_Sweet Spot.zwo", "Week02_Day01_Endurance 90.zwo"]
+            [
+                ".zwotrainer.json",
+                "README.md",
+                "Week01_Day01_Endurance 75.zwo",
+                "Week01_Day03_Sweet Spot.zwo",
+                "Week02_Day01_Endurance 90.zwo"
+            ]
         );
         let lib = library::Cache::default().read(&l);
         let plan = lib.plans.iter().find(|p| p.id == "Marathon Prep 4wk").unwrap();
-        assert_eq!((plan.kind, plan.count), ("plan", 3), "the scanner lists it as a plan");
+        assert_eq!((plan.kind, plan.count, plan.source), ("plan", 3, Some("ai")), "the scanner lists it as an AI-generated plan");
+        assert!(lib.plans.iter().filter(|p| p.id != "Marathon Prep 4wk").all(|p| p.source.is_none()), "other folders have no source");
         assert!(names(&l).iter().all(|n| !n.starts_with(".plan-")), "no staging folder is left");
         // the new folder is a plan: add_workout keeps out of it
         assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": "Marathon Prep 4wk" }))).contains("plan"));

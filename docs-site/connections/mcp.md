@@ -63,7 +63,7 @@ With **Also allow them to add workouts…** ticked, three more tools appear:
 |---|---|
 | `add_workout` | Saves a ZWO the assistant wrote into the workouts folder (validated, never overwrites; `folder` defaults to *My Workouts*, e.g. `My Workouts/AI`; folders of plans are refused) |
 | `set_next_workout` | Queues one workout for the next session (`file`), or empties the queue (`clear: true`) |
-| `create_plan` | Saves a new training plan: one new folder with every workout, named `Week01_Day01_…` so it's listed under **Plans** (at least two weeks, numbered from 1; an optional `description` becomes the plan's overview). The plan appears complete or not at all, and an existing folder is never changed |
+| `create_plan` | Saves a new training plan: one new folder with every workout, named `Week01_Day01_…` so it's listed under **Plans** (at least two weeks, numbered from 1; an optional `description` becomes the plan's overview). Its card on Home is marked **AI-generated**. The plan appears complete or not at all, and an existing folder is never changed |
 
 A workout saved with `add_workout` or a plan saved with `create_plan` shows up in the open app within a second; there's no need to restart it or rescan.
 

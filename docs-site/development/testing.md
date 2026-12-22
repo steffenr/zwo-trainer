@@ -71,6 +71,7 @@ npx -y -p playwright node scripts/shots/builder-library.mjs # mixed folders, pla
 npx -y -p playwright node scripts/shots/compact-fit.mjs     # compact view never overflows (~10 min for all)
 npx -y -p playwright node scripts/shots/library-watch.mjs   # outside library changes: redraw, builder, rides
 npx -y -p playwright node scripts/shots/settings-mcp.mjs    # AI assistant switches and Copy setup
+npx -y -p playwright node scripts/shots/home-ai.mjs         # AI-generated badge and plan filter on Home
 ```
 
 ## By hand

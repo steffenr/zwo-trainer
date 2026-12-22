@@ -4,6 +4,7 @@ export const en = {
   // Plan builder
   plCreate: 'Create plan',
   plOwn: 'Self-created',
+  plAi: 'AI-generated',
   plSimilar: 'Create similar plan',
   plRider: 'Rider',
   plWeek: 'Training week',

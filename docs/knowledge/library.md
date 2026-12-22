@@ -22,6 +22,8 @@ The UI updates the library data at once but redraws only where that is safe. Dur
 
 A folder needs multiple weeks for automatic plan classification. Some converters name every file with week one, even for unrelated workouts. Follow [isPlan](../../ui/js/views/parts.js) in the UI. Rider overrides take priority, followed by active or started plans, then the scanner's classification. Only show week and day labels where meaningful.
 
+A folder may hold a hidden `.zwotrainer.json` naming who made it. The scanner reports `{"source":"ai"}` as the plan's `source` and ignores anything else ([folder_source](../../src-tauri/src/library.rs)); the MCP server's `create_plan` writes it. Keep the mark in the folder: the plan builder's *Self-created* recipes live in the browser's storage, which another process cannot reach and another computer cannot see.
+
 [Sidebar groups](../../ui/js/views/library.js) start expanded. Keep collapsed state local to the session. Toggling a group preserves selection and results. Filter custom workouts by `built` independently of edit eligibility so mixed folders and plans stay visible.
 
 ### ZWO parsing

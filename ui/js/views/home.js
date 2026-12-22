@@ -56,7 +56,7 @@ function planCard(p) {
   return html`<a class="plan-card card ${isActive ? 'active' : ''}" href="#/plan/${encodeURIComponent(p.id)}">
         <div class="pc-top"><h3>${p.name}</h3>${isActive ? badge(tHtml('badgeActive')) : pp.finished && badge(tHtml('badgeDone'), 'ok')}</div>
         <div class="meta">${raw(planMeta(p))}</div>
-        ${planRecipe(p.id) && badge(tHtml('plOwn'), 'muted')}
+        ${planRecipe(p.id) ? badge(tHtml('plOwn'), 'muted') : p.source === 'ai' && badge(tHtml('plAi'), 'muted')}
         ${p.description && html`<p class="pc-desc">${markdownSummary(p.description, 110)}</p>`}
         ${pp.started && progressBar(pp, p.id)}
       </a>`;
@@ -98,7 +98,7 @@ function renderHome() {
       <div class="section-head">
         <h2>${tHtml('plans')} <small>${plans.length}</small></h2>
         <div class="b-row">
-          <select id="plan-filter" aria-label="${tText('filterPlans')}"><option value="">${tHtml('allPlans')}</option><option value="own">${tHtml('plOwn')}</option></select>
+          <select id="plan-filter" aria-label="${tText('filterPlans')}"><option value="">${tHtml('allPlans')}</option><option value="own">${tHtml('plOwn')}</option><option value="ai">${tHtml('plAi')}</option></select>
           <input type="search" id="plan-search" aria-label="${tText('filterPlans')}" placeholder="${tText('filterPlans')}" autocomplete="off">
           <button class="btn primary" data-act="create-plan">+ ${tHtml('plCreate')}</button>
         </div>
@@ -107,9 +107,12 @@ function renderHome() {
       ${collections > 0 && html`<p class="muted small coll-note">${tHtml('collNote', { n: collections, workouts: workoutsLink() })}</p>`}
     </section>`);
   const grid = $('#plan-grid');
+  // Self-created plans keep a recipe in this browser; AI-generated ones carry a mark in their folder.
+  const origin = { own: (p) => planRecipe(p.id), ai: (p) => p.source === 'ai' };
   const draw = (q = '') => {
     const ql = q.toLowerCase();
-    const shown = plans.filter((p) => (!$('#plan-filter').value || planRecipe(p.id)) &&
+    const only = origin[$('#plan-filter').value];
+    const shown = plans.filter((p) => (!only || only(p)) &&
       (!ql || p.name.toLowerCase().includes(ql) || p.id.toLowerCase().includes(ql)));
     mount(grid, shown.length ? html`${shown.map(planCard)}` : html`<p class="muted">${tHtml('noPlansMatch')}</p>`);
   };

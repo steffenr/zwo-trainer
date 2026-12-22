@@ -3,6 +3,7 @@ export const de = {
   // Plan builder
   plCreate: 'Plan erstellen',
   plOwn: 'Selbst erstellt',
+  plAi: 'KI-generiert',
   plSimilar: 'Ähnlichen Plan erstellen',
   plRider: 'Fahrerprofil',
   plWeek: 'Trainingswoche',
