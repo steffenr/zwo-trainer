@@ -31,7 +31,7 @@ node --test scripts/*.test.mjs
 | `ftp-tests.test.mjs` | protocols; results only from tagged, ≥ 95 % ridden efforts; efforts without power; CP, W′, VO2max |
 | `ride-end.test.mjs` | choices of the end-of-ride dialog (skip for plan entries, planned tests included) |
 | `ride-recording.test.mjs` | sample timing and delayed ticks |
-| `zone-bands.test.mjs` | one fill per zone a segment passes through |
+| `zone-bands.test.mjs` | one fill per zone a segment passes through; ramp slopes in mini profiles |
 | `vshift.test.mjs` | gear table, virtual speed, flat-road power |
 | `compact-ride.test.mjs` | compact/full transitions, layout choice, graph geometry, fit sizing |
 | `plan.test.mjs` · `builder.test.mjs` | plan lengths, goals, load, tests, swaps; generator, grouping, metrics, import |
@@ -69,6 +69,7 @@ npx -y -p playwright node scripts/shots/history-image.mjs   # offline preview, e
 npx -y -p playwright node scripts/shots/summary-image.mjs   # completion and phone-size cards (SHOTS_DIR to save previews)
 npx -y -p playwright node scripts/shots/plan-ride.mjs       # scheduled tests, progress, trainer targets
 npx -y -p playwright node scripts/shots/queued-ride.mjs     # queued workout: started, not startable, removed
+npx -y -p playwright node scripts/shots/ride-chart.mjs      # finished segments stay dimmed under the pointer
 npx -y -p playwright node scripts/shots/builder.mjs         # builder workflow in en/de/fr
 npx -y -p playwright node scripts/shots/builder-chart.mjs   # gestures and history
 npx -y -p playwright node scripts/shots/builder-reorder.mjs # block ordering and keyboard focus

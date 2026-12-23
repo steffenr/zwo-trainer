@@ -89,6 +89,27 @@ test('miniProfile draws one polygon per zone band, a single one for a steady seg
   }
 });
 
+test('miniProfile draws ramps from their start to their end power, not flat at the peak', async () => {
+  const { miniProfile } = await import('../ui/js/render.js');
+  const W = 200, H = 28;
+  /** Power (fraction of FTP) at the left end of polygon `first` and the right end of polygon `last`; the scale tops out at 1.2. */
+  const ends = (profile, first, last) => {
+    const polys = [...miniProfile(profile, B, { width: W, height: H }).matchAll(/points="([^"]+)"/g)]
+      .map((m) => m[1].split(' ').map((pt) => +pt.split(',')[1]));
+    const power = (y) => ((H - y) / H) * 1.2;
+    return [power(polys.at(first)[1]), power(polys.at(last)[2])];
+  };
+  const drawn = (actual, expected) => actual.forEach((p, i) =>
+    assert.ok(Math.abs(p - expected[i]) < 0.001, `drawn ${actual.map((x) => x.toFixed(3))}, expected ${expected}`));
+  drawn(ends([[600, 0.78, 0.92]], 0, -1), [0.78, 0.92]); // rising across a zone limit
+  drawn(ends([[600, 0.55, 0.25]], 0, -1), [0.55, 0.25]); // falling inside one zone
+  drawn(ends([[600, 0.65, 0.65]], 0, -1), [0.65, 0.65]); // steady
+  // a ramp one unit wide whose last band rounds to no width still ends at its end power
+  drawn(ends([[1990, 0.5, 0.5], [10, 0.78, 0.95]], 1, -1), [0.78, 0.95]);
+  // zero power keeps a visible sliver above the baseline
+  assert.ok(ends([[600, 0.5, 0]], 0, -1)[1] > 0);
+});
+
 test('recorded ramp colours cross the rider’s zone limit after the exact boundary', () => {
   // At 265 W FTP, 90 % means 238.5 W. Rounding to 239 W would enter yellow too soon.
   const workout = { duration: 10, segments: [{ start: 0, duration: 10, p0: 0.8, p1: 1 }] };

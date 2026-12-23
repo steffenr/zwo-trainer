@@ -24,8 +24,9 @@
   & .seg { cursor: pointer; }
   /* opacity on the group, not the path: a segment crossing several zones is colour-filled by clipped rects */
   & .seg { transition: opacity .15s; }
-  & .seg.done { opacity: var(--seg-done); }
+  /* order matters (same specificity): a pointer left on a finished segment must not brighten it again */
   & .seg:hover { opacity: .8; }
+  & .seg.done { opacity: var(--seg-done); }
   & .seg.current { opacity: 1; }
   & .seg-sep { stroke: var(--bg); stroke-opacity: .55; stroke-width: 1; vector-effect: non-scaling-stroke; }
   & .pos-line { stroke: var(--pos); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
