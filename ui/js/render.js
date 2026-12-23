@@ -89,7 +89,7 @@ export const fmtDur = (s) => {
 };
 
 /** Mini profiles keep every top edge at least this many user units above the baseline. */
-const MIN_SLOPE_PX = 0.75;
+const MIN_TOP_PX = 0.75;
 /** ... and drop bands narrower than this many user units (the mini profile is at least 200 units wide). */
 const MIN_BAND_ON_SCREEN = 1;
 
@@ -107,7 +107,7 @@ export function miniProfile(profile, bounds, { width = 240, height = 40 } = {}) 
   /** Bands narrower than a pixel at this width would only add colour noise to a 28 px row. */
   const minShare = MIN_BAND_ON_SCREEN / width;
   let x = 0, out = '';
-  profile.forEach(([d, p0, p1], k) => {
+  profile.forEach(([d, p0, p1]) => {
     const w = (d / total) * width;
     const y = (f) => yAt((p0 ?? 0.55) + ((p1 ?? 0.55) - (p0 ?? 0.55)) * f);
     const bands = mergeBands(zoneBands({ p0, p1 }, bounds, minShare), minShare).map((band) => ({
@@ -117,12 +117,12 @@ export function miniProfile(profile, bounds, { width = 240, height = 40 } = {}) 
     const parts = [];
     for (const band of bands) {
       const prev = parts[parts.length - 1];
-      // a band that rounds to no width (or ends where the previous one does) just recolours that edge
-      if (prev && band.xb <= Math.max(band.xa, prev.xb)) { prev.color = band.color; continue; }
+      // a band that rounds to no width (or ends where the previous one does) just recolours that edge and ends it
+      if (prev && band.xb <= Math.max(band.xa, prev.xb)) { prev.color = band.color; prev.yb = band.yb; continue; }
       parts.push(band);
     }
-    // a flat segment keeps a visible outline (below its peak) even in a 28 px row
-    const top = yAt(peaks[k]) + MIN_SLOPE_PX;
+    // near-zero power stays visible even in a 28 px row; ramps keep their slope
+    const top = height - MIN_TOP_PX;
     for (const p of parts) { p.ya = Math.min(p.ya, top); p.yb = Math.min(p.yb, top); }
     out += parts.map((p) => `<polygon points="${p.xa},${height} ${p.xa},${p.ya.toFixed(2)} ${p.xb},${p.yb.toFixed(2)} ${p.xb},${height}" fill="${p.color}"/>`).join('');
     x += w;
