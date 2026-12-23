@@ -1,8 +1,8 @@
 // Lay out the offline card in phone pixels and export at six times that resolution.
-import { ZONES, fmtDur, zoneColor } from '../render.js';
+import { fmtDur, zoneColor } from '../render.js';
 
 const SCALE = 6, SIDE = 360;
-const INSET = 20, WIDTH = 320, BASE = 228, HEIGHT = 118;
+const INSET = 20, WIDTH = 320, BASE = 244, HEIGHT = 134;
 // The title shrinks on one line from LARGEST to ONE_LINE. Longer ones take two lines, from TWO_LINES to SMALLEST.
 const LARGEST = 34, ONE_LINE = 17, TWO_LINES = 20, SMALLEST = 16;
 
@@ -45,17 +45,14 @@ function profile(samples) {
   return { max, trace, columns };
 }
 
-/** Draw the chart and return its main colour (grey only when nothing else was drawn) for the legend. */
-function drawProfile(ctx, { samples, ftp, bounds, style }) {
+/** Target zones (measured power where there is no target) with the actual power line, or a note that none was recorded. */
+function drawProfile(ctx, { samples, ftp, bounds, note, style }) {
   const { max, trace, columns } = profile(samples);
   const y = (power) => BASE - HEIGHT * power / max;
-  const share = new Map();
   for (let i = 0; i < columns.length; i++) {
     const power = columns[i];
     if (!power) continue;
-    const color = zoneColor(power / ftp, bounds);
-    share.set(color, (share.get(color) || 0) + 1);
-    ctx.fillStyle = color;
+    ctx.fillStyle = zoneColor(power / ftp, bounds);
     ctx.fillRect(INSET + i / SCALE, y(power), 1 / SCALE, BASE - y(power));
   }
   ctx.beginPath();
@@ -70,8 +67,12 @@ function drawProfile(ctx, { samples, ftp, bounds, style }) {
     if (trace[i + 1] == null) ctx.lineTo(INSET + (i + 1) * step, y(power));
   });
   ctx.stroke();
-  const grey = ZONES[0].color;
-  return [...share].sort(([a, x], [b, y]) => (a === grey) - (b === grey) || y - x)[0]?.[0] ?? grey;
+  if (!note) return;
+  ctx.font = `500 12px ${style.font}`;
+  ctx.fillStyle = style.text;
+  ctx.textAlign = 'center';
+  ctx.fillText(note, SIDE / 2, BASE + 19);
+  ctx.textAlign = 'left';
 }
 
 // Wrap at word boundaries when possible, and keep combined characters together on hard breaks.
@@ -134,26 +135,6 @@ function drawHeading(ctx, { title, subtitle, style, locale }) {
   ctx.fillText(text, INSET, 98);
 }
 
-/** Key below the chart: only the series that were drawn, then the note about missing power. */
-function drawLegend(ctx, { legend, note, style }, targetColor) {
-  ctx.font = `500 12px ${style.font}`;
-  const items = [
-    legend.target && { label: legend.target, mark: 10 },
-    legend.actual && { label: legend.actual, mark: 16, line: true },
-    note && { label: note, mark: 0 },
-  ].filter(Boolean).map((item) => ({ ...item, text: item.mark + (item.mark && 6) }));
-  const gap = 20;
-  const widths = items.map((item) => item.text + ctx.measureText(item.label).width);
-  let x = SIDE / 2 - (widths.reduce((a, b) => a + b, 0) + gap * (items.length - 1)) / 2;
-  items.forEach((item, i) => {
-    ctx.fillStyle = item.line ? style.trace : targetColor;
-    if (item.mark) ctx.fillRect(x, item.line ? 242.5 : 238, item.mark, item.line ? 1 : 10);
-    ctx.fillStyle = style.text;
-    ctx.fillText(item.label, x + item.text, 247);
-    x += widths[i] + gap;
-  });
-}
-
 /** Up to six values in rows of three (four as two and two), separated by hairlines. */
 function drawMetrics(ctx, { metrics, samples, style }) {
   const perRow = metrics.length === 4 ? 2 : 3;
@@ -196,9 +177,7 @@ function drawCard(ctx, image, icon) {
   ctx.fillText(date, INSET + WIDTH, 33, 155);
   ctx.textAlign = 'left';
   drawHeading(ctx, image);
-  if (image.samples.length) {
-    drawLegend(ctx, image, drawProfile(ctx, image));
-  }
+  if (image.samples.length) drawProfile(ctx, image);
   drawMetrics(ctx, image);
 }
 

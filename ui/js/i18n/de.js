@@ -805,8 +805,6 @@ export const de = {
   imageFailed: 'Trainingsbild konnte nicht erstellt werden.',
   imageAvgPower: 'Ø Leistung',
   imageEnergy: 'Arbeit',
-  imageTarget: 'Zielleistung',
-  imageActual: 'Ist-Leistung',
   imageStructured: 'Strukturiertes Workout',
   stTime: 'Zeit',
   stAvgPower: 'Ø Leistung',

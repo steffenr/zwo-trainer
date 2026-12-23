@@ -806,8 +806,6 @@ export const en = {
   imageFailed: 'Could not create the workout image.',
   imageAvgPower: 'Avg power',
   imageEnergy: 'Energy',
-  imageTarget: 'Target power',
-  imageActual: 'Actual power',
   imageStructured: 'Structured Workout',
   stTime: 'time',
   stAvgPower: 'avg power',

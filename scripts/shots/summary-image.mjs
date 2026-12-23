@@ -127,6 +127,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
     theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
     [127, 127, 127, 255], [51, 140, 255, 255], [89, 191, 89, 255], [255, 204, 63, 255], [255, 102, 57, 255],
   ]);
+  assert.doesNotMatch(await inkRows(page, 246, 14), /1/, 'nothing between the chart and the metrics');
   const save = { en: 'Save PNG', de: 'PNG speichern', fr: 'Enregistrer le PNG' };
   const labelsPreview = { en: 'Preview', de: 'Vorschau', fr: 'Aperçu' };
   const open = page.getByRole('button', { name: labelsPreview[language], exact: true });
@@ -205,7 +206,7 @@ async function failedEncoding({ page, s, profile, file, plan }) {
 }
 
 // The virtual trainer reports 0, 0, 300 W repeatedly. The three-second line should hold at
-// 100 W, 58 px above the baseline on a profile whose 205 W target fills 118 px.
+// 100 W, 65 px above the baseline on a profile whose 205 W target fills 134 px.
 async function actualPower({ page, s }) {
   await page.evaluate(() => {
     const emit = window.__shots.emit;
@@ -216,7 +217,7 @@ async function actualPower({ page, s }) {
     };
   });
   await s.tick(3500);
-  assert.deepEqual(await pixels(page, [[180, 170.5], [218, 170.5], [263, 170.5]]), [white, white, white]);
+  assert.deepEqual(await pixels(page, [[180, 178.5], [218, 178.5], [263, 178.5]]), [white, white, white]);
 }
 
 async function closeDuringEncoding({ page, s }) {
@@ -302,7 +303,7 @@ async function inkRows(page, y, height) {
 async function targetsOnly({ page, s, language, theme }) {
   await s.tick(2000);
   assert.deepEqual(await pixels(page, [[180, 215]]), [blue]);
-  assert.match(await inkRows(page, 234, 18), /1111/, 'missing no-power note');
+  assert.match(await inkRows(page, 250, 18), /1111/, 'missing no-power note');
   const img = page.locator('.summary img');
   assert.doesNotMatch(await img.getAttribute('alt'), / W|TSS/);
   await savePhone(img, language + '-' + theme + '-targets');
@@ -340,7 +341,7 @@ async function shortRecording({ page, s, profile }, seconds) {
   const alt = await img.getAttribute('alt');
   if (seconds === 1) {
     assert.match(alt, /Duration 0:01$/); // zero watts is a reading but the summary has no average
-    assert.deepEqual(await pixels(page, [[180, 228]]), [white]);
+    assert.deepEqual(await pixels(page, [[180, 244]]), [white]);
   } else if (seconds === 29) {
     assert.equal((await profile()).tests[0].incomplete, true);
     assert.match(alt, /Duration 0:29 · Avg power 100 W · Energy 3 kJ$/);
@@ -358,7 +359,7 @@ async function dropout({ page, s }) {
   await s.tick(8000);
   await page.evaluate(() => { window.sensorPower = 0; });
   await s.tick(4500);
-  assert.deepEqual(await pixels(page, [[50, 170.5], [215, 170.5], [290, 228]]), [white, green, white]);
+  assert.deepEqual(await pixels(page, [[50, 178.5], [215, 178.5], [290, 244]]), [white, green, white]);
   await savePhone(page.locator('.summary img'), 'dropout');
 }
 

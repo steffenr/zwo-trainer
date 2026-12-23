@@ -805,8 +805,6 @@ export const fr = {
   imageFailed: 'Impossible de créer l’image de la séance.',
   imageAvgPower: 'Puiss. moy.',
   imageEnergy: 'Travail',
-  imageTarget: 'Puissance cible',
-  imageActual: 'Puissance réelle',
   imageStructured: 'Séance structurée',
   stTime: 'durée',
   stAvgPower: 'puiss. moy.',

@@ -394,7 +394,6 @@ function captureImage(ride, rideId, title, st) {
     riderId: state.id, rideId, ...heading, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
     startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
-    legend: { target: hasTargets && t('imageTarget'), actual: hasPower && t('imageActual') },
     note: !hasPower && hasTargets ? t('noPowerTitle') : null,
     samples: hasPower || hasTargets ? ride.samples.map(({ p, tp }) => ({ p, tp })) : [],
   };
