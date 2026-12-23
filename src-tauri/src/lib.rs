@@ -878,16 +878,29 @@ async fn garmin_token(store: &state::Store, profile: &str) -> Res<String> {
     let before = store.secret(profile, "garmin");
     let mut rec = before.clone();
     let token = garmin::bearer(&mut rec, state::unix_now()).await?;
-    if rec != before {
-        store.update_secrets(|s| {
-            if s["profiles"][profile]["garmin"] != before {
-                return Err("Garmin sign-in changed".into());
-            }
-            s["profiles"][profile]["garmin"] = rec;
-            Ok(())
-        })?;
+    if rec == before {
+        return Ok(token);
     }
-    Ok(token)
+    save_garmin_token(store, profile, &before, &rec)
+}
+
+/// Save a refreshed bearer unless the rider signed out or in again meanwhile. Two requests can refresh the
+/// same expired login at once: the later one takes the bearer already saved, so both match the stored login.
+fn save_garmin_token(store: &state::Store, profile: &str, before: &Value, refreshed: &Value) -> Res<String> {
+    store.update_secrets(|s| {
+        let current = &mut s["profiles"][profile]["garmin"];
+        if current.get("oauth1") != before.get("oauth1") {
+            return Err("Garmin sign-in changed".into());
+        }
+        if current.get("oauth2") == before.get("oauth2") {
+            for key in ["oauth2", "consumer"] {
+                if let Some(value) = refreshed.get(key) {
+                    current[key] = value.clone();
+                }
+            }
+        }
+        current["oauth2"]["accessToken"].as_str().map(str::to_string).ok_or_else(|| "Garmin is not connected".into())
+    })
 }
 
 // ---------------------------------------------------------------- system
@@ -1217,6 +1230,36 @@ mod tests {
             }
             std::fs::remove_file(&link).unwrap();
             std::fs::rename(&moved, &link).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_garmin_refreshes_share_the_first_saved_token() {
+        let root = std::env::temp_dir().join(format!("zt-token-{}", uuid::Uuid::new_v4()));
+        let store = state::Store::new(&root);
+        let id = store.active_id();
+        let login = |oauth1: &str, oauth2: &str| json!({"oauth1":{"token":oauth1},"oauth2":{"accessToken":oauth2,"expiresAt":1}});
+        let save = |refreshed: &str| save_garmin_token(&store, &id, &login("a", "old"), &login("a", refreshed));
+        let expired = login("a", "old");
+        store.set_secret(&id, "garmin", expired.clone()).unwrap();
+        assert_eq!(save("first").unwrap(), "first");
+        // The second upload started from the same expired token. Both must use the one that is stored.
+        assert_eq!(save("second").unwrap(), "first");
+        assert_eq!(store.secret(&id, "garmin"), login("a", "first"));
+
+        // The account ID can be cached during a refresh. Keep it with the new token.
+        let mut cached = expired;
+        cached["profileId"] = json!(99);
+        store.set_secret(&id, "garmin", cached).unwrap();
+        assert_eq!(save("third").unwrap(), "third");
+        assert_eq!(store.secret(&id, "garmin")["profileId"], 99);
+
+        // A sign-out or another login still wins over a late refresh.
+        for changed in [json!({}), login("b", "other")] {
+            store.set_secret(&id, "garmin", changed.clone()).unwrap();
+            assert_eq!(save("late").unwrap_err(), "Garmin sign-in changed");
+            assert_eq!(store.secret(&id, "garmin"), changed);
         }
         std::fs::remove_dir_all(root).unwrap();
     }
