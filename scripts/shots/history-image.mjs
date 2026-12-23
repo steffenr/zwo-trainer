@@ -62,6 +62,8 @@ try {
     const original = await page.locator('.summary img').getAttribute('src');
     await page.context().setOffline(true);
     const save = button('Save PNG');
+    assert.equal(await save.count(), 0);
+    await button('Preview').press('Enter');
     await save.press('Enter');
     assert.ok(await save.evaluate(el => el.matches(':focus')));
     assert.equal(await page.evaluate(() => window.__shots.exported), undefined);
@@ -76,9 +78,6 @@ try {
     await save.press('Enter');
     await page.getByText('PNG saved.').waitFor();
     assert.equal(await page.evaluate(() => window.__shots.exported), original.split(',')[1]);
-    await button('Preview').press('Enter');
-    await save.press('Enter');
-    await page.getByRole('dialog').getByText('PNG saved.').last().waitFor();
     await s.key('Escape');
     await button('Done').click();
     await page.evaluate(() => { location.hash = '#/history'; });

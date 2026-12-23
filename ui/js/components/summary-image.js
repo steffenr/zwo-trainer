@@ -8,12 +8,9 @@ import { bindActions } from '../actions.js';
 import { dialogHead } from './dialog.js';
 import { html, mount, tHtml, tText } from '../html.js';
 
-const saveButton = (style) => html`<button class="btn ${style}" data-act="image-save">${tHtml('savePng')}</button>`;
-const status = () => html`<div class="image-status small" role="status"></div>`;
-
-export async function exportImage(button, entry) {
+async function exportImage(button, entry) {
   if (button.hasAttribute('aria-disabled')) return;
-  const panel = button.closest('.summary-image, .image-panel');
+  const panel = button.closest('.image-panel');
   const message = $('.image-status', panel);
   const img = $('img', panel);
   const cached = img.dataset.missing ? img.src.split(',')[1] : null;
@@ -37,11 +34,8 @@ export async function exportImage(button, entry) {
 }
 
 export function thumbnail(row, img) {
-  mount(row, html`<button class="image-thumb" data-act="image-preview" title="${tText('plPreview')}"></button>
-    <div><b>${tHtml('workoutImage')}</b>
-      <div class="image-actions"><button class="btn ghost sm" data-act="image-preview">${tHtml('plPreview')}</button>${saveButton('ghost sm')}</div>
-      ${status()}
-    </div>`);
+  const label = tText('plPreview');
+  mount(row, html`<button class="image-thumb" data-act="image-preview" title="${label}" aria-label="${label}"></button>`);
   $('.image-thumb', row).append(img);
 }
 
@@ -49,8 +43,9 @@ function panelMarkup(entry) {
   return html`<div class="image-panel">${dialogHead(tHtml('workoutImage'))}
     <div class="image-preview"></div>
     ${garminPhoto(entry)}
-    ${status()}
-    <div class="modal-actions"><button class="btn ghost" data-act="close">${tHtml('back')}</button>${saveButton('primary')}</div></div>`;
+    <div class="image-status small" role="status"></div>
+    <div class="modal-actions"><button class="btn ghost" data-act="close">${tHtml('back')}</button>
+      <button class="btn primary" data-act="image-save">${tHtml('savePng')}</button></div></div>`;
 }
 
 function preview(panel, img, entry, back) {

@@ -23,9 +23,8 @@ The token lives in `secrets.json` on this computer (owner-only, never synced). S
 
 ## Check a Garmin activity
 
-After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or reported a duplicate. The link can open the activities list while Garmin processes the ride. The summary shows the verification status for new rides. [Ride history](/guide/history) shows a separate status only while verification is pending or unresolved.
+After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or reported a duplicate. The link can open the activities list while Garmin processes the ride. The summary and [ride history](/guide/history) show a separate status only while verification is pending or unresolved.
 
-- **Garmin activity verified** means zwoTrainer matched the ride to one activity on the account used for the upload.
 - **Waiting for Garmin activity** means Garmin has yet to return a matching activity.
 - **Garmin activity unverified** means the account or activity could not be confirmed. A similar start time can help with naming, but cannot confirm the ride. A duplicate needs a record of the original upload from zwoTrainer.
 
@@ -36,14 +35,14 @@ Sign in to the same Garmin account on the computer that uploaded the FIT and cho
 **Attach workout image automatically** is checked by default in this fork. Before the first automatic photo, choose whether to share the workout title, date, power profile and ride statistics. New connections show the choice during setup. If you already use Garmin, look for it in the ride summary or when uploading from [history](/guide/history).
 
 - **Keep enabled** lets the original PNG follow a Garmin FIT upload when the image is available and the activity is verified. In **Manual** mode this includes uploads you start yourself. In **Automatic** mode it also applies when a ride uploads on its own.
-- **Disable** leaves photos up to you. Choose **Attach photo to Garmin** in the ride summary, history or image preview to share an individual image.
+- **Disable** leaves photos up to you. Select the photo icon marked **×** beside **Uploaded ✓** in the ride summary or choose **Attach photo to Garmin** in history or the image preview.
 - If you leave the choice unanswered, zwoTrainer skips this automatic photo. You’ll be asked again. A failed save also leaves the decision open. An authorized FIT upload can continue either way.
 
 Change the checkbox under **Settings → Connections → Garmin Connect**. The choice follows your rider through profile sync and sign-in. Changing it or syncing never sends photos from past uploads.
 
 Photos require **Manual** or **Automatic** mode and the same signed-in Garmin account that uploaded the FIT. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
 
-In the ride summary and image preview, **Garmin photo attached** links to the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
+Once the photo is attached, the photo icon shows a **✓**. Select it or **Garmin photo attached** in the image preview to open the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
 
 ### Recover a photo upload
 

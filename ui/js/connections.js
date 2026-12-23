@@ -171,6 +171,6 @@ async function checkGarminActivity(el, h) {
   if (!host) return;
   const focused = host.contains(document.activeElement);
   mount(host, garminVerification(h, ride ? undefined : i));
-  if (focused) (host.querySelector('button, a') || host.closest('.hrow')?.querySelector('[data-garmin-action] a'))?.focus({ preventScroll: true });
-  if (!ride) announce(host.textContent.trim() || t('garminVerified'));
+  if (focused) (host.querySelector('button') || host.closest('.sl-row, .hrow')?.querySelector('#garmin-state a, [data-garmin-action] a'))?.focus({ preventScroll: true });
+  if (!ride || !host.childElementCount) announce(host.textContent.trim() || t('garminVerified'));
 }

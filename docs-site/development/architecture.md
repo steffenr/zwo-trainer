@@ -76,7 +76,7 @@ sequenceDiagram
 - `render()` runs every tick, so it never queries the DOM directly; it uses cached elements and writes only changed values.
 - `finish()` runs once (`ride.ending`); while it's set, buttons, keys, controllers and new targets are ignored.
 
-For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths. The shared preview and summary use `export_activity_image` to open a native Save As dialog. Rust rechecks the recording before publishing an independent copy. The frontend can supply a still-open PNG on retry only if it matches the local record.
+For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths. The shared preview uses `export_activity_image` to open a native Save As dialog. Rust rechecks the recording before publishing an independent copy. The frontend can supply a still-open PNG on retry only if it matches the local record.
 
 ## State
 

@@ -77,7 +77,7 @@ try {
 
   // The FIT can finish while both the consent and PNG are still pending.
   const long = await open({ mode: 'auto' }, { duration: 900, hold: 'Image' });
-  await long.page.getByText('Garmin activity verified').waitFor();
+  await long.page.locator('#garmin-state a').waitFor();
   assert.equal(await long.page.locator('.short-ride').count(), 0);
   assert.deepEqual(await long.transfers(), ['garmin_upload', 'service_upload']);
   await long.button('Keep enabled').press('Enter');
@@ -109,7 +109,7 @@ try {
   await short.page.waitForFunction(() => window.__shots.photos.size === 1);
   assert.deepEqual(await short.transfers(), ['service_upload', 'garmin_upload', 'attach_garmin_photo']);
   assert.ok(await short.button('End workout').isVisible());
-  assert.equal(await short.page.getByText('Garmin photo attached').count(), 0);
+  assert.equal(await short.page.getByRole('link', { name: 'Garmin photo attached' }).count(), 0);
   await short.close();
 
   // An individual Garmin action must be excluded from a later group action,
@@ -139,18 +139,22 @@ try {
   await delayed.s.click('[data-act=short-up]');
   await delayed.button('Preview').waitFor();
   await delayed.button('Check activity again').click();
-  await delayed.page.getByText('Garmin photo attached').waitFor();
+  const attached = delayed.page.getByRole('link', { name: 'Garmin photo attached' });
+  await attached.waitFor();
+  assert.equal(await attached.locator('svg').count(), 2);
+  assert.equal(await attached.getAttribute('data-url'), 'https://connect.garmin.com/modern/activity/18273645');
+  assert.ok(await delayed.page.locator('#garmin-state a').evaluate(el => el.matches(':focus')));
   assert.deepEqual(await delayed.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await delayed.close();
 
   const recovered = await open(enabled, { duration: 60, hold: 'Image' });
   await recovered.s.click('[data-act=short-up]');
-  await recovered.page.getByText('Garmin activity verified').waitFor();
+  await recovered.page.locator('#garmin-state a').waitFor();
   await recovered.page.evaluate(() => { window.__shots.failImage = true; window.__shots.release(); });
   await recovered.s.wait('[data-act=image-retry]');
   await recovered.page.evaluate(() => { window.__shots.failImage = false; });
   await recovered.s.click('[data-act=image-retry]');
-  await recovered.page.getByText('Garmin photo attached').waitFor();
+  await recovered.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
   assert.deepEqual(await recovered.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await recovered.close();
 
@@ -162,7 +166,7 @@ try {
 
   const manual = await open(enabled, { duration: 60 });
   await manual.s.click('[data-act=garmin-up]');
-  await manual.page.getByText('Garmin photo attached').waitFor();
+  await manual.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
   assert.doesNotMatch(await manual.page.locator('.short-ride').innerText(), /Garmin/);
   await manual.s.click('[data-act=short-up]');
   assert.deepEqual(await manual.transfers(), ['garmin_upload', 'attach_garmin_photo', 'service_upload']);
@@ -235,7 +239,7 @@ try {
   other.settings.garmin = { mode: 'manual', autoImage: false, imageNoticeSeen: true };
   const shared = await open(enabled, { duration: 60, hold: 'Image', otherProfiles: [other] });
   await shared.s.click('[data-act=short-up]');
-  await shared.page.getByText('Garmin activity verified').waitFor();
+  await shared.page.locator('#garmin-state a').waitFor();
   await shared.button('Done').click();
   await shared.s.click('#btn-profile');
   await shared.s.click('[data-id=p_abc] [data-act=switch]');
@@ -260,7 +264,7 @@ try {
   // Re-enabling the preference must not revive an earlier, cancelled request.
   const withdrawn = await open(enabled, { duration: 60, hold: 'Image' });
   await withdrawn.s.click('[data-act=short-up]');
-  await withdrawn.page.getByText('Garmin activity verified').waitFor();
+  await withdrawn.page.locator('#garmin-state a').waitFor();
   await withdrawn.button('Done').click();
   await withdrawn.s.click('#btn-settings');
   await withdrawn.s.click('[data-tab=sync]');
@@ -276,7 +280,7 @@ try {
   const opted = await open({ mode: 'manual' }, { duration: 60 });
   await opted.button('Keep enabled').press('Enter');
   await opted.s.click('[data-act=garmin-up]');
-  await opted.page.getByText('Garmin photo attached').waitFor();
+  await opted.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
   assert.deepEqual(await opted.transfers(), ['garmin_upload', 'attach_garmin_photo']);
   await opted.close();
 

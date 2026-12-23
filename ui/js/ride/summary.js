@@ -12,7 +12,7 @@ import { evaluateGeneric, vo2max } from '../tests.js';
 import { t, pct, fmtLocale } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
-import { thumbnail, summaryPreview, exportImage } from '../components/summary-image.js';
+import { thumbnail, summaryPreview } from '../components/summary-image.js';
 import { badge } from '../components/indicators.js';
 import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast, announce,
@@ -273,8 +273,10 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       <div class="eyebrow">${heading}</div>
       <h2>${title}</h2>
       ${ride.test && summaryTest(testResult)}
-      ${summaryStats(st, ride.ridden)}
-      ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
+      <div class="summary-overview">
+        ${summaryStats(st, ride.ridden)}
+        ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
+      </div>
       ${askPhoto && imageNotice()}
       ${hold && summaryShortRide(entry.doneDuration, names())}
       ${fit && summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold })}
@@ -385,7 +387,6 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
     'image-preview': summaryPreview(summary, entry),
-    'image-save': (el) => exportImage(el, entry),
     'image-retry': renderImage,
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },

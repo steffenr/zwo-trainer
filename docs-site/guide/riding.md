@@ -42,21 +42,19 @@ Keyboard: [Keyboard shortcuts](/reference/keyboard). Controller buttons: [Contro
 
 Ride to the end, or press ⏹ and choose what to do with a partial ride. In a plan, ending early offers **Save as done**, **Count as skipped** or **Discard**.
 
-<Shot name="summary-card" card alt="Tempo Surges ride summary with Preview and Save PNG buttons and an option to attach the photo to a verified Garmin activity" />
+<Shot name="summary-card" card alt="Tempo Surges ride summary with a thumbnail beside the statistics and a photo icon marked × beside the Garmin upload" />
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
 
-After a Garmin upload, the summary also shows whether the activity is verified. **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled and confirmed, zwoTrainer attaches the image when both the PNG and verified activity are ready. Otherwise you can choose **Attach photo to Garmin** yourself.
+Look for the photo icon to the left of Garmin’s **Uploaded ✓**. Select the icon marked **×** to attach the image. A **✓** on the icon means the photo is attached. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled and confirmed, zwoTrainer attaches the image when both the PNG and verified activity are ready. If verification is pending, **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
 
-When you save a recorded workout, an image appears below the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
+When you save a recorded workout, a thumbnail appears beside the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
 
 The chart follows the seconds you rode, including repeats and intensity changes. It leaves out pauses and skipped sections and ends where you stopped. The colours show the target zones. In free rides and all-out efforts they show your measured power, even with virtual shifting. FTP tests keep the zones you started with when you accept a new FTP.
 
 The line shows your average power over the last three seconds. It drops to the baseline when you coast at zero watts and breaks when readings are missing. If no power was recorded, you’ll see your targets with **No power data** or just the title, date and duration if there were no targets either. Even a single recorded second gets an image. A short ride may have no TSS yet. A calculated TSS of zero still appears.
 
-Select the thumbnail or **Preview** to enlarge the image. **Back** or <kbd>Esc</kbd> returns to the same button. You can still decide whether to accept a new FTP or upload a short ride. Uploads already in progress continue while you look at the image.
-
-Use **Save PNG** here or in the preview to [save a copy](/guide/history#workout-images) without a Garmin account or internet access.
+Select the thumbnail to open the preview. Choose **Save PNG** to [save a copy](/guide/history#workout-images) without a Garmin account or internet access. **Back** or <kbd>Esc</kbd> returns to the thumbnail. You can still decide whether to accept a new FTP or upload a short ride. Uploads already in progress continue while you look at the image.
 
 The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat the FIT upload. A photo you already approved can follow once the image is saved.
 

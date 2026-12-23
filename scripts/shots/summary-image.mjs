@@ -130,6 +130,10 @@ async function phoneCard({ page, s, profile, theme, language }) {
   const labelsPreview = { en: 'Preview', de: 'Vorschau', fr: 'Aperçu' };
   const open = page.getByRole('button', { name: labelsPreview[language], exact: true });
   const dialog = page.getByRole('dialog');
+  assert.equal(await dialog.locator('.summary-image').innerText(), '');
+  assert.equal(await dialog.locator('[data-act=image-save]').count(), 0);
+  const stats = await dialog.locator('.stats').boundingBox();
+  assert.ok((await open.boundingBox()).x >= stats.x + stats.width);
   for (const [width, height] of [[900, 640], [1400, 900], [2560, 1440]]) {
     await s.resize(width, height);
     await open.press('Enter');

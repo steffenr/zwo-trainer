@@ -1,6 +1,7 @@
 // Shared status markup for the history list and ride summary.
 import { state } from '../core.js';
-import { html, tHtml } from '../html.js';
+import { html, tHtml, tText } from '../html.js';
+import { IC } from './icons.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const positiveId = (id) => Number.isSafeInteger(id) && id > 0;
@@ -11,9 +12,7 @@ export function garminVerification(h, i) {
   if (!status) return null;
   if (status === 'verified' && association?.rideId === h.rideId && typeof h.rideId === 'string' && uuid.test(h.rideId)
       && positiveId(association.accountId) && positiveId(association.activityId) && ['direct', 'exact'].includes(association.basis)) {
-    if (i !== undefined) return null; // History already shows Garmin ✓.
-    const url = `https://connect.garmin.com/modern/activity/${association.activityId}`;
-    return html`<a href="#" class="link small" data-act="open-url" data-url="${url}">${tHtml('garminVerified')}</a>`;
+    return null;
   }
   return html`<span class="garmin-check small muted">${tHtml(status === 'pending' ? 'garminPending' : 'garminUnresolved')}
     <button class="link" data-act="garmin-check" data-i="${i}">${tHtml('garminCheck')}</button></span>`;
@@ -23,14 +22,23 @@ export function garminPhoto(entry) {
   return entry.rideId && html`<span class="garmin-photo small" tabindex="-1" data-photo="${entry.rideId}" data-rider="${state.id}" role="status"></span>`;
 }
 
-export function photoContent(photo, missing) {
+export function photoContent(photo, missing, compact) {
   switch (photo?.status) {
-    case 'ready': return !missing && html`<button class="link small" data-act="garmin-photo">${tHtml('photoAttach')}</button>`;
+    case 'ready': {
+      if (missing) return null;
+      if (!compact) return html`<button class="link small" data-act="garmin-photo">${tHtml('photoAttach')}</button>`;
+      const label = tText('photoAttach');
+      return html`<button class="link photo-icon" data-act="garmin-photo" title="${label}" aria-label="${label}">${IC.image}${IC.x}</button>`;
+    }
     case 'checking': return html`<span class="spinner"></span> ${tHtml('photoChecking')}`;
     case 'sending': return html`<span class="spinner"></span> ${tHtml('photoSending')}`;
     case 'confirmed':
     case 'unknown': {
       const url = `https://connect.garmin.com/modern/activity/${photo.activityId}`;
+      if (compact && photo.status === 'confirmed') {
+        const label = tText('photoAttached');
+        return html`<a href="#" class="link photo-icon" data-act="open-url" data-url="${url}" title="${label}" aria-label="${label}">${IC.image}${IC.check}</a>`;
+      }
       const link = html`<a href="#" class="link small" data-act="open-url" data-url="${url}">${tHtml(photo.status === 'confirmed' ? 'photoAttached' : 'photoUnknown')}</a>`;
       if (photo.status === 'confirmed') return link;
       if (photo.blocked) return html`${link} ${tHtml('photoConnection')}`;

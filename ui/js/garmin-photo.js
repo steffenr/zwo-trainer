@@ -40,7 +40,8 @@ function renderPhoto(host, photo) {
     }
     return;
   }
-  mount(host, photoContent(photo, unavailable.has(key(host.dataset.rider, host.dataset.photo))));
+  const missing = unavailable.has(key(host.dataset.rider, host.dataset.photo));
+  mount(host, photoContent(photo, missing, !!host.closest('.summary')));
   if (focused) (host.querySelector('button, a') || host).focus({ preventScroll: true });
 }
 

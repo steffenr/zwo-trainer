@@ -33,15 +33,22 @@ try {
     shots.holdPhoto = new Promise(resolve => { shots.releasePhoto = resolve; });
   });
   await uploadShortRide(s, button);
-  await page.getByText('Garmin activity verified').waitFor();
+  await page.locator('#garmin-state a').waitFor();
   // Canvas encoding runs on the browser's real clock. Wait until storage is
   // actually blocked before asserting that the verified FIT cannot send a photo.
   await page.waitForFunction(() => window.__shots.calls.includes('save_activity_image'), null, { polling: 10, timeout: 15000 });
   assert.equal(await attach.count(), 0);
+  const placeholder = await page.locator('.summary-image').boundingBox();
   await page.evaluate(() => window.__shots.releaseImage());
+  assert.deepEqual(await button('Preview').boundingBox(), placeholder);
   await button('Preview').press('Enter');
   await page.getByRole('dialog').getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
   await button('Back').press('Enter');
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(), /Garmin activity verified|Attach photo to Garmin/);
+  assert.equal(await attach.locator('svg').count(), 2);
+  const icon = await attach.boundingBox();
+  const upload = await page.locator('#garmin-state').boundingBox();
+  assert.ok(icon.x + icon.width <= upload.x && Math.abs(icon.y + icon.height / 2 - upload.y - upload.height / 2) < 1);
   await attach.press('Enter');
   await page.getByText('Attaching photo…').waitFor();
   assert.equal(await attach.count(), 0);
