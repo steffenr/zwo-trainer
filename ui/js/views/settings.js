@@ -158,15 +158,16 @@ function settingsSyncTab(s, { garmin, targets, svcs }) {
 
 const ABOUT_LINKS = [['https://steffenr.github.io/zwo-trainer/', 'website'], ['https://github.com/steffenr/zwo-trainer', 'sourceCode'], ['https://github.com/steffenr/zwo-trainer/releases/latest/download/THIRD-PARTY-NOTICES.html', 'thirdParty'], ['https://buymeacoffee.com/steffenr', 'buyCoffee']];
 
-/** The mcp_status Rust returned when Settings opened ({ available, enabled, write, command, config }). */
+/** The mcp_status Rust returned when Settings opened ({ available, enabled, write, edit, command, config }). */
 let mcpSetup = {};
 
-/** AI assistants: access, changes and the client configuration to copy (Rust gates the server on both). */
+/** AI assistants: access, changes, changes to existing plans and the client configuration to copy (Rust gates the server on all three). */
 const mcpGroup = (m) => m.available && html`
       <h3>${tHtml('mcpTitle')} <small class="muted">${tHtml('mcpHint')}</small></h3>
       <div class="form">
         ${checkField('mcpOn', m.enabled, tHtml('mcpOn'))}
         ${checkField('mcpWrite', m.write, tHtml('mcpWrite'))}
+        ${checkField('mcpEdit', m.edit, tHtml('mcpEdit'))}
       </div>
       <div class="dev-sum"><p class="muted small">${tHtml('mcpSetupHint')}</p><button class="btn ghost sm" data-act="mcp-copy">${tHtml('mcpCopy')}</button></div>`;
 
@@ -314,19 +315,25 @@ function bindSettingsFields(s, { save, savedOk, svcs, targets }) {
   const updAuto = f('updAuto');
   if (updAuto) updAuto.onchange = () => invoke('update_prefs', { auto: updAuto.checked }).then((p) => { setUpdPrefs(p); savedOk(); }).catch((err) => toast(String(err)));
   // AI assistants: machine-local, saved by Rust; changes need access, and so does copying the setup
-  const mcpOn = f('mcpOn'), mcpWrite = f('mcpWrite');
+  const mcpOn = f('mcpOn'), mcpWrite = f('mcpWrite'), mcpEdit = f('mcpEdit');
   if (mcpOn) {
     const mcpCopy = $('[data-act="mcp-copy"]', modal);
-    const showMcp = () => { mcpWrite.disabled = mcpCopy.disabled = !mcpOn.checked; if (!mcpOn.checked) mcpWrite.checked = false; };
+    const showMcp = () => {
+      mcpWrite.disabled = mcpCopy.disabled = !mcpOn.checked;
+      if (!mcpOn.checked) mcpWrite.checked = false;
+      mcpEdit.disabled = !mcpWrite.checked;
+      if (!mcpWrite.checked) mcpEdit.checked = false;
+    };
     const saveMcp = () => {
       showMcp();
-      invoke('mcp_prefs', { enabled: mcpOn.checked, write: mcpWrite.checked })
-        .then((m) => { mcpSetup = m; mcpOn.checked = m.enabled; mcpWrite.checked = m.write; showMcp(); savedOk(); })
+      invoke('mcp_prefs', { enabled: mcpOn.checked, write: mcpWrite.checked, edit: mcpEdit.checked })
+        .then((m) => { mcpSetup = m; mcpOn.checked = m.enabled; mcpWrite.checked = m.write; mcpEdit.checked = m.edit; showMcp(); savedOk(); })
         .catch((err) => toast(String(err)));
     };
     showMcp();
     mcpOn.onchange = saveMcp;
     mcpWrite.onchange = saveMcp;
+    mcpEdit.onchange = saveMcp;
   }
 
   // segmented controls (radio groups) save at once

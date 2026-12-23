@@ -35,12 +35,15 @@ pub struct McpAccess {
     pub enabled: bool,
     /// They may also add workouts and queue the next one (only with `enabled`).
     pub write: bool,
+    /// They may also change existing plans (only with `write`).
+    pub edit: bool,
 }
 
 impl McpAccess {
     pub fn from_doc(doc: &Value) -> Self {
         let enabled = doc["mcp"]["enabled"].as_bool().unwrap_or(false);
-        Self { enabled, write: enabled && doc["mcp"]["write"].as_bool().unwrap_or(false) }
+        let write = enabled && doc["mcp"]["write"].as_bool().unwrap_or(false);
+        Self { enabled, write, edit: write && doc["mcp"]["edit"].as_bool().unwrap_or(false) }
     }
 }
 
@@ -322,6 +325,13 @@ impl Store {
         Ok(doc["profiles"][Self::find_profile(&doc, id_or_name)?].clone())
     }
 
+    /// Every rider on this computer, read like `profile`: nothing is created or repaired.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub fn profiles(&self) -> Result<Vec<Value>, String> {
+        let doc = self.load_existing()?;
+        Ok(doc["profiles"].as_object().into_iter().flat_map(|p| p.values().cloned()).collect())
+    }
+
     /// Change a saved rider from another process than the app. Fails rather than write without
     /// the lock: the app may be saving a ride.
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
@@ -348,10 +358,12 @@ impl Store {
         self.load_existing().map(|doc| McpAccess::from_doc(&doc)).unwrap_or_default()
     }
 
-    /// Change the AI assistant access; writes need access, so turning access off also turns them off.
-    pub fn set_mcp_access(&self, enabled: bool, write: bool) -> Result<McpAccess, String> {
+    /// Change the AI assistant access; writes need access and changing plans needs
+    /// writes, so turning one off also turns off those after it.
+    pub fn set_mcp_access(&self, enabled: bool, write: bool, edit: bool) -> Result<McpAccess, String> {
         self.update(|doc| {
-            doc["mcp"] = json!({ "enabled": enabled, "write": enabled && write });
+            let write = enabled && write;
+            doc["mcp"] = json!({ "enabled": enabled, "write": write, "edit": write && edit });
             Ok(McpAccess::from_doc(doc))
         })
     }
@@ -924,11 +936,20 @@ mod tests {
         assert!(!dir.join("state.json").exists(), "reading access creates no data");
         s.save_profile(s.active_profile()).unwrap();
         assert_eq!(s.mcp_access(), McpAccess::default(), "older state.json without the key: no access");
-        assert_eq!(s.set_mcp_access(true, true).unwrap(), McpAccess { enabled: true, write: true });
-        assert_eq!(s.mcp_access(), McpAccess { enabled: true, write: true });
-        assert_eq!(s.set_mcp_access(false, true).unwrap(), McpAccess::default(), "turning access off turns writes off");
-        let raw = json!({ "mcp": { "enabled": false, "write": true } });
-        assert_eq!(McpAccess::from_doc(&raw), McpAccess::default(), "a hand-edited write flag needs access too");
+        let all = McpAccess { enabled: true, write: true, edit: true };
+        assert_eq!(s.set_mcp_access(true, true, true).unwrap(), all);
+        assert_eq!(s.mcp_access(), all);
+        let read = McpAccess { enabled: true, write: false, edit: false };
+        assert_eq!(s.set_mcp_access(true, false, true).unwrap(), read, "changing plans needs writes");
+        assert_eq!(s.set_mcp_access(false, true, true).unwrap(), McpAccess::default(), "turning access off turns the rest off");
+        let raw = json!({ "mcp": { "enabled": false, "write": true, "edit": true } });
+        assert_eq!(McpAccess::from_doc(&raw), McpAccess::default(), "hand-edited flags need access too");
+        let older = json!({ "mcp": { "enabled": true, "write": true } });
+        assert_eq!(
+            McpAccess::from_doc(&older),
+            McpAccess { enabled: true, write: true, edit: false },
+            "an update doesn't allow plan changes"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -115,7 +115,7 @@ fn mcp_program() -> Option<PathBuf> {
     std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok())
 }
 
-/// Access ({ enabled, write }), whether this build serves MCP, and the client configuration to copy.
+/// Access ({ enabled, write, edit }), whether this build serves MCP, and the client configuration to copy.
 fn mcp_status_of(access: state::McpAccess) -> Value {
     let program = mcp_program().map(|p| p.display().to_string());
     let config = program.as_ref().map(|command| {
@@ -126,6 +126,7 @@ fn mcp_status_of(access: state::McpAccess) -> Value {
         "available": cfg!(feature = "mcp") && program.is_some(),
         "enabled": access.enabled,
         "write": access.write,
+        "edit": access.edit,
         "command": program,
         "config": config,
     })
@@ -141,8 +142,8 @@ fn mcp_status(app: State<'_, App>) -> Value {
 /// on every request, so a change applies without restarting anything.
 #[tauri::command]
 #[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
-fn mcp_prefs(app: State<'_, App>, enabled: bool, write: bool) -> Res<Value> {
-    Ok(mcp_status_of(app.store.set_mcp_access(enabled, write)?))
+fn mcp_prefs(app: State<'_, App>, enabled: bool, write: bool, edit: bool) -> Res<Value> {
+    Ok(mcp_status_of(app.store.set_mcp_access(enabled, write, edit)?))
 }
 
 // ---------------------------------------------------------------- profile sync
@@ -963,7 +964,7 @@ mod tests {
     /// with backslashes included).
     #[test]
     fn mcp_setup_starts_this_program() {
-        let s = mcp_status_of(state::McpAccess { enabled: true, write: false });
+        let s = mcp_status_of(state::McpAccess { enabled: true, write: false, edit: false });
         assert_eq!((s["available"].as_bool(), s["enabled"].as_bool(), s["write"].as_bool()), (Some(true), Some(true), Some(false)));
         let config: Value = serde_json::from_str(s["config"].as_str().unwrap()).unwrap();
         let server = &config["mcpServers"]["zwotrainer"];

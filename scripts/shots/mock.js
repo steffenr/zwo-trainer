@@ -24,7 +24,7 @@ export function tauriMock(data) {
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
   // AI assistants (Settings → App): off like a fresh install unless data.mcp says otherwise
-  data.mcp ||= { enabled: false, write: false };
+  data.mcp ||= { enabled: false, write: false, edit: false };
   const MCP_CMD = '/Applications/zwoTrainer.app/Contents/MacOS/zwotrainer';
   const mcpConfig = () => JSON.stringify({ mcpServers: { zwotrainer: { command: MCP_CMD, args: ['mcp'] } } }, null, 2);
 
@@ -146,7 +146,7 @@ export function tauriMock(data) {
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
     mcp_status: () => ({ available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }),
-    mcp_prefs: ({ enabled, write }) => { data.mcp = { enabled, write: enabled && write }; return { available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }; },
+    mcp_prefs: ({ enabled, write, edit }) => { data.mcp = { enabled, write: enabled && write, edit: enabled && write && edit }; return { available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }; },
     update_check: () => null,
     save_activity: () => ({ path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } }),
     ble_current: () => ({}),

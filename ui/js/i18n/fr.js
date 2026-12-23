@@ -588,6 +588,7 @@ export const fr = {
   mcpHint: '(MCP, cet ordinateur)',
   mcpOn: 'Autoriser les assistants IA à lire mes données d’entraînement',
   mcpWrite: 'Les autoriser aussi à ajouter des séances et à programmer la suivante',
+  mcpEdit: 'Les autoriser aussi à modifier les plans existants',
   mcpSetupHint: 'Collez la configuration dans les réglages MCP de votre assistant. Les changements ici s’appliquent tout de suite, sans redémarrage.',
   mcpCopy: 'Copier la configuration',
   mcpCopied: 'Configuration copiée. Collez-la dans les réglages MCP de votre assistant.',
