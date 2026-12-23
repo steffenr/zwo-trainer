@@ -190,7 +190,7 @@ export function tauriMock(data) {
     },
     attach_garmin_photo: async ({ riderId, rideId, automatic }) => {
       const settings = profile.settings.garmin;
-      if (automatic && (!settings?.imageNoticeSeen || settings.autoImage === false)) throw Error('Permission required');
+      if (automatic && settings?.autoImage === false) throw Error('Automatic photos disabled');
       if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
       const h = profile.history.find(row => row.rideId === rideId);
       if (!images.get(rideId)?.png.startsWith('iVBORw0KGgo')) return { status: 'unavailable' };

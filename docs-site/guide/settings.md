@@ -31,13 +31,13 @@ Settings belong to the current rider unless marked *this computer*.
 
 ## Connections
 
-<Shot name="garmin-card" card alt="Garmin Connect settings with automatic workout images checked and a choice to disable or keep them enabled" />
+<Shot name="garmin-card" card alt="Garmin Connect settings with automatic workout images checked and an info button beside the label" />
 
 | Setting | Notes |
 |---|---|
 | **Profile sync** | iCloud Drive, Dropbox, Nextcloud or another folder; **Sync now**. See [Profile sync](/how-it-works/sync). |
 | **Garmin Connect** | sign in, upload mode (Off, Manual, Automatic), manual FIT import folder (*this computer*). See [Garmin](/connections/garmin). |
-| **Attach workout image automatically** | Checked by default in this fork. Choose **Keep enabled** or **Disable** before the first [automatic Garmin photo](/connections/garmin#attach-a-workout-photo). Changes save immediately for this rider. **Off** makes the checkbox inactive. |
+| **Attach workout image automatically** | Checked by default from the first FIT upload. Select ⓘ to see what the [Garmin photo](/connections/garmin#attach-a-workout-photo) contains. Changes save immediately for this rider. **Off** makes the checkbox inactive. |
 | **Strava** | a note on how rides reach Strava. See [Strava](/connections/strava). |
 | **More platforms** | Intervals.icu API key and upload mode; COROS import button. See [Intervals.icu and COROS](/connections/intervals-coros). |
 

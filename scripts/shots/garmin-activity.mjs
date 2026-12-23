@@ -42,7 +42,7 @@ try {
   const finish = async (hold) => {
     const summary = await newShotPage(browser, {
       fixture: loadFixture(), theme: 'light', viewport: [1920, 1080],
-      tweakRider(p) { p.history = []; },
+      tweakRider(p) { p.history = []; p.settings.garmin.autoImage = false; },
     });
     const ride = helpers(summary.page, server.base, 'light');
     const button = name => summary.page.getByRole('button', { name, exact: true }).last();

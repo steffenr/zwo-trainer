@@ -46,7 +46,7 @@ Ride to the end, or press ⏹ and choose what to do with a partial ride. In a pl
 
 The summary shows time, average power, NP, average heart rate, cadence and energy, then the upload status for each connected platform (or a manual import) and **Save .fit**. In a plan, the next workout is offered with **Start next now**.
 
-Look for the photo icon to the left of Garmin’s **Uploaded ✓**. Select the icon marked **×** to attach the image. A **✓** on the icon means the photo is attached. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled and confirmed, zwoTrainer attaches the image when both the PNG and verified activity are ready. If verification is pending, **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
+Look for the photo icon to the left of Garmin’s **Uploaded ✓**. Select the icon marked **×** to attach the image. A **✓** on the icon means the photo is attached. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled, zwoTrainer attaches the image when both the PNG and verified activity are ready. If verification is pending, **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
 
 When you save a recorded workout, a thumbnail appears beside the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
 
@@ -56,9 +56,9 @@ The line shows your average power over the last three seconds. It drops to the b
 
 Select the thumbnail to open the preview. Choose **Save PNG** to [save a copy](/guide/history#workout-images) without a Garmin account or internet access. **Back** or <kbd>Esc</kbd> returns to the thumbnail. You can still decide whether to accept a new FTP or upload a short ride. Uploads already in progress continue while you look at the image.
 
-The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat the FIT upload. A photo you already approved can follow once the image is saved.
+The app saves the image offline. You can choose **Done** or start the next workout while it finishes. Reopen the original from [Ride history](/guide/history#workout-images) on this computer. If you see **Retry** beside an image error, try again before leaving the summary. This won’t repeat the FIT upload. If automatic photos were on for this upload, the photo can follow once the image is saved.
 
-For rides **under 15 minutes** after rounding to the nearest second, the summary asks once about all automatic destinations. To include a photo on first use, choose **Keep enabled** and wait for **Garmin Connect with photo** before selecting **Upload**. To send just the FIT, select **Upload** while the photo choice is still open.
+For rides **under 15 minutes** after rounding to the nearest second, the summary asks once about all automatic destinations. **Garmin Connect with photo** means that choosing **Upload** includes the workout image. To send only the FIT, turn off automatic photos in [Settings](/guide/settings#connections) before the ride.
 
 **Don’t upload** or leaving the summary skips the remaining automatic transfers. You can still upload individually. Starting one service yourself removes it from the question.
 

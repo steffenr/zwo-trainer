@@ -23,7 +23,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 | Reopen the original workout image | **Image** opens the PNG on the computer where you rode. **Back** or <kbd>Esc</kbd> returns to the same row. |
 | Apply an older FTP test result | on [FTP Tests](/guide/ftp-tests), in the test history |
 
-Choosing **Garmin** starts the FIT upload. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled, the original image follows once Garmin verifies the activity. If asked, choose **Keep enabled** to include the image or press <kbd>Esc</kbd> to skip it this time. The FIT can upload even when the image is missing on this computer.
+Choosing **Garmin** starts the FIT upload. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled (the default), the original image follows once Garmin verifies the activity. The FIT can upload even when the image is missing on this computer.
 
 If you close the summary during a Garmin upload, the row shows progress and any actions you need to take. Once the activity is verified and the photo is attached, only **Garmin ✓** remains for Garmin. Open **Image** to see the photo confirmation.
 

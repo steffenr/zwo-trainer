@@ -5,7 +5,7 @@
 // Import cycle with actions.js (bindActions here; the Garmin action updates its row) and through app.js,
 // which routes here. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
-import { choicePending, imageApproved, saveImageChoice } from '../garmin-choice.js';
+import { imageApproved } from '../garmin-choice.js';
 import { setPhotoImageAvailable, refreshPhoto, refreshPhotos } from '../garmin-photo.js';
 import { fmtTime } from '../render.js';
 import { fmtLocale, t } from '../i18n/index.js';
@@ -13,7 +13,7 @@ import { html, tHtml, tText, mount } from '../html.js';
 import { menuBtn } from '../components/buttons.js';
 import { invoke } from '../ble.js';
 import { previewHistory } from '../components/summary-image.js';
-import { $, state, planById, announce, modal, ride, choiceDialog } from '../core.js';
+import { $, state, planById, announce, modal, ride } from '../core.js';
 import { garminPhoto, garminVerification } from '../components/list.js';
 import { bindActions } from '../actions.js';
 import { svcCache, svcRoute, garminUploading, checkGarminActivity } from '../connections.js';
@@ -74,24 +74,11 @@ const encoding = new Map();
 
 // The history action can immediately follow Done, before the summary has
 // saved its PNG. Share the same result and skip machines without an image.
-export async function historyPhotoPermission(h) {
-  const { rideId } = h;
-  if (!rideId || state.settings.garmin?.mode === 'off') return false;
+export function historyPhotoPermission({ rideId }) {
+  if (!rideId || !imageApproved()) return false;
   const pending = encoding.get(state.id + ':' + rideId);
-  const approved = imageApproved();
-  if (!approved && !choicePending()) return false;
-  const local = pending || invoke('activity_images', { riderId: state.id, rideIds: [rideId] })
+  return pending || invoke('activity_images', { riderId: state.id, rideIds: [rideId] })
     .then(results => results[rideId] === 'ready', () => false);
-  if (approved) return local;
-  const list = $('#h-list');
-  if (!pending && !await local) return false;
-  if (!list?.isConnected || !state.history.includes(h) || ride || modal.open) return false;
-  const choice = await choiceDialog(t('photoAuto'), t('photoNotice'), [
-    ['disable', t('photoDisable'), 'ghost'], ['keep', t('photoKeep'), 'primary'],
-  ]);
-  if (!choice || !state.history.includes(h)) return false;
-  const saved = await saveImageChoice(choice === 'keep');
-  return saved && choice === 'keep' && local;
 }
 
 export function imagePending({ riderId, rideId }, saved) {

@@ -58,16 +58,29 @@ try {
   const label = await page.locator('#mode-garminMode-l').boundingBox();
   const control = await page.locator('#mode-garminMode').boundingBox();
   assert.ok(control.x > label.x + label.width, 'Separate the upload label from the selector');
-  assert.equal((await profile()).settings.garmin.imageNoticeSeen, undefined);
-  await button('Disable').press('Enter');
-  await page.waitForFunction(() => !document.querySelector('[name=autoImage]').checked);
-  assert.equal((await profile()).settings.garmin.imageNoticeSeen, true);
+  const help = button('More about Attach workout image automatically');
+  const panel = page.locator('#' + await help.getAttribute('aria-controls'));
+  assert.ok(await panel.isHidden());
+  assert.equal(await button('Disable').count(), 0);
+  assert.equal(await button('Keep enabled').count(), 0);
+  await help.press('Enter');
+  assert.equal(await help.getAttribute('aria-expanded'), 'true');
+  assert.match(await panel.innerText(), /workout title, date, power profile and ride metrics/);
+  await help.press('Space');
+  assert.ok(await panel.isHidden());
+  assert.ok(await check.isChecked());
+  assert.equal((await profile()).settings.garmin.autoImage, undefined);
+  await check.press('Space');
   assert.equal((await profile()).settings.garmin.autoImage, false);
   await s.click('[data-act=garmin-off]');
   await button('Sign out').click();
   await s.click('[data-act=garmin-on]');
   assert.equal(await check.isChecked(), false);
-  assert.equal(await button('Keep enabled').count(), 0);
+  await page.evaluate(() => { window.__shots.failChoice = true; });
+  await check.press('Space');
+  assert.equal(await check.isChecked(), false);
+  assert.equal((await profile()).settings.garmin.autoImage, false);
+  await page.evaluate(() => { window.__shots.failChoice = false; });
   await check.press('Space');
   await s.click('#mode-garminMode [data-v=off]');
   assert.ok(await check.isDisabled());
@@ -75,28 +88,23 @@ try {
   assert.deepEqual(await transfers(), []);
   await close();
 
-  // The FIT can finish while both the consent and PNG are still pending.
-  const long = await open({ mode: 'auto' }, { duration: 900, hold: 'Image' });
+  // The first FIT can finish before the PNG, even with the legacy unseen notice flag.
+  const long = await open({ mode: 'auto', autoImage: true, imageNoticeSeen: false }, { duration: 900, hold: 'Image' });
   await long.page.locator('#garmin-state a').waitFor();
   assert.equal(await long.page.locator('.short-ride').count(), 0);
   assert.deepEqual(await long.transfers(), ['garmin_upload', 'service_upload']);
-  await long.button('Keep enabled').press('Enter');
+  assert.equal(await long.button('Keep enabled').count(), 0);
   await long.button('Done').click();
   await long.page.evaluate(() => { location.hash = '#/history'; window.__shots.release(); });
   await checkHistoryPhoto(long.page);
-  assert.equal((await long.profile()).settings.garmin.imageNoticeSeen, true);
   assert.deepEqual(await long.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await long.close();
 
-  // One question names only the remaining automatic destinations, including
-  // the photo only after the separate consent is durable.
+  // The short-ride question names the photo immediately, even for an older profile.
   const short = await open({ mode: 'auto' }, { duration: 899, hold: 'Garmin' });
   const question = short.page.locator('.short-ride');
-  assert.equal(await short.page.locator('.photo-choice .primary').count(), 0);
-  assert.match(await question.innerText(), /Garmin Connect, Intervals.icu/);
-  assert.doesNotMatch(await question.innerText(), /photo/);
-  await short.button('Keep enabled').press('Enter');
-  await short.page.getByText(/Garmin Connect with photo/).waitFor();
+  assert.match(await question.innerText(), /Garmin Connect with photo, Intervals.icu/);
+  assert.deepEqual(await short.transfers(), []);
   await short.s.click('[data-act=svc-up]');
   assert.doesNotMatch(await question.innerText(), /Intervals/);
   assert.match(await short.page.locator('#modal-live').textContent(), /Garmin Connect with photo/);
@@ -179,15 +187,12 @@ try {
   assert.ok(await declined.page.locator('[data-act=svc-up]').isVisible());
   await declined.close();
 
-  const failed = await open({ mode: 'auto' }, { duration: 60 });
-  await failed.page.evaluate(() => { window.__shots.failChoice = true; });
-  await failed.button('Keep enabled').click();
-  assert.doesNotMatch(await failed.page.locator('.short-ride').innerText(), /photo/);
-  await failed.s.click('[data-act=short-up]');
-  await failed.button('Attach photo to Garmin').waitFor();
-  assert.equal((await failed.profile()).settings.garmin.imageNoticeSeen, undefined);
-  assert.deepEqual(await failed.transfers(), ['garmin_upload', 'service_upload']);
-  await failed.close();
+  const disabled = await open({ mode: 'auto', autoImage: false }, { duration: 60 });
+  assert.doesNotMatch(await disabled.page.locator('.short-ride').innerText(), /photo/);
+  await disabled.s.click('[data-act=short-up]');
+  await disabled.button('Attach photo to Garmin').waitFor();
+  assert.deepEqual(await disabled.transfers(), ['garmin_upload', 'service_upload']);
+  await disabled.close();
 
   // Dismiss the short-ride question, then explicitly send the saved FIT.
   const source = await open({ mode: 'auto' }, { duration: 60 });
@@ -200,33 +205,21 @@ try {
 
   const existing = await open({ mode: 'manual' }, { images, history }, '#/history');
   await existing.s.click('[data-act=h-garmin]');
-  await existing.page.locator('#h-list').getByText('Garmin ✓').waitFor();
-  assert.deepEqual(await existing.transfers(), ['garmin_upload']);
-  await existing.button('Keep enabled').press('Enter');
   await checkHistoryPhoto(existing.page);
+  assert.equal(await existing.page.getByRole('dialog').count(), 0);
   assert.deepEqual(await existing.transfers(), ['garmin_upload', 'attach_garmin_photo']);
   await existing.close();
 
-  for (const action of ['Escape', 'Disable', 'failure', 'missing', 'off', 'browser']) {
+  for (const action of ['disabled', 'missing', 'off', 'browser']) {
     const settings = { mode: action === 'off' ? 'off' : 'manual' };
+    if (action === 'disabled') settings.autoImage = false;
     const view = await open(settings, { images: action === 'missing' ? [] : images, history, signedOut: action === 'browser' }, '#/history');
     await view.s.click('[data-act=h-garmin]');
-    if (action === 'Escape') {
-      await view.button('Keep enabled').waitFor();
-      await view.s.key('Escape');
-    }
-    if (action === 'Disable') await view.button('Disable').click();
-    if (action === 'failure') {
-      await view.page.evaluate(() => { window.__shots.failChoice = true; });
-      await view.button('Keep enabled').click();
-    }
     if (action !== 'browser') await view.page.getByRole('link', { name: 'Garmin ✓' }).waitFor();
     await view.s.tick(400);
     assert.deepEqual(await view.transfers(), [action === 'browser' ? 'garmin_import' : 'garmin_upload']);
     assert.equal(await view.button('Keep enabled').count(), 0);
-    const saved = (await view.profile()).settings.garmin;
-    assert.equal(saved.imageNoticeSeen, action === 'Disable' ? true : undefined);
-    if (action === 'Disable') {
+    if (action === 'disabled') {
       await view.button('Attach photo to Garmin').click();
       await checkHistoryPhoto(view.page);
     }
@@ -277,20 +270,17 @@ try {
   assert.deepEqual(await withdrawn.transfers(), ['garmin_upload', 'service_upload']);
   await withdrawn.close();
 
-  const opted = await open({ mode: 'manual' }, { duration: 60 });
-  await opted.button('Keep enabled').press('Enter');
-  await opted.s.click('[data-act=garmin-up]');
-  await opted.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
-  assert.deepEqual(await opted.transfers(), ['garmin_upload', 'attach_garmin_photo']);
-  await opted.close();
+  const firstManual = await open({ mode: 'manual' }, { duration: 60 });
+  await firstManual.s.click('[data-act=garmin-up]');
+  await firstManual.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+  assert.deepEqual(await firstManual.transfers(), ['garmin_upload', 'attach_garmin_photo']);
+  await firstManual.close();
 
   const dismissed = await open({ mode: 'auto' }, { duration: 900, hold: 'Garmin' });
-  await dismissed.button('Keep enabled').waitFor();
   await dismissed.button('Done').click();
   await dismissed.page.evaluate(() => { location.hash = '#/history'; window.__shots.release(); });
-  await dismissed.button('Attach photo to Garmin').waitFor();
-  assert.equal((await dismissed.profile()).settings.garmin.imageNoticeSeen, undefined);
-  assert.deepEqual(await dismissed.transfers(), ['garmin_upload', 'service_upload']);
+  await checkHistoryPhoto(dismissed.page);
+  assert.deepEqual(await dismissed.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await dismissed.close();
 
   const imported = await open({ autoOpen: true }, { duration: 60, signedOut: true });

@@ -18,8 +18,7 @@ import {
   $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast, announce,
 } from '../core.js';
 import { api } from '../app.js';
-import { choicePending, imageApproved, saveImageChoice } from '../garmin-choice.js';
-import { imageNotice } from '../components/notice.js';
+import { imageApproved } from '../garmin-choice.js';
 import { garminPhoto, garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
 import { refreshGarminHistory, refreshServiceHistory, imagePending } from '../views/history.js';
@@ -257,12 +256,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
   if (autoGarmin || autoImport) pending.set('garmin', 'Garmin Connect');
   for (const sv of autoSvcs) pending.set(sv.id, sv.name);
   const hold = pending.size > 0 && entry.doneDuration < SHORT_RIDE_S;
-  const askPhoto = image && garmin.connected && syncMode('garmin') !== 'off' && choicePending();
-  // Only an automatic long ride can already be uploading while the choice is
-  // pending. A short ride needs the photo named at the time of confirmation.
-  let resolveChoice;
-  const waitForChoice = askPhoto && autoGarmin && !hold && new Promise(resolve => { resolveChoice = resolve; });
-  let withPhoto = !!image && imageApproved();
+  const withPhoto = !!image && imageApproved();
   const names = () => [...pending].map(([id, name]) =>
     id === 'garmin' && autoGarmin && withPhoto ? t('garminWithPhoto') : name);
   const plan = ride.planId && planById(ride.planId);
@@ -277,7 +271,6 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
         ${summaryStats(st, ride.ridden)}
         ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
       </div>
-      ${askPhoto && imageNotice()}
       ${hold && summaryShortRide(entry.doneDuration, names())}
       ${fit && summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold })}
       ${plan && summaryNext(plan, next)}
@@ -289,7 +282,6 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
   const imageRow = $('.summary-image', modal);
   onDialogEnd(() => {
     // The modal keeps its contents when hidden. Release the thumbnail and the ride captured by handlers.
-    resolveChoice?.(false);
     lastImage?.then(resolveImage);
     imageRow?.remove();
     modal.onclick = null;
@@ -329,26 +321,12 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     }
   };
   if (imageRow) renderImage();
-  const choosePhoto = async enabled => {
-    const notice = $('.photo-choice', summary);
-    for (const button of notice.querySelectorAll('button')) button.disabled = true;
-    const saved = saveImageChoice(enabled);
-    resolveChoice?.(saved.then(ok => ok && enabled));
-    withPhoto = await saved && enabled;
-    if (notice.isConnected) {
-      updateQuestion();
-      notice.remove();
-      $('[data-act=short-up], [data-act=garmin-up], [data-act=home]', summary)?.focus();
-    }
-  };
-  const doGarmin = async (permission = withPhoto) => {
+  const doGarmin = async () => {
     const riderId = state.id;
     updateQuestion('garmin');
-    if (!waitForChoice) $('.photo-choice', summary)?.remove();
     rowState('garmin-state', html`<span class="spinner"></span> ${tHtml('uploadingGarmin')}`);
     try {
-      const requested = Promise.all([imageSaved, permission]).then(([saved, approved]) => saved && approved);
-      rowState('garmin-state', uploaded((await uploadToGarmin(entry, requested)).url));
+      rowState('garmin-state', uploaded((await uploadToGarmin(entry, withPhoto && imageSaved)).url));
       rowState('garmin-verification', garminVerification(entry));
     } catch (e) {
       rowState('garmin-state', html`<span class="danger-text" title="${String(e)}">${tHtml('uploadFailed')}</span> <button class="btn ghost sm" data-act="garmin-up">${tHtml('retry')}</button> <button class="btn ghost sm" data-act="garmin">${tHtml('manual')}</button>`);
@@ -367,21 +345,19 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
   const doImport = () => { updateQuestion('garmin'); garminImport(fit.path); };
   const startAutoUploads = () => {
     if (pending.has('garmin')) {
-      if (autoGarmin) doGarmin(waitForChoice || withPhoto);
+      if (autoGarmin) doGarmin();
       else doImport();
     }
     for (const sv of autoSvcs) if (pending.has(sv.id)) doSvc(sv.id);
   };
   bindActions(modal, {
-    'photo-keep': () => choosePhoto(true),
-    'photo-disable': () => choosePhoto(false),
     // short-ride question: upload everywhere it would have gone automatically, or leave it manual
     'short-up': (el) => { el.closest('.short-ride').remove(); startAutoUploads(); },
     'short-skip': (el) => el.closest('.short-ride').remove(),
     apply: (el) => { applyFtp(state.tests[0]); mount(el.closest('.ftp-actions'), badge(tHtml('ftpUpdated', { w: state.tests[0].ftp }), 'ok')); },
     keep: (el) => mount(el.closest('.ftp-actions'), html`<span class="muted small">${tHtml('keptFtp')}</span>`),
     garmin: doImport,
-    'garmin-up': () => doGarmin(),
+    'garmin-up': doGarmin,
     'garmin-check': (el) => checkGarminActivity(el, entry),
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),

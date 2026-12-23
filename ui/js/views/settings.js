@@ -7,8 +7,8 @@
 // (renderProfileChip; a new rider opens Settings), and through actions.js, devices.js and connections.js,
 // which import app.js. Safe because nothing from those modules is used while this module is evaluated, only
 // inside functions that run after boot.
-import { cancelAutomaticPhotos, choicePending, imageEnabled, saveImageChoice } from '../garmin-choice.js';
-import { imageNotice } from '../components/notice.js';
+import { cancelAutomaticPhotos, imageEnabled, saveImageChoice } from '../garmin-choice.js';
+import { infoFor } from '../components/forms.js';
 import { refreshHistoryPhotos } from './history.js';
 import { ZONES } from '../render.js';
 import { invoke } from '../ble.js';
@@ -128,6 +128,7 @@ function serviceCard(sv) {
 
 /** Connections: profile sync folder, Garmin Connect, other platforms. */
 function settingsSyncTab(s, { garmin, targets, svcs }) {
+  const photoInfo = infoFor('photoAuto', 'photoNotice');
   const sp = syncOn() ? syncCfg.provider : 'off';
   const where = PLAT.onThisMachine;
   const syncRow = (id, label, path, found, extra = null) => html`<label class="sync-opt ${found ? '' : 'na'}"><input type="radio" name="syncp" value="${id}" ${sp === id ? 'checked' : ''} ${found ? '' : 'disabled'}><span><b>${label}</b><small class="muted">${extra || (path ? path.replace(/^\/Users\/[^/]+/, '~') : tHtml('syncNotFound', { where }))}</small></span></label>`;
@@ -148,10 +149,10 @@ function settingsSyncTab(s, { garmin, targets, svcs }) {
         <div class="svc-head"><span class="svc-logo garmin">G</span><div><b>Garmin Connect</b><small class="muted">${garmin.connected ? (garmin.name ? tHtml('signedInAs', { name: garmin.name }) : tHtml('signedIn')) : tHtml('notSignedIn')}</small></div>
           ${garmin.connected ? html`<button class="btn ghost sm" data-act="garmin-off">${tHtml('signOut')}</button>` : html`<button class="btn garmin" data-act="garmin-on">${tHtml('signInGarmin')}</button>`}</div>
         ${garmin.connected ? html`${modeSelect('garminMode', syncMode('garmin'))}
-          <div class="form">
-            ${checkField('autoImage', imageEnabled(), tHtml('photoAuto'))}
-            <div id="photo-explanation"></div>
-          </div>` : html`<p class="muted small">${tHtml('garminHint', { where })}</p>`}
+          <div class="form photo-option">
+            ${checkField('autoImage', imageEnabled(), tHtml('photoAuto'))}${photoInfo.button}
+          </div>
+          ${photoInfo.panel}` : html`<p class="muted small">${tHtml('garminHint', { where })}</p>`}
         <p class="muted small">${tHtml('stravaHint')}</p>
         <details class="adv">
           <summary>${tHtml('manualFit')}</summary>
@@ -257,34 +258,7 @@ async function openSettings(tab = 'rider') {
   };
   bindSettingsFields(s, { save, savedOk, svcs, targets });
   window.__TAURI__?.app?.getVersion?.().then((v) => { const el = $('#app-ver', modal); if (el) el.textContent = v; }).catch(() => {});
-  const autoImage = $('[name=autoImage]', modal);
-  const explanation = $('#photo-explanation', modal);
-  const updateImage = () => {
-    autoImage.checked = imageEnabled();
-    autoImage.disabled = syncMode('garmin') === 'off';
-    mount(explanation, !autoImage.disabled && choicePending() ? imageNotice() : html`<span class="small muted">${tHtml('photoNotice')}</span>`);
-  };
-  const chooseImage = async enabled => {
-    autoImage.disabled = true;
-    for (const button of explanation.querySelectorAll('button')) button.disabled = true;
-    if (await saveImageChoice(enabled)) {
-      settingsDirty = true;
-      savedOk();
-    }
-    if (!autoImage.isConnected || !modal.open) return;
-    updateImage();
-    autoImage.focus();
-  };
-  if (autoImage) {
-    updateImage();
-    autoImage.onchange = () => chooseImage(autoImage.checked);
-    $('#mode-garminMode', modal).addEventListener('click', updateImage);
-  }
-  bindActions(modal, {
-    ...settingsActions(svcs),
-    'photo-keep': () => chooseImage(true),
-    'photo-disable': () => chooseImage(false),
-  });
+  bindActions(modal, settingsActions(svcs));
 }
 
 /**
@@ -345,6 +319,21 @@ function bindSettingsFields(s, { save, savedOk, svcs, targets }) {
   f('beepDirection').disabled = !s.beeps;
   f('beeps').addEventListener('change', (e) => { f('beepDirection').disabled = !e.target.checked; });
   f('garminAuto').onchange = (e) => { s.garmin = { ...(s.garmin || {}), autoOpen: e.target.checked }; save(); };
+  const autoImage = f('autoImage');
+  if (autoImage) {
+    autoImage.disabled = syncMode('garmin') === 'off';
+    autoImage.onchange = async () => {
+      autoImage.disabled = true;
+      if (await saveImageChoice(autoImage.checked)) {
+        settingsDirty = true;
+        savedOk();
+      }
+      if (!autoImage.isConnected || !modal.open) return;
+      autoImage.checked = imageEnabled();
+      autoImage.disabled = syncMode('garmin') === 'off';
+      autoImage.focus();
+    };
+  }
   const updAuto = f('updAuto');
   if (updAuto) updAuto.onchange = () => invoke('update_prefs', { auto: updAuto.checked }).then((p) => { setUpdPrefs(p); savedOk(); }).catch((err) => toast(String(err)));
   // AI assistants: machine-local, saved by Rust; changes need access, and so does copying the setup
@@ -371,6 +360,7 @@ function bindSettingsFields(s, { save, savedOk, svcs, targets }) {
     'mode-garminMode': (v) => {
       if (v === 'off') cancelAutomaticPhotos();
       s.garmin = { ...s.garmin, mode: v };
+      autoImage.disabled = v === 'off';
       save();
     },
     // a new language redraws the app and this dialog
@@ -471,7 +461,7 @@ function settingsActions(svcs) {
         refreshHistoryPhotos();
         toast(`${t('garminLinked')}${st.name ? ` — ${st.name}` : ''}`);
         await openSettings('sync');
-        $('[data-act=photo-disable]', modal)?.focus();
+        $('[name=autoImage]', modal)?.focus();
       } catch (err) { toast(String(err)); }
     },
     'garmin-off': async () => {

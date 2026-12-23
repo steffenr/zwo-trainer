@@ -113,7 +113,7 @@ impl<'a> PhotoRequest<'a> {
     fn permission(self, doc: &Value, rider: &str) -> Res<Permission> {
         let settings = &doc["profiles"][rider]["settings"]["garmin"];
         let choice = if matches!(self, Self::Automatic) {
-            if settings["imageNoticeSeen"] != true || settings["autoImage"] != true {
+            if settings.get("autoImage").is_some_and(|enabled| enabled != true) {
                 return Err("Automatic photos not authorized".into());
             }
             Some(settings["imageChoiceAt"].as_u64().unwrap_or_default())

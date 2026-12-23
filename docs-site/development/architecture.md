@@ -59,7 +59,7 @@ sequenceDiagram
   end
   U->>R: activity_photo_status (riderId, rideIds)
   R-->>U: local eligibility or photo outcomes
-  opt Explicit attachment or approved photo following this verified FIT
+  opt Manual attachment or automatic photo following this verified FIT
     U->>R: attach_garmin_photo (riderId, rideId, automatic)
     R-->>U: photo outcome independent of the FIT result
   end
@@ -103,7 +103,7 @@ flowchart LR
 | `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
 | `views/*.js` | one module per screen, mirroring `css/views/` |
 | `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
-| `garmin-choice.js` | Stores the per-rider decision. The summary and history pass permission for one FIT to `connections.js`. After a verified result is saved, the automatic request waits for the PNG and explicit permission in either order. Rust rechecks the account, upload evidence and permission before sending. |
+| `garmin-choice.js` | Stores the per-rider photo preference, enabled by default. The summary and history pass the image availability for one FIT to `connections.js`. Automatic photos wait for both the saved PNG and a verified FIT result. Rust rechecks the account, upload evidence and preference before sending. |
 | `garmin-photo.js` | Shared photo status and recovery actions. On `garmin-photo-changed`, recheck the matching rider and ride outside active workouts. Opening any view also reads native status. |
 | `components/summary-image.js` | Shared preview, keyboard navigation and offline export from the completion dialog and history |
 | `ride/summary-image.js` | Offline Canvas rendering and asynchronous PNG encoding from the ride snapshot taken by `summary.js` |

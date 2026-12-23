@@ -111,13 +111,15 @@ async fn revoking_automatic_permission_stops_even_a_previously_authorized_job() 
     let store = &fixture.store;
     let session = fixture.session();
     let automatic = || session.send_photo(store, RIDE_ID, PhotoRequest::Automatic);
-    assert!(automatic().await.is_err());
-    store.set_setting("garmin", json!({"mode":"manual", "autoImage":true,"imageNoticeSeen":true})).unwrap();
+    // The first FIT uses the checked default, including on profiles predating the checkbox.
+    PhotoRequest::Automatic.prepare(store, &store.active_id()).unwrap();
+    store.set_setting("garmin", json!({"mode":"manual"})).unwrap();
     let (result, ()) = tokio::join!(automatic(), async {
         after_first_post(&fixture).await;
         store.set_setting("garmin", json!({"mode":"manual","autoImage":false,"imageNoticeSeen":true})).unwrap();
     });
     assert_eq!(result.unwrap()["status"], "failed");
+    assert!(automatic().await.is_err());
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME, ACCOUNT, DETAIL, PHOTO]);
     // The preference applies to automation. An explicit photo-only retry is independent.
     let manual = session.send_photo(store, RIDE_ID, PhotoRequest::Retry(None)).await.unwrap();

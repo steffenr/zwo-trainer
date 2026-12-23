@@ -86,7 +86,7 @@ In [history](ui/js/views/history.js), place **Image** beside **FIT** when a loca
 
 In the small completion dialog, place the 96 × 120 px thumbnail button beside the statistics. Let it wrap below them when space is tight. The thumbnail opens the shared preview, where **Back** and **Save PNG** sit below the image with save feedback nearby. Show image creation progress or a retry in the summary. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
-In Garmin Connect settings, put one checkbox beneath the connected upload selector. Explain the image contents beside the first-use actions **Disable** and **Keep enabled**. In the summary, keep that choice above the short-ride question. Name the photo in the question only when included and announce changes to the remaining destinations. Let both sets of buttons wrap independently.
+In Garmin Connect settings, put one checkbox beneath the connected upload selector. Place an info button immediately after its label. Expand the explanation of the image contents below the row without toggling the checkbox. In the summary, name the photo in the short-ride question only when included and announce changes to the remaining destinations.
 
 In the summary, place a photo icon immediately left of **Uploaded ✓**. An × marks the manual attach button and a check marks the link to the activity with the attached photo. Give both controls a translated name and tooltip. In history, keep **Garmin ✓** as the only success link for Garmin. Show pending checks, progress and errors inline. Wrap long translated actions and leave the FIT result visible.
 

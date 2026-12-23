@@ -22,8 +22,3 @@
 }
 @keyframes mo-toast-in { from { opacity: 0; transform: translate(-50%, 14px); } }
 @keyframes mo-toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
-
-.photo-choice {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
-  & p { margin: 0; color: var(--text-2); flex-basis: 100%; }
-}
