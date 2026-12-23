@@ -20,11 +20,11 @@ flowchart TB
     ST["state · sync<br/>JSON files"]
     LB["library · zwo<br/>builder · plan<br/>scan, parse, write"]
     BLE["ble · shifter<br/>obc · battery<br/>Bluetooth"]
-    NET["fit · garmin<br/>services · updater<br/>files, network"]
+    NET["fit · activity_image · garmin<br/>services · updater<br/>files, network"]
     ST ~~~ LB ~~~ BLE ~~~ NET
   end
   UI -- "invoke(cmd, args)" --> L
-  L -. "events: device-status, sensor,<br/>button, battery, ctrl-raw, update-progress" .-> UI
+  L -. "events: device-status, sensor,<br/>button, battery, ctrl-raw, update-progress,<br/>garmin-photo-changed" .-> UI
   L --> RS
 ```
 
@@ -52,11 +52,31 @@ sequenceDiagram
   U->>R: finish → invoke save_activity (FIT ×2)
   R-->>U: {path, garminPath, summary}
   U->>R: garmin_upload / service_upload
+  R-->>U: FIT result and separate Garmin activity status
+  opt Rider checks a pending Garmin activity
+    U->>R: garmin_check_activity (rideId)
+    R-->>U: verified association, pending or unresolved
+  end
+  U->>R: activity_photo_status (riderId, rideIds)
+  R-->>U: local eligibility or photo outcomes
+  opt Manual attachment or automatic photo following this verified FIT
+    U->>R: attach_garmin_photo (riderId, rideId, automatic)
+    R-->>U: photo outcome independent of the FIT result
+  end
+  opt Unknown outcome
+    U->>R: check_garmin_photo (riderId, rideId)
+    R-->>U: confirmed receipt or a review token
+    opt Rider confirms absence on Garmin
+      U->>R: retry_garmin_photo (riderId, rideId, review)
+    end
+  end
 ```
 
 - `drive()` is the **only** place that sends trainer targets; `render()` only paints and never talks to the trainer.
 - `render()` runs every tick, so it never queries the DOM directly; it uses cached elements and writes only changed values.
 - `finish()` runs once (`ride.ending`); while it's set, buttons, keys, controllers and new targets are ignored.
+
+For a saved recording, the main window calls `begin_activity_image` after saving history. Rust binds the rider and ride UUID to a local record. The summary encodes the PNG and calls `save_activity_image` independently of uploads. History calls `activity_images` once per page and `read_activity_image` for the chosen ride. Rust resolves all image paths. The shared preview uses `export_activity_image` to open a native Save As dialog. Rust rechecks the recording before publishing an independent copy. The frontend can supply a still-open PNG on retry only if it matches the local record.
 
 ## State
 
@@ -71,6 +91,7 @@ flowchart LR
 
 - The **profile schema belongs to the UI**. `state.rs` guarantees defaults, ids, `updatedAt` and atomic writes, and never drops unknown keys.
 - Additive schema changes need no migration: add defaults in `default_settings()` / `default_profile()` and handle missing keys in the UI with `?.` and `??`.
+- **Garmin photos** use local image and job records. Rust preserves verified FIT associations and confirmed photo receipts across profile saves and [sync](/how-it-works/sync#upload-a-ride-and-its-photo-from-different-computers). The recording computer rechecks remote activity details against its original FIT on manual attachment.
 - **Machine-local** settings (devices, workouts folder, Garmin folder, updates, compact geometry) never sync.
 
 ## UI modules
@@ -82,6 +103,10 @@ flowchart LR
 | `actions.js` | `data-act` click delegation, menus, favourites, plan actions |
 | `views/*.js` | one module per screen, mirroring `css/views/` |
 | `ride/ride.js` · `coach.js` · `summary.js` | the Ride class, the coach line, the end of a ride |
+| `garmin-choice.js` | Stores the per-rider photo preference, enabled by default. The summary and history pass the image availability for one FIT to `connections.js`. Automatic photos wait for both the saved PNG and a verified FIT result. Rust rechecks the account, upload evidence and preference before sending. |
+| `garmin-photo.js` | Shared photo status and recovery actions. On `garmin-photo-changed`, recheck the matching rider and ride outside active workouts. Opening any view also reads native status. |
+| `components/summary-image.js` | Shared preview, keyboard navigation and offline export from the completion dialog and history |
+| `ride/summary-image.js` | Offline Canvas rendering and asynchronous PNG encoding from the ride snapshot taken by `summary.js` |
 | `compact.js` | compact-view layout logic (pure, node-tested) and transitions |
 | `render.js` | zones, colours, zone bands, charts, gauges |
 | `html.js` | the ``html`…` `` tagged template: escapes every value; `mount()` is the only `innerHTML` writer |
@@ -102,13 +127,13 @@ Plain CSS in cascade layers, no build step: `tokens` → `base` → `components`
 - `capabilities/default.json` grants `core:default` and `core:window:allow-start-dragging` (dragging the window by the top bar or the compact view) to the `main` window only. The Garmin sign-in window has no IPC at all.
 - Markup reaches the DOM only through `mount()` in `html.js`; `scripts/check-html.mjs` enforces it. Workout names come from files and are always escaped.
 - Descriptions are rendered by a tiny Markdown renderer that escapes everything and links `https://` only.
-- Deleting user content goes to the Trash (`trash` crate), never `remove_file`.
+- Send user-managed workout files and folders to the system Trash (`trash` crate). Rider deletion permanently removes generated files inside the profile. For synced deletions, verify local image ownership and the PNG checksum before removal. Preserve exported copies.
 
 ## Commands and events
 
 Check `generate_handler!` and the corresponding command signatures in [lib.rs](https://github.com/steffenr/zwo-trainer/blob/develop/src-tauri/src/lib.rs) for the current IPC surface. Register each new command there. Keep `Result<T, String>` errors short and actionable because the UI displays them directly.
 
-Match event producers to the listeners in [ble.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/ble.js) and [updates.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/updates.js).
+Match event producers to the listeners in [ble.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/ble.js), [garmin-photo.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/garmin-photo.js) and [updates.js](https://github.com/steffenr/zwo-trainer/blob/develop/ui/js/updates.js).
 
 | Event | Payload |
 |---|---|
@@ -117,4 +142,5 @@ Match event producers to the listeners in [ble.js](https://github.com/steffenr/z
 | `battery` | Device kind, ID and level (0–100) |
 | `button` | Button, device and optional alternative action for ERG |
 | `ctrl-raw` | Device and hexadecimal payload |
+| `garmin-photo-changed` | Rider and ride IDs (`riderId`, `rideId`) for a completed photo operation. The main window queries the current result. |
 | `update-progress` | Downloaded and total bytes, emitted on percentage changes |

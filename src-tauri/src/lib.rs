@@ -1,6 +1,7 @@
 // Tests may unwrap; production code may not (Cargo.toml enables the lint).
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+mod activity_image;
 mod battery;
 mod ble;
 mod builder;
@@ -308,12 +309,19 @@ fn trash_in_library(app: State<'_, App>, rel: String) -> Res<()> {
 
 fn safe_name(s: &str) -> String {
     let n: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    n.trim_matches('_').chars().take(60).collect()
+    // Leave room under 255 bytes for the timestamp, a collision suffix and .garmin.fit.
+    let mut name: String = n.trim_matches('_').chars().take(60).collect();
+    while name.len() > 200 {
+        name.pop();
+    }
+    name
 }
+
+const ACTIVITY_SUFFIXES: &[&str] = &[".fit", ".garmin.fit", ".png"];
 
 /// First of `base`, `base-2`, `base-3`… for which no `dir/<stem><suffix>` exists yet.
 fn free_stem(dir: &Path, base: &str, suffixes: &[&str]) -> String {
-    let taken = |stem: &str| suffixes.iter().any(|x| dir.join(format!("{stem}{x}")).exists());
+    let taken = |stem: &str| suffixes.iter().any(|x| dir.join(format!("{stem}{x}")).symlink_metadata().is_ok());
     if !taken(base) {
         return base.to_string();
     }
@@ -335,22 +343,52 @@ fn garmin_copy_path(folder: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         .unwrap_or_else(|| folder.join(name))
 }
 
+#[cfg(test)]
+thread_local! {
+    static AFTER_FILE_SYNC: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+/// A synced temporary file awaiting an atomic rename. Drop cleans up failed or cancelled writes.
+struct StagedFile {
+    tmp: PathBuf,
+    destination: PathBuf,
+    published: bool,
+}
+
+impl StagedFile {
+    fn new(path: &Path, bytes: &[u8]) -> Res<Self> {
+        use std::io::Write;
+        // A short, unique file in the same directory avoids following stale temp links.
+        let tmp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        let mut f = std::fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+        let staged = Self { tmp, destination: path.to_owned(), published: false };
+        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))?;
+        drop(f);
+        #[cfg(test)]
+        if let Some(wait) = AFTER_FILE_SYNC.take() {
+            wait();
+        }
+        Ok(staged)
+    }
+
+    fn publish(mut self) -> Res<()> {
+        std::fs::rename(&self.tmp, &self.destination).map_err(|e| format!("{}: {e}", self.destination.display()))?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = std::fs::remove_file(&self.tmp);
+        }
+    }
+}
+
 /// Write a file completely or not at all: tmp file, fsync, rename (like `state::write_json`).
 fn write_bytes(path: &Path, bytes: &[u8]) -> Res<()> {
-    use std::io::Write;
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid file name")?;
-    // dot-prefixed, so FIT sync and folder listings never pick up a half-written file
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
-    let res = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    res.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
+    StagedFile::new(path, bytes)?.publish()
 }
 
 /// The ride file a command got from the UI: a `.fit` directly inside the active rider's
@@ -378,21 +416,110 @@ fn in_activities(dir: &Path, path: &Path) -> Res<PathBuf> {
 /// Encode a finished ride as FIT and store it with the profile: a generic file
 /// (export) plus a Garmin-flavoured copy for Garmin Connect. Returns { path, garminPath, summary }.
 #[tauri::command]
-async fn save_activity(app: State<'_, App>, ride: fit::Ride) -> Res<Value> {
-    let (bytes, summary) = fit::encode(&ride, fit::Flavor::Generic)?;
-    let (garmin, _) = fit::encode(&ride, fit::Flavor::Garmin)?;
-    let profile = app.store.active_id();
-    let dir = app.store.activities_dir(&profile);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let start = state::iso_from_unix(ride.samples[0].wall / 1000);
-    let base = format!("{}_{}", start[..16].replace([':', 'T'], "-"), safe_name(&ride.name));
-    // two rides started in the same minute must not share (and overwrite) one file
-    let stem = free_stem(&dir, &base, &[".fit", ".garmin.fit"]);
-    let path = dir.join(format!("{stem}.fit"));
-    let gpath = dir.join(format!("{stem}.garmin.fit"));
-    write_bytes(&path, &bytes)?;
-    write_bytes(&gpath, &garmin)?;
-    Ok(json!({ "path": path.display().to_string(), "garminPath": gpath.display().to_string(), "summary": summary }))
+async fn save_activity(window: tauri::WebviewWindow, app: State<'_, App>, ride: fit::Ride) -> Res<Value> {
+    activity_image::main_window(window.label())?;
+    save_fit(&app.store, &ride)
+}
+
+fn save_fit(store: &state::Store, ride: &fit::Ride) -> Res<Value> {
+    let (bytes, summary) = fit::encode(ride, fit::Flavor::Generic)?;
+    let (garmin, _) = fit::encode(ride, fit::Flavor::Garmin)?;
+    // Serialize stem allocation with concurrent recordings and profile deletion.
+    store.read(|doc| {
+        let profile = doc["activeProfile"].as_str().ok_or("Unknown rider")?;
+        // Follow a folder that the rider moved and linked back: losing the recording is worse.
+        // Images stay strict (`checked_activities_dir`).
+        let dir = store.activities_dir(profile);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let start = state::iso_from_unix(ride.samples[0].wall / 1000);
+        let base = format!("{}_{}", start[..16].replace([':', 'T'], "-"), safe_name(&ride.name));
+        // two rides started in the same minute must not share (and overwrite) one file
+        let stem = free_stem(&dir, &base, ACTIVITY_SUFFIXES);
+        let path = dir.join(format!("{stem}.fit"));
+        let gpath = dir.join(format!("{stem}.garmin.fit"));
+        write_bytes(&path, &bytes)?;
+        write_bytes(&gpath, &garmin)?;
+        Ok(json!({ "path": path.display().to_string(), "garminPath": gpath.display().to_string(), "summary": summary }))
+    })?
+}
+
+/// A ride ID is only useful together with the active profile and a local recording.
+#[tauri::command]
+async fn begin_activity_image(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<String> {
+    activity_image::main_window(window.label())?;
+    activity_image::begin(&app.store, &rider_id, &ride_id)
+}
+
+fn decode_image(png: String) -> Res<Vec<u8>> {
+    use base64::prelude::*;
+    if png.len() > activity_image::MAX_PNG_BYTES.div_ceil(3) * 4 {
+        return Err("Image too large".into());
+    }
+    BASE64_STANDARD.decode(png).map_err(|_| "Invalid image encoding".into())
+}
+
+#[tauri::command]
+async fn save_activity_image(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    token: String,
+    png: String,
+) -> Res<()> {
+    activity_image::main_window(window.label())?;
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let bytes = decode_image(png)?;
+        activity_image::save(&store, &rider_id, &ride_id, &token, &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn read_activity_image(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<String> {
+    use base64::prelude::*;
+    activity_image::main_window(window.label())?;
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || activity_image::read(&store, &rider_id, &ride_id).map(|bytes| BASE64_STANDARD.encode(bytes)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn activity_images(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_ids: Vec<String>,
+) -> Res<std::collections::HashMap<String, activity_image::Status>> {
+    activity_image::main_window(window.label())?;
+    activity_image::available(&app.store, &rider_id, &ride_ids)
+}
+
+#[tauri::command]
+async fn export_activity_image(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    cached: Option<String>,
+) -> Res<activity_image::Export> {
+    activity_image::main_window(window.label())?;
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let cached = cached.map(decode_image).transpose()?;
+        activity_image::export(&store, &rider_id, &ride_id, cached, |name| {
+            let mut dialog = window.dialog().file().set_parent(&window).set_file_name(name).add_filter("PNG", &["png"]);
+            if let Some(dir) = dirs::download_dir() {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.blocking_save_file()?.into_path().ok()
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Save a copy of a stored activity via the native save dialog.
@@ -661,37 +788,120 @@ fn garmin_disconnect(app: State<'_, App>) -> Res<Value> {
 #[tauri::command]
 async fn garmin_upload(
     app: State<'_, App>,
+    ride_id: Option<String>,
     path: String,
     name: Option<String>,
     description: Option<String>,
     start: Option<i64>,
 ) -> Res<Value> {
-    let src = ride_file(&app, &path)?;
     let profile = app.store.active_id();
-    let mut rec = app.store.secret(&profile, "garmin");
-    let before = rec["oauth2"].clone();
-    let token = garmin::bearer(&mut rec, state::unix_now()).await?;
-    if rec["oauth2"] != before {
-        app.store.set_secret(&profile, "garmin", rec)?;
+    let token = garmin_token(&app.store, &profile).await?;
+    garmin::Session::new(&token, profile)
+        .upload(&app.store, ride_id.as_deref(), &path, name.as_deref().unwrap_or("").trim(), description.as_deref().unwrap_or(""), start)
+        .await
+}
+
+#[tauri::command]
+async fn garmin_check_activity(app: State<'_, App>, ride_id: String) -> Res<Value> {
+    let profile = app.store.active_id();
+    let token = garmin_token(&app.store, &profile).await?;
+    garmin::Session::new(&token, profile).check_activity(&app.store, &ride_id).await
+}
+
+#[tauri::command]
+async fn activity_photo_status(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_ids: Vec<String>,
+) -> Res<std::collections::HashMap<String, Value>> {
+    activity_image::main_window(window.label())?;
+    garmin::photo_status(&app.store, &rider_id, &ride_ids)
+}
+
+#[tauri::command]
+async fn attach_garmin_photo(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    automatic: Option<bool>,
+) -> Res<Value> {
+    let request = if automatic == Some(true) { garmin::PhotoRequest::Automatic } else { garmin::PhotoRequest::Manual };
+    photo_action(&window, &app.store, &rider_id, &ride_id, Some(request)).await
+}
+
+#[tauri::command]
+async fn check_garmin_photo(window: tauri::WebviewWindow, app: State<'_, App>, rider_id: String, ride_id: String) -> Res<Value> {
+    photo_action(&window, &app.store, &rider_id, &ride_id, None).await
+}
+
+#[tauri::command]
+async fn retry_garmin_photo(
+    window: tauri::WebviewWindow,
+    app: State<'_, App>,
+    rider_id: String,
+    ride_id: String,
+    review: Option<String>,
+) -> Res<Value> {
+    photo_action(&window, &app.store, &rider_id, &ride_id, Some(garmin::PhotoRequest::Retry(review.as_deref()))).await
+}
+
+async fn photo_action(
+    window: &tauri::WebviewWindow,
+    store: &Arc<state::Store>,
+    rider_id: &str,
+    ride_id: &str,
+    request: Option<garmin::PhotoRequest<'_>>,
+) -> Res<Value> {
+    activity_image::main_window(window.label())?;
+    let prepared = request.map(|action| action.prepare(store, rider_id)).transpose()?;
+    let status = garmin::photo_status(store, rider_id, &[ride_id.into()])?;
+    let result = status.get(ride_id).ok_or("Cannot attach Garmin photo")?;
+    let allowed = match request {
+        Some(garmin::PhotoRequest::Retry(None)) => matches!(result["status"].as_str(), Some("failed" | "login" | "denied")),
+        Some(garmin::PhotoRequest::Retry(Some(_))) | None => result["status"] == "unknown",
+        _ => result["status"] == "ready",
+    };
+    if !allowed || result["blocked"] == true {
+        return Ok(result.clone());
     }
-    let gsrc = src.with_extension("garmin.fit");
-    let file = if gsrc.exists() { gsrc } else { src };
-    let mut id = garmin::upload(&token, &file).await?;
-    // Name the activity after the workout (Garmin would call it "Indoor Cycling").
-    let mut renamed = false;
-    if let Some(name) = name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        if id.is_none() {
-            if let Some(t) = start {
-                id = garmin::find_by_start(&token, t).await;
+    let token = garmin_token(store, rider_id).await?;
+    let session = garmin::Session::for_photos(&token, rider_id.into());
+    let outcome = session.photo_action(store, ride_id, prepared).await;
+    // A replacement view can have missed the initiating promise. No authorization
+    // tokens or image data travel with the notification.
+    let _ = window.emit("garmin-photo-changed", json!({"riderId":rider_id,"rideId":ride_id}));
+    outcome
+}
+
+async fn garmin_token(store: &state::Store, profile: &str) -> Res<String> {
+    let before = store.secret(profile, "garmin");
+    let mut rec = before.clone();
+    let token = garmin::bearer(&mut rec, state::unix_now()).await?;
+    if rec == before {
+        return Ok(token);
+    }
+    save_garmin_token(store, profile, &before, &rec)
+}
+
+/// Save a refreshed bearer unless the rider signed out or in again meanwhile. Two requests can refresh the
+/// same expired login at once: the later one takes the bearer already saved, so both match the stored login.
+fn save_garmin_token(store: &state::Store, profile: &str, before: &Value, refreshed: &Value) -> Res<String> {
+    store.update_secrets(|s| {
+        let current = &mut s["profiles"][profile]["garmin"];
+        if current.get("oauth1") != before.get("oauth1") {
+            return Err("Garmin sign-in changed".into());
+        }
+        if current.get("oauth2") == before.get("oauth2") {
+            for key in ["oauth2", "consumer"] {
+                if let Some(value) = refreshed.get(key) {
+                    current[key] = value.clone();
+                }
             }
         }
-        if let Some(i) = id {
-            renamed = garmin::rename(&token, i, name, description.as_deref().unwrap_or("")).await.is_ok();
-        }
-    }
-    Ok(
-        json!({ "activityId": id, "renamed": renamed, "url": id.map_or_else(|| "https://connect.garmin.com/modern/activities".into(), |i| format!("https://connect.garmin.com/modern/activity/{i}")) }),
-    )
+        current["oauth2"]["accessToken"].as_str().map(str::to_string).ok_or_else(|| "Garmin is not connected".into())
+    })
 }
 
 // ---------------------------------------------------------------- system
@@ -905,6 +1115,11 @@ pub fn run() {
             save_plan,
             pick_zwo_dir,
             save_activity,
+            begin_activity_image,
+            save_activity_image,
+            read_activity_image,
+            export_activity_image,
+            activity_images,
             reveal_in_library,
             trash_in_library,
             export_activity,
@@ -921,6 +1136,11 @@ pub fn run() {
             garmin_connect,
             garmin_disconnect,
             garmin_upload,
+            garmin_check_activity,
+            activity_photo_status,
+            attach_garmin_photo,
+            check_garmin_photo,
+            retry_garmin_photo,
             keep_awake,
             ride_window,
             ride_window_bar,
@@ -989,6 +1209,60 @@ mod tests {
         assert!(in_activities(&dir, &dir.join("sub/deep.fit")).is_err(), "only the folder itself");
         assert!(in_activities(&dir, &dir.join("missing.fit")).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rides_are_saved_through_a_linked_activities_folder() {
+        let root = std::env::temp_dir().join(format!("zt-linked-{}", uuid::Uuid::new_v4()));
+        let store = state::Store::new(&root);
+        let dir = store.activities_dir(&store.active_id());
+        std::fs::create_dir_all(&dir).unwrap();
+        let ride: fit::Ride = serde_json::from_value(json!({"name":"Hill","samples":[{"wall":1767225600000_i64}]})).unwrap();
+        // Riders move the whole folder or one rider's folder to another drive and link it back.
+        for link in [dir.clone(), root.join("activities")] {
+            let moved = root.join("other-drive");
+            std::fs::rename(&link, &moved).unwrap();
+            std::os::unix::fs::symlink(&moved, &link).unwrap();
+            let saved = save_fit(&store, &ride).unwrap();
+            for key in ["path", "garminPath"] {
+                let file = PathBuf::from(saved[key].as_str().unwrap());
+                assert!(file.starts_with(&dir) && file.canonicalize().unwrap().starts_with(moved.canonicalize().unwrap()));
+            }
+            std::fs::remove_file(&link).unwrap();
+            std::fs::rename(&moved, &link).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_garmin_refreshes_share_the_first_saved_token() {
+        let root = std::env::temp_dir().join(format!("zt-token-{}", uuid::Uuid::new_v4()));
+        let store = state::Store::new(&root);
+        let id = store.active_id();
+        let login = |oauth1: &str, oauth2: &str| json!({"oauth1":{"token":oauth1},"oauth2":{"accessToken":oauth2,"expiresAt":1}});
+        let save = |refreshed: &str| save_garmin_token(&store, &id, &login("a", "old"), &login("a", refreshed));
+        let expired = login("a", "old");
+        store.set_secret(&id, "garmin", expired.clone()).unwrap();
+        assert_eq!(save("first").unwrap(), "first");
+        // The second upload started from the same expired token. Both must use the one that is stored.
+        assert_eq!(save("second").unwrap(), "first");
+        assert_eq!(store.secret(&id, "garmin"), login("a", "first"));
+
+        // The account ID can be cached during a refresh. Keep it with the new token.
+        let mut cached = expired;
+        cached["profileId"] = json!(99);
+        store.set_secret(&id, "garmin", cached).unwrap();
+        assert_eq!(save("third").unwrap(), "third");
+        assert_eq!(store.secret(&id, "garmin")["profileId"], 99);
+
+        // A sign-out or another login still wins over a late refresh.
+        for changed in [json!({}), login("b", "other")] {
+            store.set_secret(&id, "garmin", changed.clone()).unwrap();
+            assert_eq!(save("late").unwrap_err(), "Garmin sign-in changed");
+            assert_eq!(store.secret(&id, "garmin"), changed);
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

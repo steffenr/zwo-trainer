@@ -5990,6 +5990,7 @@ dependencies = [
  "hmac",
  "notify",
  "percent-encoding",
+ "png",
  "reqwest",
  "roxmltree",
  "serde",

@@ -92,9 +92,11 @@ More: [Riders](/guide/riders), [Profile sync](/how-it-works/sync), [Settings](/g
 
 ## Uploads: Garmin, Strava, Intervals.icu and COROS {#uploads}
 
-Each ride is saved as a FIT file. Uploads run automatically or with one click, and the ride history shows where each ride went. Sign in to Garmin on Garmin's own page (MFA supported); Strava continues from your Garmin account; Intervals.icu uploads through its official API; COROS gets a ZIP you import in Training Hub. A ride shorter than 15 minutes is not uploaded automatically; the summary asks first.
+Upload your FIT file to Garmin Connect or Intervals.icu automatically or with one click. For rides under 15 minutes, the summary asks before automatic uploads. Sign in on Garmin’s own page (MFA supported). To sync activities to Strava, link it in Garmin Connect. Intervals.icu uses its official API. For COROS, import the ZIP in Training Hub. Ride history shows where each ride went.
 
-<Shot name="history-card" card alt="Ride history with the service each ride was uploaded to" />
+When you save a ride, zwoTrainer also creates a [local PNG](/guide/history#workout-images) showing your power profile. Preview it or save a copy offline. By default, zwoTrainer [attaches the image](/connections/garmin#attach-a-workout-photo) to the verified Garmin Connect activity from the first FIT upload. You can turn this off under **Settings → Connections**.
+
+<Shot name="history-card" card alt="Ride history with FIT and Image buttons and a Garmin upload check mark" />
 
 More: [Ride history](/guide/history), [Garmin Connect](/connections/garmin), [Strava](/connections/strava), [Intervals.icu and COROS](/connections/intervals-coros), [How recording works](/how-it-works/recording).
 

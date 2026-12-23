@@ -11,6 +11,7 @@ export const IC = {
   // UI
   x: fixed(18, 2, '<path d="M6 6l12 12M18 6 6 18"/>'),
   check: fixed(14, 2.6, '<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  image: fixed(18, 2, '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 5-6 4 5"/>'),
   sawtooth: fixed(18, 2, '<path d="M2 19 9 5v14l7-14v14l6-14"/>'),
   download: fixed(16, 2.2, '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
   // ride screen
