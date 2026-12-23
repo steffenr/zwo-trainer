@@ -152,6 +152,29 @@ try {
   assert.deepEqual(manual.errors, []);
   await manual.context.close();
 
+  // A sign-out while the photo is prepared fails the request. The healthy image must stay attachable.
+  const signedOut = await newShotPage(browser, {
+    fixture: { ...loadFixture(), images }, theme: 'dark', viewport: [1200, 800],
+    tweakRider(p) { p.history = history; },
+  });
+  const signedOutView = signedOut.page;
+  signedOutView.setDefaultTimeout(4000);
+  await helpers(signedOutView, server.base, 'dark').open('#/history');
+  const attachAgain = signedOutView.getByRole('button', { name: 'Attach photo to Garmin' });
+  await attachAgain.waitFor();
+  await signedOutView.evaluate(() => window.__TAURI__.core.invoke('garmin_disconnect'));
+  await attachAgain.click();
+  await attachAgain.waitFor({ state: 'detached' });
+  await signedOutView.getByText('Attaching photo…').waitFor({ state: 'detached' });
+  assert.doesNotMatch(await signedOutView.locator('#h-list').innerText(), /Image missing or damaged/);
+  await signedOutView.evaluate(() => window.__TAURI__.core.invoke('garmin_connect'));
+  await signedOutView.evaluate(() => { location.hash = '#/'; });
+  await signedOutView.locator('#h-list').waitFor({ state: 'detached' });
+  await signedOutView.evaluate(() => { location.hash = '#/history'; });
+  await attachAgain.waitFor();
+  assert.deepEqual(signedOut.errors, []);
+  await signedOut.context.close();
+
   for (const [theme, changeFile] of [['light', () => window.__shots.images.clear()], ['dark', damage]]) {
     const missing = await newShotPage(browser, {
       fixture: { ...loadFixture(), images }, theme, viewport: [1200, 800],

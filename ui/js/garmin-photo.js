@@ -123,10 +123,15 @@ async function runPhoto(command, args) {
     result = await invoke(command, args);
   } catch {
     // Even an IPC error can follow a successful POST. Always recover the native state first.
-    const all = await invoke('activity_photo_status', { riderId, rideIds: [rideId] }).catch(() => ({}));
-    result = all[rideId] || { status: 'unavailable' };
-    if (result.status === 'ready') result = { status: 'failed', unreserved: true };
-    if (result.status === 'unknown') result.checkFailed = true;
+    const query = { riderId, rideIds: [rideId] };
+    result = (await invoke('activity_photo_status', query).catch(() => ({})))[rideId];
+    if (!result) {
+      // No status can also mean signed out or another rider. Blame the image only if it is really gone.
+      const images = await invoke('activity_images', query).catch(() => null);
+      if (images && images[rideId] !== 'ready') result = { status: 'unavailable' };
+    }
+    if (result?.status === 'ready') result = { status: 'failed', unreserved: true };
+    if (result?.status === 'unknown') result.checkFailed = true;
   } finally {
     sending.delete(job);
   }
