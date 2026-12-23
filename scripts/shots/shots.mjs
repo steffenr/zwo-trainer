@@ -210,15 +210,15 @@ export default [
     async run(s) { await s.open(); await s.click(`.wrow[data-file="${VO2}"]`); return '#modal'; },
   },
   {
-    name: 'history-card', about: 'Ride history with a local image and a confirmed Garmin photo',
+    name: 'history-card', about: 'Ride history with a local image and a Garmin upload',
     viewport: [1000, 1000], scale: 2, rider: manualPhoto,
     async run(s) {
       await finishTempo(s);
       await s.click('#modal [data-act=garmin-photo]');
+      await s.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
       await s.click('#modal [data-act=home]');
       await s.click('#btn-history');
       await s.wait('.hlist [data-act=h-image]');
-      await s.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
       return '.hlist';
     },
   },

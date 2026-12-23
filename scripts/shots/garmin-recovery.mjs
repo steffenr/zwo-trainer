@@ -73,7 +73,8 @@ try {
   assert.ok(await absent.isChecked());
   assert.ok(await retry.isEnabled());
   await retry.press('Enter');
-  await view.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+  await view.locator('#h-list [data-photo]:empty').waitFor({ state: 'attached' });
+  assert.ok(await view.getByRole('link', { name: 'Garmin ✓' }).evaluate(el => el.matches(':focus')));
   assert.deepEqual(await view.evaluate(() => window.__shots.calls.filter(x => /garmin_photo|garmin_upload/.test(x))),
     ['check_garmin_photo', 'retry_garmin_photo']);
   assert.deepEqual(await view.evaluate(async () => (await window.__TAURI__.core.invoke('app_state')).profile.history), history);
@@ -112,7 +113,7 @@ try {
   }, { rideId, previous });
   await late.getByText('Could not attach the Garmin photo').waitFor();
   await late.getByRole('button', { name: 'Retry photo' }).press('Enter');
-  await late.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+  await late.locator('#h-list [data-photo]:empty').waitFor({ state: 'attached' });
   assert.deepEqual(await late.evaluate(() => window.__shots.calls.filter(x => /garmin_photo|garmin_upload/.test(x))), ['retry_garmin_photo']);
   assert.deepEqual(waiting.errors, []);
   await waiting.context.close();

@@ -6,6 +6,12 @@ import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from '
 const server = await startServer();
 const browser = await loadPlaywright('scripts/shots/garmin-auto.mjs').chromium.launch();
 
+async function checkHistoryPhoto(page) {
+  await page.waitForFunction(() => [...window.__shots.photos.values()].some(photo => photo.status === 'confirmed'));
+  await page.getByRole('link', { name: 'Garmin ✓' }).waitFor();
+  assert.doesNotMatch(await page.locator('#h-list').innerText(), /Garmin activity verified|Garmin photo attached/);
+}
+
 async function open(garmin, fixture = {}, hash = '') {
   const data = loadFixture();
   const plan = data.library.plans.find(p => p.id === 'base-builder-6wk');
@@ -77,7 +83,7 @@ try {
   await long.button('Keep enabled').press('Enter');
   await long.button('Done').click();
   await long.page.evaluate(() => { location.hash = '#/history'; window.__shots.release(); });
-  await long.page.getByText('Garmin photo attached').waitFor();
+  await checkHistoryPhoto(long.page);
   assert.equal((await long.profile()).settings.garmin.imageNoticeSeen, true);
   assert.deepEqual(await long.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await long.close();
@@ -123,8 +129,7 @@ try {
     await loadLibrary();
     window.__shots.release();
   });
-  await refreshed.page.getByText('Garmin photo attached').waitFor();
-  await refreshed.page.getByRole('link', { name: 'Garmin activity verified' }).waitFor();
+  await checkHistoryPhoto(refreshed.page);
   assert.equal((await refreshed.profile()).settings.ftp, 333);
   assert.deepEqual(await refreshed.transfers(), ['garmin_upload', 'service_upload', 'attach_garmin_photo']);
   await refreshed.close();
@@ -191,10 +196,10 @@ try {
 
   const existing = await open({ mode: 'manual' }, { images, history }, '#/history');
   await existing.s.click('[data-act=h-garmin]');
-  await existing.page.getByText('Garmin activity verified').waitFor();
+  await existing.page.locator('#h-list').getByText('Garmin ✓').waitFor();
   assert.deepEqual(await existing.transfers(), ['garmin_upload']);
   await existing.button('Keep enabled').press('Enter');
-  await existing.page.getByText('Garmin photo attached').waitFor();
+  await checkHistoryPhoto(existing.page);
   assert.deepEqual(await existing.transfers(), ['garmin_upload', 'attach_garmin_photo']);
   await existing.close();
 
@@ -211,7 +216,7 @@ try {
       await view.page.evaluate(() => { window.__shots.failChoice = true; });
       await view.button('Keep enabled').click();
     }
-    if (action !== 'browser') await view.page.getByText('Garmin activity verified').waitFor();
+    if (action !== 'browser') await view.page.getByRole('link', { name: 'Garmin ✓' }).waitFor();
     await view.s.tick(400);
     assert.deepEqual(await view.transfers(), [action === 'browser' ? 'garmin_import' : 'garmin_upload']);
     assert.equal(await view.button('Keep enabled').count(), 0);
@@ -219,7 +224,7 @@ try {
     assert.equal(saved.imageNoticeSeen, action === 'Disable' ? true : undefined);
     if (action === 'Disable') {
       await view.button('Attach photo to Garmin').click();
-      await view.page.getByText('Garmin photo attached').waitFor();
+      await checkHistoryPhoto(view.page);
     }
     await view.close();
   }
@@ -246,9 +251,9 @@ try {
   await later.button('Done').click();
   await later.page.evaluate(() => { location.hash = '#/history'; });
   await later.s.click('[data-act=h-garmin]');
-  await later.page.getByText('Garmin activity verified').waitFor();
+  await later.page.getByRole('link', { name: 'Garmin ✓' }).waitFor();
   await later.page.evaluate(() => window.__shots.release());
-  await later.page.getByText('Garmin photo attached').waitFor();
+  await checkHistoryPhoto(later.page);
   assert.deepEqual(await later.transfers(), ['garmin_upload', 'attach_garmin_photo']);
   await later.close();
 

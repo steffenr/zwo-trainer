@@ -2,7 +2,7 @@
 
 Open **Ride history** with the calendar icon in the top bar to see your rides, uploads and available files.
 
-<Shot name="history-card" card wide alt="Ride history with FIT and Image buttons for Tempo Surges and confirmation that Garmin attached the photo" />
+<Shot name="history-card" card wide alt="Ride history with Garmin and Intervals.icu check marks and FIT and Image buttons for Tempo Surges" />
 
 ## What a row shows
 
@@ -25,7 +25,7 @@ The newest ride is at the top. Long histories are paged: the list starts with th
 
 Choosing **Garmin** starts the FIT upload. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled, the original image follows once Garmin verifies the activity. If asked, choose **Keep enabled** to include the image or press <kbd>Esc</kbd> to skip it this time. The FIT can upload even when the image is missing on this computer.
 
-If you close the summary during a Garmin upload, the row shows the upload in progress. Both uploads and activity checks update the row when Garmin responds.
+If you close the summary during a Garmin upload, the row shows progress and any actions you need to take. Once the activity is verified and the photo is attached, only **Garmin ✓** remains for Garmin. Open **Image** to see the photo confirmation.
 
 Rides shorter than 15 minutes aren't uploaded automatically. The summary asks first; you can still upload them later from here.
 

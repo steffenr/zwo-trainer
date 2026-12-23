@@ -55,31 +55,35 @@ try {
   const row = page.locator('.hrow').nth(1);
   await row.getByText('Attaching photo…').waitFor();
   await page.evaluate(() => window.__shots.releasePhoto());
-  await done.waitFor();
+  await row.getByText('Attaching photo…').waitFor({ state: 'detached' });
   await page.evaluate(() => window.__shots.releasePhotoStatus());
   await s.tick(50);
-  assert.equal(await done.getAttribute('data-url'), 'https://connect.garmin.com/modern/activity/18273645');
+  assert.doesNotMatch(await row.innerText(), /Garmin activity verified|Garmin photo attached/);
   assert.match(await row.innerText(), /Garmin ✓/);
   assert.equal(await attach.count(), 0);
+  await button('Image').press('Enter');
+  assert.equal(await done.getAttribute('data-url'), 'https://connect.garmin.com/modern/activity/18273645');
+  await button('Back').press('Enter');
+  await page.locator('.image-panel').waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))),
     ['garmin_upload', 'attach_garmin_photo']);
   const { images, history } = await page.evaluate(async () => ({
     images: [...window.__shots.images], history: (await window.__TAURI__.core.invoke('app_state')).profile.history,
   }));
   const photos = await page.evaluate(() => [...window.__shots.photos]);
-  await checkReceipt(page, done);
+  await checkReceipt(page, row.getByRole('link', { name: 'Garmin ✓' }));
   assert.deepEqual(errors, []);
   await context.close();
 
-  // A second computer has the FIT and sees a confirmed receipt after sync.
-  // Neither opening history nor the receipt should request another upload.
+  // A synced receipt prevents another upload without adding status links.
   const second = await newShotPage(browser, {
     fixture: { ...loadFixture(), photos }, theme: 'light', viewport: [1200, 800],
     tweakRider(p) { p.history = history; },
   });
   second.page.setDefaultTimeout(5000);
   await helpers(second.page, server.base, 'light').open('#/history');
-  await second.page.getByRole('link', { name: 'Garmin photo attached' }).waitFor();
+  await second.page.getByRole('link', { name: 'Garmin ✓' }).waitFor();
+  assert.doesNotMatch(await second.page.locator('#h-list').innerText(), /Garmin activity verified|Garmin photo attached/);
   assert.equal(await second.page.locator('[data-act=h-image], [data-act=garmin-photo], [data-act=h-garmin]').count(), 0);
   assert.deepEqual(await second.page.evaluate(() => window.__shots.calls.filter(x => ['garmin_upload', 'attach_garmin_photo'].includes(x))), []);
   assert.deepEqual(second.errors, []);

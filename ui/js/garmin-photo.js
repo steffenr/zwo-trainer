@@ -1,6 +1,7 @@
 // Shared across history, preview and summary. Rust resolves the activity and owns the job.
 import { invoke, listen } from './ble.js';
-import { ride, state } from './core.js';
+import { announce, ride, state } from './core.js';
+import { t } from './i18n/index.js';
 import { mount } from './html.js';
 import { photoContent } from './components/list.js';
 
@@ -30,6 +31,15 @@ export function setPhotoImageAvailable(entry, available) {
 function renderPhoto(host, photo) {
   displayed.set(host, photo);
   const focused = host.contains(document.activeElement);
+  const row = host.closest('#h-list .hrow');
+  if (row && photo?.status === 'confirmed') {
+    host.replaceChildren();
+    if (focused) {
+      row.querySelector('[data-garmin-action] a')?.focus({ preventScroll: true });
+      announce(t('photoAttached'));
+    }
+    return;
+  }
   mount(host, photoContent(photo, unavailable.has(key(host.dataset.rider, host.dataset.photo))));
   if (focused) (host.querySelector('button, a') || host).focus({ preventScroll: true });
 }

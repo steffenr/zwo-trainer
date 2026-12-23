@@ -170,7 +170,7 @@ async function checkGarminActivity(el, h) {
   const host = ride ? el.closest('dialog[open] [data-garmin-verification]') : $(`#h-list [data-garmin-verification="${i}"]`);
   if (!host) return;
   const focused = host.contains(document.activeElement);
-  mount(host, garminVerification(h, i));
-  if (focused) host.querySelector('button, a')?.focus({ preventScroll: true });
-  if (!host.closest('dialog')) announce(host.textContent.trim());
+  mount(host, garminVerification(h, ride ? undefined : i));
+  if (focused) (host.querySelector('button, a') || host.closest('.hrow')?.querySelector('[data-garmin-action] a'))?.focus({ preventScroll: true });
+  if (!ride) announce(host.textContent.trim() || t('garminVerified'));
 }

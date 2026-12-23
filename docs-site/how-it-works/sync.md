@@ -38,9 +38,9 @@ Only rider files and real FIT files are picked up. Conflict copies such as `p_â€
 ## Upload a ride and its photo from different computers
 
 1. Save your ride on the recording computer. Sync both computers so the ride and its FIT files appear in [History](/guide/history) on the other computer. The image stays on the recording computer.
-2. On the other computer, sign in to [Garmin Connect](/connections/garmin) and select **Garmin** beside the ride. Wait for **Garmin activity verified**. If needed, use **Check activity again** on this computer.
+2. On the other computer, sign in to [Garmin Connect](/connections/garmin) and select **Garmin** beside the ride. Wait for **Garmin âœ“**. If **Check activity again** appears, use it on this computer until the warning clears.
 3. Sync back to the recording computer. Sign in to the same Garmin account and select **Attach photo to Garmin** in History. zwoTrainer checks the account, activity owner, sport, start time and recorded duration before sending the photo. The FIT only needs one upload.
-4. After the next sync, both computers show **Garmin photo attached**. Only the recording computer shows **Image**.
+4. Open **Image** on the recording computer to see **Garmin photo attached**. The next sync shares the confirmation with the other computer.
 
 Sync shares the ride and account IDs, the verified Garmin activity ID, how it was verified and the successful photo receipt (image ID and time). The PNG, failed or pending attempts and temporary photo links stay out of the sync folder. Sync never starts an upload.
 

@@ -34,7 +34,7 @@ try {
   assert.equal(saved.garmin.verification.association.rideId, saved.rideId);
   const row = page.locator('.hrow').nth(1);
   assert.match(await row.innerText(), /Garmin ✓/);
-  assert.match(await row.innerText(), /Garmin activity verified/);
+  assert.doesNotMatch(await row.innerText(), /Garmin activity verified/);
   assert.equal(await row.getByRole('button', { name: 'Check activity again' }).count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
@@ -90,8 +90,7 @@ try {
   assert.match(await checkingRow.innerText(), /Waiting for Garmin activity/);
   await checking.evaluate(() => window.__shots.releaseCheck());
   await checkingRow.getByRole('button', { name: 'Attach photo to Garmin' }).waitFor();
-  assert.match(await checkingRow.innerText(), /Garmin activity verified/);
-  assert.doesNotMatch(await checkingRow.innerText(), /Waiting for Garmin activity|Check activity again/);
+  assert.doesNotMatch(await checkingRow.innerText(), /Garmin activity verified|Waiting for Garmin activity|Check activity again/);
   assert.ok(await image.evaluate(el => el.matches(':focus')));
   assert.deepEqual(recheck.summary.errors, []);
   await recheck.summary.context.close();
@@ -110,11 +109,10 @@ try {
   const check = button('Check activity again');
   await check.press('Enter');
   const first = summary.page.locator('.hrow').nth(1);
-  assert.match(await first.innerText(), /Garmin activity verified/);
-  assert.equal(await first.locator('.gok').first().getAttribute('data-url'), 'https://connect.garmin.com/modern/activities');
-  const confirmed = first.getByRole('link', { name: 'Garmin activity verified' });
-  assert.equal(await confirmed.getAttribute('data-url'), 'https://connect.garmin.com/modern/activity/18273645');
-  assert.ok(await confirmed.evaluate(el => el.matches(':focus')));
+  const uploaded = first.getByRole('link', { name: 'Garmin ✓' });
+  assert.equal(await uploaded.getAttribute('data-url'), 'https://connect.garmin.com/modern/activities');
+  assert.ok(await uploaded.evaluate(el => el.matches(':focus')));
+  assert.doesNotMatch(await first.innerText(), /Garmin activity verified|Check activity again/);
   assert.deepEqual(await summary.page.evaluate(() => window.__shots.calls.filter(x => /^garmin_(?!status)/.test(x))),
     ['garmin_upload', 'garmin_check_activity', 'garmin_check_activity']);
   assert.deepEqual(summary.errors, []);

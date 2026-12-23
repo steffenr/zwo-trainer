@@ -23,7 +23,7 @@ The token lives in `secrets.json` on this computer (owner-only, never synced). S
 
 ## Check a Garmin activity
 
-After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or reported a duplicate. The link can open the activities list while Garmin processes the ride. The summary and [ride history](/guide/history) show a separate status for new rides.
+After a signed-in FIT upload, **Uploaded ✓** means Garmin accepted the file or reported a duplicate. The link can open the activities list while Garmin processes the ride. The summary shows the verification status for new rides. [Ride history](/guide/history) shows a separate status only while verification is pending or unresolved.
 
 - **Garmin activity verified** means zwoTrainer matched the ride to one activity on the account used for the upload.
 - **Waiting for Garmin activity** means Garmin has yet to return a matching activity.
@@ -43,7 +43,7 @@ Change the checkbox under **Settings → Connections → Garmin Connect**. The c
 
 Photos require **Manual** or **Automatic** mode and the same signed-in Garmin account that uploaded the FIT. Browser imports cannot verify the destination. Images over 10 MB stay on this computer.
 
-**Garmin photo attached** links to the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
+In the ride summary and image preview, **Garmin photo attached** links to the activity. You can choose **Done** or start the next workout while the photo uploads. Check progress in [ride history](/guide/history) on this computer. A photo error leaves the FIT upload and other services unchanged. Garmin can change its [unofficial photo interface](https://github.com/cyberjunky/python-garminconnect/pull/482).
 
 ### Recover a photo upload
 

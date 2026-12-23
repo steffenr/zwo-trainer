@@ -11,6 +11,7 @@ export function garminVerification(h, i) {
   if (!status) return null;
   if (status === 'verified' && association?.rideId === h.rideId && typeof h.rideId === 'string' && uuid.test(h.rideId)
       && positiveId(association.accountId) && positiveId(association.activityId) && ['direct', 'exact'].includes(association.basis)) {
+    if (i !== undefined) return null; // History already shows Garmin ✓.
     const url = `https://connect.garmin.com/modern/activity/${association.activityId}`;
     return html`<a href="#" class="link small" data-act="open-url" data-url="${url}">${tHtml('garminVerified')}</a>`;
   }

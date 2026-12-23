@@ -88,7 +88,7 @@ In the small completion dialog, reserve 96 × 120 px for the thumbnail below the
 
 In Garmin Connect settings, put one checkbox beneath the connected upload selector. Explain the image contents beside the first-use actions **Disable** and **Keep enabled**. In the summary, keep that choice above the short-ride question. Name the photo in the question only when included and announce changes to the remaining destinations. Let both sets of buttons wrap independently.
 
-Keep the photo action and outcome below Garmin’s activity status in the ride summary and history. Wrap long translated actions. Show progress inline and leave the FIT result visible.
+Show Garmin activity verification and photo confirmation in the ride summary. In history, keep **Garmin ✓** as the only success link for Garmin. Show pending checks, photo actions, progress and errors inline. Wrap long translated actions and leave the FIT result visible.
 
 Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
 
