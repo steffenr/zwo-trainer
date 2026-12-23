@@ -65,7 +65,7 @@ try {
   assert.equal(await button('Keep enabled').count(), 0);
   await help.press('Enter');
   assert.equal(await help.getAttribute('aria-expanded'), 'true');
-  assert.match(await panel.innerText(), /workout title, date, power profile and ride metrics/);
+  assert.match(await panel.innerText(), /workout title, plan name, date, power profile and ride metrics/);
   await help.press('Space');
   assert.ok(await panel.isHidden());
   assert.ok(await check.isChecked());

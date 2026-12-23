@@ -82,19 +82,19 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 
 ### Workout summary image
 
-In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full portrait inside the preview dialog and restore focus to the originating button when it closes.
+In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full image inside the preview dialog and restore focus to the originating button when it closes.
 
-In the small completion dialog, place the 96 × 120 px thumbnail button beside the statistics. Let it wrap below them when space is tight. The thumbnail opens the shared preview, where **Back** and **Save PNG** sit below the image with save feedback nearby. Show image creation progress or a retry in the summary. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
+In the small completion dialog, place the 96 × 96 px thumbnail button beside the statistics. Let it wrap below them when space is tight. The thumbnail opens the shared preview, where **Back** and **Save PNG** sit below the image with save feedback nearby. Show image creation progress or a retry in the summary. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
 
 In Garmin Connect settings, put one checkbox beneath the connected upload selector. Place an info button immediately after its label. Expand the explanation of the image contents below the row without toggling the checkbox. In the summary, name the photo in the short-ride question only when included and announce changes to the remaining destinations.
 
 In the summary, place a photo icon immediately left of **Uploaded ✓**. An × marks the manual attach button and a check marks the link to the activity with the attached photo. Give both controls a translated name and tooltip. In history, keep **Garmin ✓** as the only success link for Garmin. Show pending checks, progress and errors inline. Wrap long translated actions and leave the FIT result visible.
 
-Review the opaque 2160 × 2700 px portrait at **360 × 450 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left, the localized ride start date at right and the original workout title below. Wrap long titles to two lines, shrinking and then ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
+Review the opaque 2160 × 2160 px square at **360 × 360 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left and the localized ride start date at right. The headline is always the workout title, with its planned time and kind below (“45 min · Structured Workout”, or free ride or FTP test). Plan rides show the plan name in place of the kind (“45 min · Base Builder 6wk”). Shrink a long headline on one line from 34 to 17 px. Beyond that use two lines, ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
 
-The profile takes about half the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. With targets alone, place the localized no-power note beneath the profile. Leave out axes, legend, grid and secondary bars.
+The profile takes about a third of the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. Name the drawn series in a legend beneath the profile. Its target square takes the chart’s main zone colour. With targets alone, the localized no-power note replaces the actual power entry. Leave out axes, grid and secondary bars.
 
-Place large duration, average power in W and TSS values above localized labels. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
+Place duration, average power, NP, TSS, IF and energy in two rows of three, with large values above localized labels and hairlines between cells. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
 
 ## Typography
 

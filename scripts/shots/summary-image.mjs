@@ -3,10 +3,11 @@ import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { helpers, loadFixture, loadPlaywright, newShotPage, startServer } from './lib.mjs';
 
-async function ride({ theme = 'dark', language = 'en', name = 'Steady', speed = 40, power, virtual = false, steps = [[60, 180]] }, check) {
+async function ride({ theme = 'dark', language = 'en', name = 'Steady', planName, speed = 40, power, virtual = false, steps = [[60, 180]] }, check) {
   const fixture = loadFixture();
   const plan = fixture.library.plans.find((p) => p.id === 'base-builder-6wk');
   const { file } = plan.workouts[0];
+  if (planName) plan.name = planName;
   const ftp = 265;
   let duration = 0;
   const segments = steps.map(([seconds, from, to = from]) => {
@@ -74,7 +75,7 @@ async function doubleFinish({ page, s, profile }) {
   assert.deepEqual(await img.evaluate(async (el) => {
     await el.decode();
     return [el.naturalWidth, el.naturalHeight, window.encoded];
-  }), [2160, 2700, ['image/png']]);
+  }), [2160, 2160, ['image/png']]);
   const { history } = await profile();
   assert.equal(history.length, 1);
   assert.match(history[0].rideId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -97,7 +98,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
   const labels = { en: 'Avg power', de: 'Ø Leistung', fr: 'Puiss. moy.' };
   const alt = await img.getAttribute('alt');
   assert.ok(alt.includes(dates[language]) && alt.includes(labels[language]));
-  assert.match(alt, /Threshold Steps.*1:00:00.*213 W.*TSS 76/);
+  assert.match(alt, /^Threshold Steps · 1h 00m · Base Builder 6wk · .*1:00:00.*213 W.*NP \d+ W · TSS 76 · IF 0[.,]\d\d · .*\d+ kJ$/);
   const colors = await img.evaluate(async (el, theme) => {
     await el.decode();
     const canvas = document.createElement('canvas');
@@ -114,13 +115,13 @@ async function phoneCard({ page, s, profile, theme, language }) {
       if (wordmark.subarray(i, i + 4).join() === accent) accentPixels++;
     }
     if (!accentPixels) throw Error('Missing accessible accent in wordmark');
-    // Keep an 18 px gutter between duration and power regardless of system font.
+    // Keep the values clear of the divider between duration and power regardless of system font.
     const bg = rgb(0, 0).join();
-    const gutter = ctx.getImageData(124 * 6, 366 * 6, 18 * 6, 30 * 6).data;
+    const gutter = ctx.getImageData(118 * 6, 260 * 6, 8 * 6, 38 * 6).data;
     for (let i = 0; i < gutter.length; i += 4) {
       if (gutter.subarray(i, i + 4).join() !== bg) throw Error('Overlapping metrics');
     }
-    return [rgb(0, 0), ...[25, 50, 80, 100, 108].map((x) => rgb(x, 310))];
+    return [rgb(0, 0), ...[25, 50, 80, 100, 108].map((x) => rgb(x, 215))];
   }, theme);
   assert.deepEqual(colors, [
     theme === 'dark' ? [0, 0, 0, 255] : [255, 255, 255, 255],
@@ -157,7 +158,7 @@ async function phoneCard({ page, s, profile, theme, language }) {
 async function savePhone(img, name) {
   if (process.env.SHOTS_DIR) {
     mkdirSync(process.env.SHOTS_DIR, { recursive: true });
-    await img.evaluate((el) => { el.style.cssText = 'width:360px; height:450px; max-width:none; border-radius:0; box-shadow:none; flex:none'; });
+    await img.evaluate((el) => { el.style.cssText = 'width:360px; height:360px; max-width:none; border-radius:0; box-shadow:none; flex:none'; });
     await img.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` });
   }
 }
@@ -197,14 +198,14 @@ async function failedEncoding({ page, s, profile, file, plan }) {
   await page.getByRole('button', { name: 'Retry' }).press('Enter');
   await s.wait('.summary img');
   // All-out 220 W is green at the original 265 W FTP, red at the newly accepted 209 W.
-  assert.deepEqual(await pixels(page, [[180, 310]]), [green]);
+  assert.deepEqual(await pixels(page, [[180, 215]]), [green]);
   await savePhone(page.locator('.summary img'), 'ftp');
   assert.equal((await profile()).history.length, 1);
   assert.deepEqual(await uploads(), ['garmin_upload', 'service_upload']);
 }
 
 // The virtual trainer reports 0, 0, 300 W repeatedly. The three-second line should hold at
-// 100 W, 100 px above the baseline on a profile whose 205 W target fills 205 px.
+// 100 W, 58 px above the baseline on a profile whose 205 W target fills 118 px.
 async function actualPower({ page, s }) {
   await page.evaluate(() => {
     const emit = window.__shots.emit;
@@ -215,7 +216,7 @@ async function actualPower({ page, s }) {
     };
   });
   await s.tick(3500);
-  assert.deepEqual(await pixels(page, [[180, 235], [218, 235], [263, 235]]), [white, white, white]);
+  assert.deepEqual(await pixels(page, [[180, 170.5], [218, 170.5], [263, 170.5]]), [white, white, white]);
 }
 
 async function closeDuringEncoding({ page, s }) {
@@ -271,7 +272,7 @@ async function progression({ page, s, profile }) {
   assert.equal((await profile()).history[0].doneDuration, 30);
   await savePhone(page.locator('.summary img'), 'progression');
   // 0..4 at 190 W, 5..10 at 209 W, 0..10 at 190 W, 20..30 at 300 W.
-  assert.deepEqual(await pixels(page, [[40, 310], [97, 310], [170, 310], [310, 310]]), [blue, green, blue, red]);
+  assert.deepEqual(await pixels(page, [[40, 215], [97, 215], [170, 215], [310, 215]]), [blue, green, blue, red]);
 }
 
 async function mixed({ page, s }) {
@@ -279,7 +280,7 @@ async function mixed({ page, s }) {
   await savePhone(page.locator('.summary img'), 'mixed');
   // 4 s at 100 W, 4 s ramp from 190 to 270 W, 4 s free with virtual gears, 4 s at 300 W.
   // The sensor holds 230 W through the changes. Only the free segment takes its colour.
-  assert.deepEqual(await pixels(page, [[55, 310], [102, 310], [125, 310], [160, 310], [210, 310], [300, 310]]),
+  assert.deepEqual(await pixels(page, [[55, 215], [102, 215], [125, 215], [160, 215], [210, 215], [300, 215]]),
     [grey, blue, green, yellow, green, red]);
 }
 
@@ -289,9 +290,9 @@ async function inkRows(page, y, height) {
     await el.decode();
     const canvas = document.createElement('canvas');
     canvas.width = 360;
-    canvas.height = 450;
+    canvas.height = 360;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(el, 0, 0, 360, 450);
+    ctx.drawImage(el, 0, 0, 360, 360);
     const bg = ctx.getImageData(0, 0, 1, 1).data[0];
     const ink = (row) => ctx.getImageData(20, row, 320, 1).data.some((c, i) => i % 4 !== 3 && Math.abs(c - bg) > 40);
     return Array.from({ length: height }, (_, i) => ink(y + i) ? '1' : '0').join('');
@@ -300,8 +301,8 @@ async function inkRows(page, y, height) {
 
 async function targetsOnly({ page, s, language, theme }) {
   await s.tick(2000);
-  assert.deepEqual(await pixels(page, [[180, 310]]), [blue]);
-  assert.match(await inkRows(page, 339, 22), /1111/, 'missing no-power note');
+  assert.deepEqual(await pixels(page, [[180, 215]]), [blue]);
+  assert.match(await inkRows(page, 234, 18), /1111/, 'missing no-power note');
   const img = page.locator('.summary img');
   assert.doesNotMatch(await img.getAttribute('alt'), / W|TSS/);
   await savePhone(img, language + '-' + theme + '-targets');
@@ -318,16 +319,16 @@ async function reduced({ page, s }) {
   await stopEarly(page, s);
   const img = page.locator('.summary img');
   assert.match(await img.getAttribute('alt'), /Duration 0:01$/);
-  assert.match(await inkRows(page, 205, 70), /1111/, 'center the duration when neither series exists');
-  assert.doesNotMatch(await inkRows(page, 285, 140), /1/);
+  assert.match(await inkRows(page, 190, 45), /1111/, 'center the duration when neither series exists');
+  assert.doesNotMatch(await inkRows(page, 235, 125), /1/);
   await savePhone(img, 'reduced');
 }
 
 async function longTitle({ page, s }) {
   await s.tick(2000);
-  const title = await inkRows(page, 55, 70);
-  assert.match(title, /1{5,}0{4,}1{5,}/, 'two distinct title lines');
-  assert.match(title, /0{6,}$/, 'clear gutter above the graph');
+  const title = await inkRows(page, 44, 64);
+  assert.match(title, /1{5,}0{2,}1{5,}0+1{5,}/, 'two distinct title lines and the subtitle');
+  assert.match(title, /0{4,}$/, 'clear gutter above the graph');
   await savePhone(page.locator('.summary img'), 'long-title');
 }
 
@@ -339,13 +340,13 @@ async function shortRecording({ page, s, profile }, seconds) {
   const alt = await img.getAttribute('alt');
   if (seconds === 1) {
     assert.match(alt, /Duration 0:01$/); // zero watts is a reading but the summary has no average
-    assert.deepEqual(await pixels(page, [[180, 335]]), [white]);
+    assert.deepEqual(await pixels(page, [[180, 228]]), [white]);
   } else if (seconds === 29) {
     assert.equal((await profile()).tests[0].incomplete, true);
-    assert.match(alt, /Duration 0:29 · Avg power 100 W$/);
-    assert.deepEqual(await pixels(page, [[180, 310]]), [grey]);
+    assert.match(alt, /Duration 0:29 · Avg power 100 W · Energy 3 kJ$/);
+    assert.deepEqual(await pixels(page, [[180, 215]]), [grey]);
   } else {
-    assert.match(alt, /Duration 0:30 · Avg power 100 W · TSS 0$/);
+    assert.match(alt, /Duration 0:30 · Avg power 100 W · NP 100 W · TSS 0 · IF 0\.38 · Energy 3 kJ$/);
   }
   await savePhone(img, 'seconds-' + seconds);
 }
@@ -357,7 +358,7 @@ async function dropout({ page, s }) {
   await s.tick(8000);
   await page.evaluate(() => { window.sensorPower = 0; });
   await s.tick(4500);
-  assert.deepEqual(await pixels(page, [[50, 235], [215, 235], [290, 335]]), [white, green, white]);
+  assert.deepEqual(await pixels(page, [[50, 170.5], [215, 170.5], [290, 228]]), [white, green, white]);
   await savePhone(page.locator('.summary img'), 'dropout');
 }
 
@@ -366,8 +367,8 @@ async function compressed({ page, s }) {
   // free second with no reading land in columns 479 and 959 respectively.
   // A second surge immediately before a dropout shares column 1440 with it.
   await s.tick(10500);
-  assert.deepEqual(await pixels(page, [[20 + 1439 / 6, 160], [20 + 1440 / 6, 310]]), [red, [0, 0, 0]]);
-  assert.deepEqual(await pixels(page, [[20 + 479 / 6, 160], [20 + 959 / 6, 310]]), [red, [0, 0, 0]]);
+  assert.deepEqual(await pixels(page, [[20 + 1439 / 6, 130], [20 + 1440 / 6, 215]]), [red, [0, 0, 0]]);
+  assert.deepEqual(await pixels(page, [[20 + 479 / 6, 130], [20 + 959 / 6, 215]]), [red, [0, 0, 0]]);
 }
 
 const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
@@ -378,7 +379,7 @@ try {
   await ride({ steps: [[60, null]], speed: 2, power: 0 }, (r) => shortRecording(r, 1));
   await ride({ name: 'FTP Test', steps: [[1200, 265]], speed: 2, power: 100 }, (r) => shortRecording(r, 29));
   await ride({ steps: [[60, 100]], speed: 2, power: 100 }, (r) => shortRecording(r, 30));
-  await ride({ name: 'Äußere Schwelle 🚴🏾‍♀️ — Très longue séance · '.repeat(5), language: 'de', theme: 'light' }, longTitle);
+  await ride({ name: 'Äußere Schwelle 🚴🏾‍♀️ — Très longue séance · '.repeat(5), planName: 'Très longue préparation 🚴🏾‍♀️ — Äußere Schwelle · '.repeat(5), language: 'de', theme: 'light' }, longTitle);
   await ride({ steps: [[60, null]], speed: 1, power: null, name: 'Free ride' }, reduced);
   await ride({ steps: [[4, 100], [4, 190, 270], [4, null], [4, 300]], speed: 4, virtual: true, power: 230 }, mixed);
   await ride({ steps: [[20, 190], [20, 300]] }, progression);

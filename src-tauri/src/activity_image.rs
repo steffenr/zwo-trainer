@@ -21,7 +21,7 @@ fn validate(bytes: &[u8]) -> Res<()> {
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
     let mut reader = decoder.read_info().map_err(|_| invalid)?;
-    if reader.info().size() != (2160, 2700) || reader.info().animation_control.is_some() {
+    if reader.info().size() != (2160, 2160) || reader.info().animation_control.is_some() {
         return Err(invalid.into());
     }
     // Check IDAT and the end marker without allocating the whole decoded image.
@@ -420,9 +420,9 @@ mod tests {
         static PNG: OnceLock<Vec<u8>> = OnceLock::new();
         PNG.get_or_init(|| {
             let mut out = vec![];
-            let encoder = png::Encoder::new(&mut out, 2160, 2700);
+            let encoder = png::Encoder::new(&mut out, 2160, 2160);
             let mut writer = encoder.write_header().unwrap();
-            writer.write_image_data(&vec![128; 2160 * 2700]).unwrap();
+            writer.write_image_data(&vec![128; 2160 * 2160]).unwrap();
             writer.finish().unwrap();
             out
         })
@@ -533,7 +533,7 @@ mod tests {
 
         let retry = |data| export(&store, &id, RIDE, Some(data), |_| Some(dst.clone()));
         let mut other = vec![];
-        png::Encoder::new(&mut other, 2160, 2700).write_header().unwrap().write_image_data(&vec![0; 2160 * 2700]).unwrap();
+        png::Encoder::new(&mut other, 2160, 2160).write_header().unwrap().write_image_data(&vec![0; 2160 * 2160]).unwrap();
         assert_eq!(retry(other).unwrap(), Export::Unavailable);
         assert!(!dst.exists());
         assert_eq!(retry(png().to_vec()).unwrap(), Export::Saved);
@@ -705,7 +705,7 @@ mod tests {
         assert_eq!(status(), None);
         assert!(read(&store, &id, RIDE).is_err());
         let mut other = vec![];
-        png::Encoder::new(&mut other, 2160, 2700).write_header().unwrap().write_image_data(&vec![0; 2160 * 2700]).unwrap();
+        png::Encoder::new(&mut other, 2160, 2160).write_header().unwrap().write_image_data(&vec![0; 2160 * 2160]).unwrap();
         fs::write(&path, other).unwrap();
         assert!(read(&store, &id, RIDE).is_err());
         fs::remove_dir_all(root).unwrap();

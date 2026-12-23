@@ -48,7 +48,7 @@ The summary shows time, average power, NP, average heart rate, cadence and energ
 
 Look for the photo icon to the left of Garmin’s **Uploaded ✓**. Select the icon marked **×** to attach the image. A **✓** on the icon means the photo is attached. With [automatic photos](/connections/garmin#attach-a-workout-photo) enabled, zwoTrainer attaches the image when both the PNG and verified activity are ready. If verification is pending, **Check activity again** [checks the activity and account](/connections/garmin#check-a-garmin-activity) without uploading the FIT again.
 
-When you save a recorded workout, a thumbnail appears beside the numbers. It shows the workout title, local start date, power profile, duration, average power and TSS when available.
+When you save a recorded workout, a thumbnail appears beside the numbers. It shows the workout title and planned time, local start date and power profile, with duration, average power, NP, TSS, IF and energy when available. For a plan ride, the plan name appears beside the time. Long names shrink to fit.
 
 The chart follows the seconds you rode, including repeats and intensity changes. It leaves out pauses and skipped sections and ends where you stopped. The colours show the target zones. In free rides and all-out efforts they show your measured power, even with virtual shifting. FTP tests keep the zones you started with when you accept a new FTP.
 

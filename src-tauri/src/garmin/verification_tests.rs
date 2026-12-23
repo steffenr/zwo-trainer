@@ -320,8 +320,8 @@ fn summary_png() -> &'static [u8] {
     static PNG: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     PNG.get_or_init(|| {
         let mut bytes = Vec::new();
-        let mut writer = png::Encoder::new(&mut bytes, 2160, 2700).write_header().unwrap();
-        writer.write_image_data(&vec![128; 2160 * 2700]).unwrap();
+        let mut writer = png::Encoder::new(&mut bytes, 2160, 2160).write_header().unwrap();
+        writer.write_image_data(&vec![128; 2160 * 2160]).unwrap();
         writer.finish().unwrap();
         bytes
     })
@@ -427,11 +427,11 @@ async fn manual_photo_requires_available_image_matching_session_and_garmin_mode(
 #[tokio::test]
 async fn manual_photo_keeps_oversize_png_local_without_network() {
     let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, 2160, 2700);
+    let mut encoder = png::Encoder::new(&mut bytes, 2160, 2160);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_compression(png::Compression::NoCompression);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&vec![128; 2160 * 2700 * 3]).unwrap();
+    writer.write_image_data(&vec![128; 2160 * 2160 * 3]).unwrap();
     writer.finish().unwrap();
     assert!(bytes.len() > 10_000_000);
     let fixture = recording(vec![], &bytes).await;

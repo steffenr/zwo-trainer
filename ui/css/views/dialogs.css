@@ -92,7 +92,7 @@
 .summary-image {
   display: flex; align-items: center; gap: 8px;
   color: var(--text-2); font-size: var(--fs-md);
-  &:has(.spinner) { width: 96px; min-height: 120px; flex-direction: column; justify-content: center; text-align: center; overflow-wrap: anywhere; }
+  &:has(.spinner) { width: 96px; min-height: 96px; flex-direction: column; justify-content: center; text-align: center; overflow-wrap: anywhere; }
   & .image-thumb { padding: 0; border: 0; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
   & img { display: block; border-radius: inherit; }
 }

@@ -29,7 +29,7 @@ import {
   manualImport, exportFit, checkGarminActivity,
 } from '../connections.js';
 import { newRideId } from './id.js';
-import { renderSummaryImage } from './summary-image.js';
+import { imageHeading, renderSummaryImage } from './summary-image.js';
 import { startRide } from './ride.js';
 
 export { finishRide };
@@ -374,17 +374,27 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
 function captureImage(ride, rideId, title, st) {
   const root = getComputedStyle(document.documentElement);
   const style = {};
-  for (const key of ['bg', 'text', 'text-2', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
+  for (const key of ['bg', 'text', 'muted', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
   const locale = fmtLocale(), start = ride.startedAt;
   const hasPower = ride.samples.some((s) => s.p != null);
   const hasTargets = ride.samples.some((s) => s.tp != null);
   const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
   if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
-  if (st.tss != null) metrics.push(['TSS', String(st.tss)]);
+  if (st.np) metrics.push(['NP', `${st.np} W`]);
+  if (st.tss != null) {
+    metrics.push(['TSS', String(st.tss)]);
+    metrics.push(['IF', (st.np / ftp()).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]);
+  }
+  if (st.kj != null) metrics.push([t('imageEnergy'), `${st.kj} kJ`]);
+  const heading = imageHeading({
+    title, plan: ride.planId && planById(ride.planId), test: ride.test, segments: ride.w.segments, duration: ride.w.duration,
+    ridden: ride.ridden, labels: { test: t('ftpTest'), structured: t('imageStructured'), free: t('freeRide') },
+  });
   return {
-    riderId: state.id, rideId, title, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
+    riderId: state.id, rideId, ...heading, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
     startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
+    legend: { target: hasTargets && t('imageTarget'), actual: hasPower && t('imageActual') },
     note: !hasPower && hasTargets ? t('noPowerTitle') : null,
     samples: hasPower || hasTargets ? ride.samples.map(({ p, tp }) => ({ p, tp })) : [],
   };
@@ -414,8 +424,8 @@ async function showImage(row, image) {
         image.saved = true;
       }
       if (!row.isConnected) return;
-      const img = new Image(96, 120);
-      img.alt = [image.title, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
+      const img = new Image(96, 96);
+      img.alt = [image.title, image.subtitle, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
       img.src = image.src;
       await img.decode();
       if (row.isConnected) thumbnail(row, img);

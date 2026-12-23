@@ -34,7 +34,7 @@ Sign in to the same Garmin account on the computer that uploaded the FIT and cho
 
 **Attach workout image automatically** is on by default, starting with your first FIT upload. Once Garmin verifies the activity and the original PNG is available, zwoTrainer attaches it without a separate prompt. This applies to automatic uploads and uploads you start in the summary or [history](/guide/history).
 
-Under **Settings → Connections → Garmin Connect**, select ⓘ to see what the photo shares. It includes the workout title, date, power profile and ride statistics. Clear the checkbox to send only the FIT. Your choice follows your rider through profile sync and sign-in. Changing it or syncing never sends photos from past uploads.
+Under **Settings → Connections → Garmin Connect**, select ⓘ to see what the photo shares. It includes the workout title, the plan name for plan rides, date, power profile and ride statistics. Clear the checkbox to send only the FIT. Your choice follows your rider through profile sync and sign-in. Changing it or syncing never sends photos from past uploads.
 
 To attach a photo manually, select the photo icon marked **×** beside **Uploaded ✓** in the ride summary or choose **Attach photo to Garmin** in history or the image preview.
 
