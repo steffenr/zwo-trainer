@@ -46,7 +46,8 @@ dialog.settings {
 .sync-opt small, .svc-head small { font-size: var(--fs-sm); }
 .svc {
   border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; margin-top: 14px;
-  & .check { margin-top: 12px; }
+  & .adv .check { margin-top: 12px; }
+  & .photo-option { flex-direction: row; align-items: center; gap: 0; margin-top: 12px; }
   & p { margin: 10px 0 0; }
 }
 .svc-head {
@@ -69,7 +70,7 @@ dialog.settings {
   & input { width: 100%; min-width: 0; }
 }
 .svc-ext .cred { grid-template-columns: minmax(0, 1fr) auto; }
-.sync-mode { margin-top: 12px; }
+.sync-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 
 /* profile sync: provider choice */
 .sync-opts { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 8px; }

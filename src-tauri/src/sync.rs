@@ -25,7 +25,10 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::state::{self, Store};
+use crate::{
+    activity_image,
+    state::{self, Store},
+};
 
 pub const FORMAT: u32 = 1;
 
@@ -62,6 +65,7 @@ fn root(dir: &Path) -> PathBuf {
 /// Settings that belong to this computer, not to the rider.
 fn strip_local(p: &Value) -> Value {
     let mut p = p.clone();
+    crate::garmin::shared::sanitize(&mut p);
     if let Some(s) = p["settings"].as_object_mut() {
         s.remove("devices");
         s.remove("zwoDir");
@@ -151,6 +155,8 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     let hk = |e: &Value| format!("{}|{}", e["at"].as_str().unwrap_or(""), e["file"].as_str().unwrap_or(""));
     // every ride is kept: a ride's FIT file outlives a capped list, and old rides are the rider's
     out["history"] = union_log(&newer["history"], &older["history"], hk, None);
+    crate::garmin::shared::preserve_image_choice(&mut out, older);
+    crate::garmin::shared::preserve_uploads(&mut out, older, None);
     out["tests"] = union_log(&newer["tests"], &older["tests"], |e| e["at"].as_str().unwrap_or("").to_string(), Some(200));
     if older["plans"].is_object() {
         out["plans"] = merge_plans(&newer["plans"], &older["plans"]);
@@ -178,7 +184,7 @@ pub fn merge(local: &Value, remote: &Value) -> Value {
     out
 }
 
-/// Point *Path fields of history entries at this Mac's activities folder.
+/// Resolve both Windows and POSIX filenames inside this computer's activities folder.
 fn relocate_paths(p: &mut Value, act_dir: &Path) {
     for e in p["history"].as_array_mut().into_iter().flatten() {
         if let Some(o) = e.as_object_mut() {
@@ -186,7 +192,7 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
                 if !k.ends_with("Path") {
                     continue;
                 }
-                if let Some(name) = v.as_str().and_then(|s| Path::new(s).file_name()).map(std::borrow::ToOwned::to_owned) {
+                if let Some(name) = v.as_str().and_then(|s| s.rsplit(['/', '\\']).next()).and_then(|s| Path::new(s).file_name()) {
                     *v = json!(act_dir.join(name).display().to_string());
                 }
             }
@@ -195,7 +201,7 @@ fn relocate_paths(p: &mut Value, act_dir: &Path) {
 }
 
 /// A FIT file is at most this big; anything larger in a sync folder is not a ride of ours.
-const MAX_FIT_BYTES: u64 = 100 * 1024 * 1024;
+pub(crate) const MAX_FIT_BYTES: u64 = 100 * 1024 * 1024;
 
 /// A profile file is a few hundred KB at most; a shared sync folder can hold anything.
 const MAX_PROFILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -299,9 +305,10 @@ static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Is a remote profile file safe to merge? `merge` and `keep_local` index into it, so a
 /// `settings` that isn't an object, or a non-object entry in `tests` / `history`, would
 /// panic there (A3-1). `updatedAt` decides which side is newer, so it must be a string.
-fn usable_profile(v: &Value) -> bool {
+fn usable_profile(v: &Value, id: &str) -> bool {
     let log_ok = |x: &Value| x.as_array().is_none_or(|a| a.iter().all(serde_json::Value::is_object));
-    v.get("updatedAt").is_none_or(Value::is_string)
+    v["profile"].get("id").is_none_or(|rider| rider == id)
+        && v.get("updatedAt").is_none_or(Value::is_string)
         && v["profile"].get("settings").is_none_or(Value::is_object)
         && log_ok(&v["profile"]["tests"])
         && log_ok(&v["profile"]["history"])
@@ -331,7 +338,10 @@ fn read_remote(pdir: &Path) -> Result<(BTreeMap<String, Value>, BTreeSet<String>
             continue;
         }
         match std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-            Some(v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v) => {
+            Some(mut v) if (v["profile"].is_object() || v["deleted"].as_bool() == Some(true)) && usable_profile(&v, &id) => {
+                if let Some(profile) = v.get_mut("profile").filter(|p| p.is_object()) {
+                    crate::garmin::shared::sanitize(profile);
+                }
                 remote.insert(id, v);
             }
             _ => {
@@ -358,7 +368,7 @@ pub fn run(store: &Store) -> Result<Value, String> {
     let pending = request_icloud_downloads(&pdir);
     let (remote, blocked) = read_remote(&pdir)?;
 
-    let (writes, ids, mut out) = store.update(|doc| {
+    let (writes, ids, deleted, mut out) = store.update(|doc| {
         let first_sync = doc["sync"]["lastSync"].is_null();
         // First sync on this Mac and the folder already has riders: drop untouched default
         // profiles here, so a fresh install doesn't add a second "Rider 1" everywhere.
@@ -475,9 +485,26 @@ pub fn run(store: &Store) -> Result<Value, String> {
         doc["sync"]["lastError"] = Value::Null;
         let ids: Vec<String> = doc["profiles"].as_object().expect("profiles is an object").keys().cloned().collect();
         let out = json!({ "changed": changed, "pulled": pulled, "pending": pending, "skipped": blocked.len(), "at": at, "app": Store::summary(doc) });
-        Ok((writes, ids, out))
+        let deleted: Vec<String> = doc["tombstones"].as_object().into_iter().flatten()
+            .filter(|(id, at)| at.is_string() && state::is_profile_id(id) && doc["profiles"].get(*id).is_none())
+            .map(|(id, _)| id.clone()).collect();
+        Ok((writes, ids, deleted, out))
     })?;
 
+    // Retry from committed local tombstones even after a restart. Return the changed
+    // app state along with any cleanup error so the UI retires the deleted rider.
+    let mut failed = false;
+    for id in deleted {
+        if activity_image::remove_deleted(store, &id).is_err() {
+            failed = true;
+        }
+    }
+    if failed {
+        out["app"] = store.update(|doc| {
+            doc["sync"]["lastError"] = json!("imageCleanupFailed");
+            Ok(Store::summary(doc))
+        })?;
+    }
     for (id, v) in &writes {
         state::write_json(&pdir.join(format!("{id}.json")), v, false)?;
     }

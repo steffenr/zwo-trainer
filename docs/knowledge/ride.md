@@ -12,6 +12,18 @@ Guard [startRide](../../ui/js/ride/ride.js) while loading and while a ride exist
 
 [Finish](../../ui/js/ride/summary.js) once. While `ending` is set, ignore keys, controls, controller presses and new targets. Release ERG in both finish and close because Discard bypasses finish. Keep the skip option for every plan entry, including planned tests. Always tear down the loop, observers and wake locks, clear the shared ride and restore routing even if window restoration fails.
 
+### Summary image
+
+[Finish](../../ui/js/ride/summary.js) gives the ride a UUID before the FIT save. History retains `rideId` alongside the existing time and file key. Older entries get a [ride ID](../../ui/js/ride/id.js) on their first [Garmin upload](../../ui/js/connections.js). Save it before the upload so Rust can resolve the recording. Keep the rider ID, local start date, resolved theme, language, title, pre-test FTP and zones, power samples and displayed numbers together until rendering completes. Use the existing summary calculations so the card and history agree. Never put samples or image bytes in profile JSON.
+
+[Render](../../ui/js/ride/summary-image.js) once for a saved recording with samples. The completion dialog opens and starts authorized uploads independently. Retry image encoding from the same captured data. Closing the dialog releases its thumbnail without cancelling work or letting a late result change the next ride. Check [both themes and all three languages](../../scripts/shots/summary-image.mjs) against the [layout](../../DESIGN.md#workout-summary-image).
+
+[Photo permission](data.md#automatic-photo-permission) is separate from the short-ride decision. Below 900 rounded seconds, only include a photo if the question named it when the rider confirmed. Keep the remaining automatic destinations in the summary, removing a destination as soon as its manual action starts. This prevents a second transfer after a fast first upload. [Browser scenarios](../../scripts/shots/garmin-auto.mjs) cover both completion orders, immediate Done, Start next and the duration boundary.
+
+[Preview](../../ui/js/components/summary-image.js) hides the summary inside the sticky dialog. Keep it mounted so pending FTP decisions and upload rows survive. Opening another modal ends the summary and releases its handlers. On Back or Escape restore the original scroll position, accessible name and trigger focus. On [history](../../ui/js/views/history.js), update only the affected service controls when an upload finishes. Rebuilding the list discards the original image button and paging.
+
+[Photo controls](../../ui/js/garmin-photo.js) use batched file lengths for quick eligibility. A full read or export can detect a damaged PNG of the expected length. Suppress attachment and retries for that ride until a full read succeeds. Keep the validation result out of profile data. Preserve [confirmed and uncertain photo outcomes](../../scripts/shots/garmin-photo.mjs) and let the rider export a cached preview.
+
 ### Trainer control
 
 `Ride.drive()` sends targets each time the target can change. Run it on ticks and immediately after intensity changes, seeks, starts, resumes, shifts and ramp shortening. Keep `render()` free of trainer calls. Cache elements through `q`, `qs` and `qsa` and write only changed values.
@@ -21,6 +33,8 @@ Free ride (`p0 === null`) and all-out efforts (`erg: false`) release ERG unless 
 ### Recording
 
 The loop ticks every 250 ms and records at 1 Hz. Fill elapsed seconds since `lastSec` when the webview throttles ticks. Use [recordingFill](../../ui/js/ride/recording.js) to keep sample timestamps one second apart even during fast-forward. Seeking resets `lastSec` to the landing second minus one so skipped time produces no samples.
+
+Capture each second’s segment, measurement tag and unrounded target watts with [recordedStep](../../ui/js/ride/recording.js). Keep the timing of intensity changes until the next tick so it can fill earlier seconds at the previous intensity. A seek or pause discards that pending timing. Never rebuild targets at finish from the final workout and intensity. A shortened ramp can change the workout, and rounding watts can change the [zone](../../scripts/zone-bands.test.mjs). Virtual gears and all-out pacing supply no prescribed target. The target stays out of the FIT samples.
 
 ### FTP measurements
 

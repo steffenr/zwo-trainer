@@ -9,21 +9,27 @@
 import { fmtTime, fmtDur, miniProfile, motionOK } from '../render.js';
 import { invoke } from '../ble.js';
 import { evaluateGeneric, vo2max } from '../tests.js';
-import { t, pct } from '../i18n/index.js';
+import { t, pct, fmtLocale } from '../i18n/index.js';
 import { endChime } from '../sound.js';
 import { html, raw, tHtml, mount } from '../html.js';
+import { thumbnail, summaryPreview } from '../components/summary-image.js';
 import { badge } from '../components/indicators.js';
 import {
-  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, closeModal, toast,
+  $, state, trainer, bounds, ftp, weight, wkg, planById, planProgress, modal, openModal, onDialogEnd, closeModal, toast, announce,
 } from '../core.js';
 import { api } from '../app.js';
+import { imageApproved } from '../garmin-choice.js';
+import { garminPhoto, garminVerification } from '../components/list.js';
 import { bindActions, markEntry } from '../actions.js';
+import { refreshGarminHistory, refreshServiceHistory, imagePending } from '../views/history.js';
 import { weekDay } from '../views/parts.js';
 import { applyFtp } from '../views/tests.js';
 import {
   syncMode, svcMode, SVC_LOGO, refreshServices, svcRoute, uploadToGarmin, uploadToService, garminImport,
-  manualImport, exportFit,
+  manualImport, exportFit, checkGarminActivity,
 } from '../connections.js';
+import { newRideId } from './id.js';
+import { imageHeading, renderSummaryImage } from './summary-image.js';
 import { startRide } from './ride.js';
 
 export { finishRide };
@@ -108,14 +114,14 @@ const SHORT_RIDE_S = 15 * 60;
  */
 const summaryShortRide = (seconds, names) => html`<div class="short-ride" role="group" aria-labelledby="short-ride-q">
           <p id="short-ride-q">${tHtml('shortRideQ', { time: fmtTime(seconds), names: names.join(', ') })}</p>
-          <button class="btn ghost sm" data-act="short-skip">${tHtml('dontUpload')}</button><button class="btn primary sm" data-act="short-up">${tHtml('upload')}</button>
+          <button class="btn ghost sm" data-act="short-skip">${tHtml('dontUpload')}</button><button class="btn sm" data-act="short-up">${tHtml('upload')}</button>
         </div>`;
 
 /**
  * Where the ride goes: Garmin (automatic, upload, or manual import), other platforms, the FIT file.
  * `hold`: automatic uploads wait for the short-ride question, so their rows show the manual buttons.
  */
-function summarySyncList({ garmin, autoGarmin, rideSvcs, hold = false }) {
+function summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold = false }) {
   const garminState = autoGarmin && !hold ? html`<span class="spinner"></span> ${tHtml('uploading')}`
     : garmin.connected && syncMode('garmin') !== 'off' ? html`<button class="btn ghost sm" data-act="garmin-up">${tHtml('upload')}</button>`
       : html`<button class="btn ghost sm" data-act="garmin">${tHtml('importDots')}</button>`;
@@ -127,7 +133,7 @@ function summarySyncList({ garmin, autoGarmin, rideSvcs, hold = false }) {
     return html`<div class="sl-row"><span class="svc-logo ext sm">${SVC_LOGO[sv.id]}</span><span class="sl-name">${sv.name}</span><span class="sl-state" id="svc-${sv.id}">${act}</span></div>`;
   };
   return html`<div class="sync-list">
-          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span></div>
+          <div class="sl-row"><span class="svc-logo garmin sm">G</span><span class="sl-name">Garmin Connect</span><span class="sl-state" id="garmin-state">${garminState}</span><div id="garmin-verification" data-garmin-verification role="status"></div>${garminPhoto(entry)}</div>
           ${rideSvcs.map(svcRow)}
           <div class="sl-row sl-file"><span class="sl-name muted">${tHtml('rideFile')}</span><span class="sl-state"><button class="btn ghost sm" data-act="fit">${tHtml('saveFit')}</button></span></div>
         </div>`;
@@ -184,14 +190,22 @@ async function finishRide(ride, completed) {
   const title = ride.info?.title || ride.w.name;
   const result = { status: 'done', planDuration: ride.w.duration, doneDuration: Math.round(ride.ridden), completed, ...st };
 
+  let rideId, image;
+  try {
+    rideId = newRideId();
+    if (ride.samples.length) image = captureImage(ride, rideId, title, st);
+  } catch {
+    // Even a webview without a usable random source must still save the recording.
+    image = null;
+  }
   const fit = await saveFit(ride, title);
-  const entry = { file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
+  const entry = { rideId, file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), startDate: image?.startDate, at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
   state.history.unshift(entry); // never capped: old rides stay the rider's (and sync keeps them all)
   if (ride.planId) await markEntry(ride.planId, ride.file, result); else await api.saveState();
   const testResult = ride.test ? await recordTest(ride, title) : null;
 
   if (endAnim) { const wait = 650 - (performance.now() - animStart); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
-  await showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim });
+  await showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim, image });
 }
 
 /**
@@ -231,15 +245,20 @@ async function recordTest(ride, title) {
  * the next plan workout. Automatic uploads start right away and update their row when done; for a
  * ride under SHORT_RIDE_S they wait until the rider answers the short-ride question.
  */
-async function showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim }) {
+async function showSummary(ride, { title, completed, st, fit, entry, testResult, endAnim, image }) {
   const [garmin, svcs] = fit ? await Promise.all([invoke('garmin_status').catch(() => ({})), refreshServices()]) : [{}, []];
   const autoGarmin = fit && garmin.connected && syncMode('garmin') === 'auto';
   const rideSvcs = svcs.filter((sv) => svcRoute(sv) && svcMode(sv) !== 'off');
   // automatic destinations: Garmin upload, platforms in auto mode, or opening Garmin's import page
   const autoSvcs = rideSvcs.filter((sv) => sv.connected && svcMode(sv) === 'auto');
   const autoImport = fit && !garmin.connected && !!state.settings.garmin?.autoOpen;
-  const autoNames = [...(autoGarmin || autoImport ? ['Garmin Connect'] : []), ...autoSvcs.map((sv) => sv.name)];
-  const hold = autoNames.length > 0 && (entry.doneDuration ?? 0) < SHORT_RIDE_S;
+  const pending = new Map();
+  if (autoGarmin || autoImport) pending.set('garmin', 'Garmin Connect');
+  for (const sv of autoSvcs) pending.set(sv.id, sv.name);
+  const hold = pending.size > 0 && entry.doneDuration < SHORT_RIDE_S;
+  const withPhoto = !!image && imageApproved();
+  const names = () => [...pending].map(([id, name]) =>
+    id === 'garmin' && autoGarmin && withPhoto ? t('garminWithPhoto') : name);
   const plan = ride.planId && planById(ride.planId);
   const next = plan && planProgress(plan).next;
   const heading = tHtml(ride.test ? 'ftpTestResult' : completed ? 'workoutComplete' : 'workoutSaved');
@@ -248,38 +267,88 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
       <div class="eyebrow">${heading}</div>
       <h2>${title}</h2>
       ${ride.test && summaryTest(testResult)}
-      ${summaryStats(st, ride.ridden)}
-      ${hold && summaryShortRide(entry.doneDuration ?? 0, autoNames)}
-      ${fit && summarySyncList({ garmin, autoGarmin, rideSvcs, hold })}
+      <div class="summary-overview">
+        ${summaryStats(st, ride.ridden)}
+        ${ride.samples.length > 0 && html`<div class="summary-image" role="status"></div>`}
+      </div>
+      ${hold && summaryShortRide(entry.doneDuration, names())}
+      ${fit && summarySyncList({ entry, garmin, autoGarmin, rideSvcs, hold })}
       ${plan && summaryNext(plan, next)}
       <div class="modal-actions">
         <button class="btn ${next ? 'ghost' : 'primary'}" data-act="home">${tHtml('done')}</button>
         ${next && html`<button class="btn primary" data-act="next">${tHtml('startNextNow')}</button>`}
       </div>
     </div>`, endAnim ? 'small sticky rise' : 'small sticky');
+  const imageRow = $('.summary-image', modal);
+  onDialogEnd(() => {
+    // The modal keeps its contents when hidden. Release the thumbnail and the ride captured by handlers.
+    lastImage?.then(resolveImage);
+    imageRow?.remove();
+    modal.onclick = null;
+  });
   const ftpEl = ride.test && testResult?.ftp && motionOK() ? $('.ftp-result > div > b', modal) : null;
   if (ftpEl) countUp(ftpEl, ftp(), testResult.ftp, (v) => `${v} W`, endAnim ? 450 : 150);
 
   // upload state per destination row: spinner → link / ✓ / failure with retry
-  const rowState = (id, frag) => { const el = $(`#${id}`, modal); if (el?.isConnected) mount(el, frag); return el; };
+  const summary = $('.summary', modal);
+  const rowState = (id, frag) => { const el = $(`#${id}`, summary); if (el?.isConnected) mount(el, frag); return el; };
   const uploaded = (url) => (url ? html`<a href="#" class="link" data-act="open-url" data-url="${url}">${tHtml('uploaded')}</a>` : html`<span class="ok-text">${tHtml('uploaded')}</span>`);
+  const updateQuestion = (started) => {
+    pending.delete(started);
+    const question = $('#short-ride-q', summary);
+    if (!question) return;
+    if (!pending.size) {
+      question.closest('.short-ride').remove();
+      announce(t('shortUploadsStarted'));
+      return;
+    }
+    const updated = t('shortRideQ', { time: fmtTime(entry.doneDuration), names: names().join(', ') });
+    if (question.textContent !== updated) {
+      question.textContent = updated;
+      announce(updated);
+    }
+  };
+  // A recoverable save failure keeps the original request pending until
+  // a successful retry or the last in-flight save after the summary closes.
+  let resolveImage, lastImage;
+  const imageSaved = image && new Promise(resolve => { resolveImage = resolve; });
+  const renderImage = () => {
+    const saved = showImage(imageRow, image).then(() => !!image?.saved);
+    if (image) {
+      imagePending(image, saved);
+      lastImage = saved;
+      saved.then(ok => { if (ok) resolveImage(true); });
+    }
+  };
+  if (imageRow) renderImage();
   const doGarmin = async () => {
+    const riderId = state.id;
+    updateQuestion('garmin');
     rowState('garmin-state', html`<span class="spinner"></span> ${tHtml('uploadingGarmin')}`);
-    try { rowState('garmin-state', uploaded((await uploadToGarmin(entry)).url)); } catch (e) {
+    try {
+      rowState('garmin-state', uploaded((await uploadToGarmin(entry, withPhoto && imageSaved)).url));
+      rowState('garmin-verification', garminVerification(entry));
+    } catch (e) {
       rowState('garmin-state', html`<span class="danger-text" title="${String(e)}">${tHtml('uploadFailed')}</span> <button class="btn ghost sm" data-act="garmin-up">${tHtml('retry')}</button> <button class="btn ghost sm" data-act="garmin">${tHtml('manual')}</button>`);
+    } finally {
+      refreshGarminHistory(riderId, entry);
     }
   };
   const doSvc = async (id) => {
+    updateQuestion(id);
     rowState(`svc-${id}`, html`<span class="spinner"></span> ${tHtml('uploading')}`);
     try { rowState(`svc-${id}`, uploaded((await uploadToService(entry, id)).url)); } catch (err) {
       rowState(`svc-${id}`, html`<span class="danger-text" title="${String(err)}">${tHtml('failed')}</span> <button class="btn ghost sm" data-act="svc-up" data-id="${id}">${tHtml('retry')}</button>`);
-    }
+    } finally { refreshServiceHistory(entry); }
   };
   const leave = () => { closeModal(); return ride.close(); };
+  const doImport = () => { updateQuestion('garmin'); garminImport(fit.path); };
   const startAutoUploads = () => {
-    if (autoGarmin) doGarmin();
-    for (const sv of autoSvcs) doSvc(sv.id);
-    if (autoImport) garminImport(fit.path);
+    if (pending.has('garmin')) {
+      if (autoGarmin) doGarmin();
+      else doImport();
+    }
+    for (const sv of autoSvcs) if (pending.has(sv.id)) doSvc(sv.id);
   };
   bindActions(modal, {
     // short-ride question: upload everywhere it would have gone automatically, or leave it manual
@@ -287,13 +356,81 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
     'short-skip': (el) => el.closest('.short-ride').remove(),
     apply: (el) => { applyFtp(state.tests[0]); mount(el.closest('.ftp-actions'), badge(tHtml('ftpUpdated', { w: state.tests[0].ftp }), 'ok')); },
     keep: (el) => mount(el.closest('.ftp-actions'), html`<span class="muted small">${tHtml('keptFtp')}</span>`),
-    garmin: () => garminImport(fit.path),
+    garmin: doImport,
     'garmin-up': doGarmin,
+    'garmin-check': (el) => checkGarminActivity(el, entry),
     'svc-up': (el) => doSvc(el.dataset.id),
     'svc-man': (el) => manualImport(el.dataset.id, fit.path),
     fit: () => exportFit(fit.path),
+    'image-preview': summaryPreview(summary, entry),
+    'image-retry': renderImage,
     home: leave,
     next: async () => { await leave(); startRide(next.file, plan.id); },
   });
   if (!hold) startAutoUploads();
+}
+
+// Resolve language, theme tokens and FTP before a test result or a new ride can change them.
+function captureImage(ride, rideId, title, st) {
+  const root = getComputedStyle(document.documentElement);
+  const style = {};
+  for (const key of ['bg', 'text', 'muted', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
+  const locale = fmtLocale(), start = ride.startedAt;
+  const hasPower = ride.samples.some((s) => s.p != null);
+  const hasTargets = ride.samples.some((s) => s.tp != null);
+  const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
+  if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
+  if (st.np) metrics.push(['NP', `${st.np} W`]);
+  if (st.tss != null) {
+    metrics.push(['TSS', String(st.tss)]);
+    metrics.push(['IF', (st.np / ftp()).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]);
+  }
+  if (st.kj != null) metrics.push([t('imageEnergy'), `${st.kj} kJ`]);
+  const heading = imageHeading({
+    title, plan: ride.planId && planById(ride.planId), test: ride.test, segments: ride.w.segments, duration: ride.w.duration,
+    ridden: ride.ridden, labels: { test: t('ftpTest'), structured: t('imageStructured'), free: t('freeRide') },
+  });
+  return {
+    riderId: state.id, rideId, ...heading, locale, style, ftp: ftp(), bounds: [...bounds()], metrics,
+    startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+    date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
+    note: !hasPower && hasTargets ? t('noPowerTitle') : null,
+    samples: hasPower || hasTargets ? ride.samples.map(({ p, tp }) => ({ p, tp })) : [],
+  };
+}
+
+// The packaged webview allows data: images under its CSP.
+function dataUrl(png) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(png);
+  });
+}
+
+async function showImage(row, image) {
+  if (image) {
+    mount(row, html`<span class="spinner"></span> ${tHtml('imagePending')}`);
+    try {
+      // A late encoder still owns this ride after Done, even across a rider switch.
+      const { riderId, rideId } = image;
+      image.token ??= await invoke('begin_activity_image', { riderId, rideId });
+      image.src ??= await dataUrl(await renderSummaryImage(image));
+      image.samples = null;
+      if (!image.saved) {
+        await invoke('save_activity_image', { riderId, rideId, token: image.token, png: image.src.split(',')[1] });
+        image.saved = true;
+      }
+      if (!row.isConnected) return;
+      const img = new Image(96, 96);
+      img.alt = [image.title, image.subtitle, image.date, ...image.metrics.map(([key, value]) => `${key} ${value}`), image.note].filter(Boolean).join(' · ');
+      img.src = image.src;
+      await img.decode();
+      if (row.isConnected) thumbnail(row, img);
+      return;
+    } catch { /* The ride and uploads are independent. Retry only the image. */ }
+  }
+  if (row.isConnected) mount(row, html`<span class="danger-text">${tHtml('imageFailed')}</span>
+    ${image && html`<button class="btn ghost sm" data-act="image-retry">${tHtml('retry')}</button>`}`);
 }

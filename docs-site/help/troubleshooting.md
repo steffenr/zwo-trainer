@@ -16,6 +16,9 @@ Find the symptom in the table, then the section for its area. Most Bluetooth pro
 | A plan shows as a collection | It spans one week only | Folder **⋯ → Use as plan**. |
 | The screens look unstyled | The system's web engine is too old | Update the system (Safari 17+, WebKitGTK 2.42+). |
 | Garmin upload fails | Session expired, or Garmin changed something | Sign out and in again; use **Manual FIT import** meanwhile. |
+| **Save PNG** fails | The name is taken, the folder is managed by the app or the drive doesn’t support safe copies | Choose a new `.png` name in Downloads. See [Workout images](/guide/history#workout-images). |
+| Image missing or damaged | The local PNG changed or disappeared | If the preview is open, choose **Save PNG** again to save a copy. The FIT remains available. |
+| **Photo unconfirmed. Check Garmin** | The upload may have reached Garmin before the connection failed | Inspect the activity and [check the photo before retrying](/connections/garmin#recover-a-photo-upload). Retrying can create a duplicate. |
 | Intervals.icu says the key is wrong | Key incomplete or revoked | Create a new key under intervals.icu → Settings → Developer Settings; paste it without spaces. |
 | COROS import fails | A `.fit` was picked | Pick the **.zip** zwoTrainer highlighted; processing can take minutes. |
 | Sync says "waiting for iCloud downloads" | iCloud hasn't downloaded the files | Nothing: it is picked up on the next run. |

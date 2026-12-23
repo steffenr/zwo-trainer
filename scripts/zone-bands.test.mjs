@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoneBands, MIN_BAND, FREE_COLOR, ZONES } from '../ui/js/render.js';
+import { recordedStep } from '../ui/js/ride/recording.js';
+import { zoneColor, zoneBands, MIN_BAND, FREE_COLOR, ZONES } from '../ui/js/render.js';
 
 const B = [55, 75, 90, 105];
 const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -86,4 +87,11 @@ test('miniProfile draws one polygon per zone band, a single one for a steady seg
     const ys = m[1].split(' ').slice(1, 3).map((pt) => +pt.split(',')[1]);
     for (const y of ys) assert.ok(y >= 0 && y <= 28, `top edge ${y} inside 0…28`);
   }
+});
+
+test('recorded ramp colours cross the rider’s zone limit after the exact boundary', () => {
+  // At 265 W FTP, 90 % means 238.5 W. Rounding to 239 W would enter yellow too soon.
+  const workout = { duration: 10, segments: [{ start: 0, duration: 10, p0: 0.8, p1: 1 }] };
+  const colors = [4, 5, 6].map((ts) => zoneColor(recordedStep(workout, ts, 1, 265).tp / 265, B));
+  assert.deepEqual(colors, ['#59bf59', '#59bf59', '#ffcc3f']);
 });

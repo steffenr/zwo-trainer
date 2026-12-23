@@ -80,6 +80,22 @@ Always use tokens (`var(--…)`), never raw hex in components. Dark values apply
 - Third-party colours appear only on that service's own control: Garmin `#1d1d1f` (button and logo tile flip to light in dark mode via `--garmin-bg` / `--garmin-ink`). The favourite star uses `--star`.
 - Avatar colours (user choice): `#338cff #59bf59 #ff6639 #b47cff #00a3c4 #e0a800 #ff4d8d #7f7f7f` or any custom colour.
 
+### Workout summary image
+
+In [history](ui/js/views/history.js), place **Image** beside **FIT** when a local image is available. Let actions wrap within their column. Fit the full image inside the preview dialog and restore focus to the originating button when it closes.
+
+In the small completion dialog, place the 96 × 96 px thumbnail button beside the statistics. Let it wrap below them when space is tight. The thumbnail opens the shared preview, where **Back** and **Save PNG** sit below the image with save feedback nearby. Show image creation progress or a retry in the summary. The [Canvas renderer](ui/js/ride/summary-image.js) uses the resolved theme tokens and the five zone fills above.
+
+In Garmin Connect settings, put one checkbox beneath the connected upload selector. Place an info button immediately after its label. Expand the explanation of the image contents below the row without toggling the checkbox. In the summary, name the photo in the short-ride question only when included and announce changes to the remaining destinations.
+
+In the summary, place a photo icon immediately left of **Uploaded ✓**. An × marks the manual attach button and a check marks the link to the activity with the attached photo. Give both controls a translated name and tooltip. In history, keep **Garmin ✓** as the only success link for Garmin. Show pending checks, progress and errors inline. Wrap long translated actions and leave the FIT result visible.
+
+Review the opaque 2160 × 2160 px square at **360 × 360 px**, with a 20 px inset. Put the packaged icon and small zwoTrainer wordmark (`--text` for “zwo” and `--accent` for “Trainer”) at top left and the localized ride start date at right. The headline is always the workout title, with its planned time and kind below (“45 min · Structured Workout”, or free ride or FTP test). Plan rides show the plan name in place of the kind (“45 min · Base Builder 6wk”). Shrink a long headline on one line from 34 to 17 px. Beyond that use two lines, ellipsizing at a grapheme boundary. Keep the profile and metrics in place.
+
+The profile takes about a third of the card. Show targets in zone colours with the trailing three-second mean power in `--trace` on the same scale. Use measured power for zone fills where the workout has no target. Break the line at gaps and draw zero readings at the baseline. With targets alone, put the localized no-power note beneath the profile. Leave out a legend, axes, grid and secondary bars.
+
+Place duration, average power, NP, TSS, IF and energy in two rows of three, with large values above localized labels and hairlines between cells. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
+
 ## Typography
 
 | Role | Font | Size / weight |
@@ -271,7 +287,7 @@ The workout clock (elapsed and remaining in the chart header) uses `clamp(22px, 
   1. live in a "⋯" menu or a secondary position;
   2. are labelled with a trailing "…";
   3. open `confirmDialog` with a clear consequence and a red confirm button.
-  Deleting files always uses the system Trash (Recycle Bin on Windows).
+  Deleting user-managed workouts and folders uses the system Trash (Recycle Bin on Windows). Deleting a rider permanently removes generated files kept inside the profile, including workout images. Leave exported copies alone.
 - **Locked items** (later plan workouts) show 🔒 and are not clickable; explain in the tooltip.
 - **Feedback:** use a toast for background results (saved, synced, uploaded), the ride hint for actions during a ride, and inline status inside the related control (upload spinners and ✓ in the ride summary and history). The update card is the one exception that stays until the rider acts, and it never appears during a ride.
 - **Motion:** 150 ms for hover/border/opacity, 200 ms for hint and popover fades, and `.4s` for gauge arcs. No bounces and no animation during ERG-critical moments. Any new decorative animation must be disabled under `prefers-reduced-motion`.

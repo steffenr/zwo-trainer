@@ -9,6 +9,7 @@ zwoTrainer rides Zwift `.zwo` workouts on a Bluetooth smart trainer in ERG mode 
 **[Documentation](https://steffenr.github.io/zwo-trainer/)** · **[Download](https://steffenr.github.io/zwo-trainer/download)** · **[Latest release](https://github.com/steffenr/zwo-trainer/releases/latest)** · **[MIT License](LICENSE)**
 
 - **Plans and workouts:** ride a folder as a plan, or create plans and single workouts offline.
+- **Workout images** show your power against the targets. Save a PNG offline. By default, zwoTrainer attaches it to the verified Garmin Connect activity. You can turn this off in Settings → Connections.
 - **FTP tests:** Ramp, Ramp Lite, 20-minute, 8-minute and Power Profile, plus test workouts from your library.
 - **Devices:** smart trainers (FTMS), power meters, heart-rate straps, Zwift Ride / Click / Play and OpenBikeControl controllers, with virtual shifting.
 - **Riders:** profiles with their own FTP, zones, history and devices, optionally synced through a cloud folder.

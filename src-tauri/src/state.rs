@@ -63,7 +63,7 @@ fn default_settings() -> Value {
         "overlay": { "power": true, "cadence": false, "hr": true },
         "bests": {},
         "builder": { "powerUnit": "percent", "xAxis": "time" },
-        "garmin": { "autoOpen": false }
+        "garmin": { "autoOpen": false, "autoImage": true, "imageNoticeSeen": false }
     })
 }
 
@@ -160,6 +160,15 @@ impl Store {
         self.dir.join("activities").join(profile)
     }
 
+    /// Both path components below the app's data root must be real directories.
+    pub fn checked_activities_dir(&self, profile: &str) -> Result<PathBuf, String> {
+        let dir = self.activities_dir(profile);
+        if !is_profile_id(profile) || self.dir.join("activities").is_symlink() || dir.is_symlink() {
+            return Err("Invalid activities folder".into());
+        }
+        Ok(dir)
+    }
+
     /// Load (and migrate) the whole document: a valid v2 doc with ≥1 profile. A damaged state.json
     /// is moved aside first (`read_json_object`); if that isn't possible this fails, so no write
     /// can replace the rider's data with a fresh profile.
@@ -248,6 +257,16 @@ impl Store {
         let _p = self.process_lock();
         let mut doc = self.load()?;
         let out = f(&mut doc)?;
+        // An Off → Automatic round trip must invalidate in-flight requests,
+        // even across app instances. Keep this marker local and outside UI saves.
+        let mut revoked = doc["photoRevocations"].as_object().cloned().unwrap_or_default();
+        revoked.retain(|id, _| !doc["profiles"][id].is_null());
+        for (id, profile) in doc["profiles"].as_object().expect("profiles is an object") {
+            if profile["settings"]["garmin"]["mode"] == "off" {
+                revoked.insert(id.clone(), json!(uuid::Uuid::new_v4().to_string()));
+            }
+        }
+        doc["photoRevocations"] = Value::Object(revoked);
         self.save(&doc)?;
         Ok(out)
     }
@@ -387,6 +406,8 @@ impl Store {
             }
             let mut p = profile;
             normalize_profile(&mut p, &id);
+            crate::garmin::shared::preserve_image_choice(&mut p, &doc["profiles"][&id]);
+            crate::garmin::shared::preserve_uploads(&mut p, &doc["profiles"][&id], Some(self));
             p["updatedAt"] = json!(now_iso());
             doc["profiles"][&id] = p;
             Ok(())
@@ -458,8 +479,8 @@ impl Store {
             }
             Ok(())
         });
-        if is_profile_id(id) {
-            let _ = std::fs::remove_dir_all(self.activities_dir(id));
+        if let Ok(dir) = self.checked_activities_dir(id) {
+            let _ = std::fs::remove_dir_all(dir);
         }
         Ok(out)
     }
@@ -519,6 +540,17 @@ impl Store {
         let mut v = read_json_object(&self.secrets_path())?;
         merge_defaults(&mut v, &json!({ "profiles": {} }));
         Ok(v)
+    }
+
+    /// Recheck sign-in and ride ownership under the same lock when authorizing a transfer.
+    pub(crate) fn read_with_secret<T>(
+        &self,
+        profile: &str,
+        service: &str,
+        f: impl FnOnce(&Value, &Value) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        f(&self.load()?, &self.load_secrets()?["profiles"][profile][service])
     }
 
     pub fn secret(&self, profile: &str, service: &str) -> Value {
@@ -780,6 +812,43 @@ mod tests {
         assert_eq!(p["settings"]["maxHr"], 185); // default filled in
         assert_eq!(p["activePlan"], "x");
         assert_eq!(p["history"].as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn garmin_image_choice_survives_stale_saves_and_sync() {
+        let dir = tmp("image-choice");
+        let s = Store::new(&dir);
+        let before = s.active_profile();
+        let mut choice = before.clone();
+        choice["settings"]["garmin"] = json!({"autoImage":false,"imageNoticeSeen":true,"imageChoiceAt":1234});
+        s.save_profile(choice).unwrap();
+        s.save_profile(before.clone()).unwrap();
+        let saved = s.active_profile();
+        assert_eq!(saved["settings"]["garmin"]["autoImage"], false);
+
+        let mut newer = before;
+        newer["updatedAt"] = json!("2999-01-01T00:00:00Z");
+        newer["settings"]["garmin"]["mode"] = json!("manual");
+        for old in [
+            json!({}),
+            json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1233}),
+            json!({"autoImage":true,"imageNoticeSeen":true,"imageChoiceAt":1234}),
+        ] {
+            for (key, value) in old.as_object().unwrap() {
+                newer["settings"]["garmin"][key] = value.clone();
+            }
+            s.save_profile(newer.clone()).unwrap();
+            for merged in [s.active_profile(), crate::sync::merge(&newer, &saved), crate::sync::merge(&saved, &newer)] {
+                let settings = &merged["settings"]["garmin"];
+                assert_eq!(settings["mode"], "manual");
+                assert_eq!(settings["autoImage"], false);
+                assert_eq!(settings["imageNoticeSeen"], true);
+            }
+        }
+        let other = s.create_profile("Anna").unwrap();
+        assert_eq!(other["profile"]["settings"]["garmin"]["autoImage"], true);
+        assert_eq!(other["profile"]["settings"]["garmin"]["imageNoticeSeen"], false);
         let _ = std::fs::remove_dir_all(dir);
     }
 

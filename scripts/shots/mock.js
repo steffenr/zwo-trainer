@@ -17,10 +17,16 @@ export function tauriMock(data) {
   Math.random = prng(0x2f6b9a1d);
   const noise = prng(0x51ed270b);
 
+  if (data.signedOut) data.garmin.connected = false;
   const profiles = [data.profile, ...(data.otherProfiles || [])];
   let profile = data.profile;
   const listeners = {};
   const shots = (window.__shots = { calls: [], unknown: [], emit: (ev, payload) => (listeners[ev] || []).forEach((fn) => fn({ event: ev, payload })) });
+  const images = shots.images = new Map(data.images);
+  shots.imageBatches = [];
+  const reviews = new Map();
+  const photos = shots.photos = new Map(data.photos);
+  const recording = new Map();
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
   // AI assistants (Settings → App): off like a fresh install unless data.mcp says otherwise
@@ -61,9 +67,17 @@ export function tauriMock(data) {
     trainer_set_power: ({ watts }) => { ride.target = watts; return null; },
     trainer_free_ride: () => { ride.target = null; return null; },
     trainer_resume: () => null,
-    service_upload: () => ({ id: 'i12345', url: 'https://intervals.icu/activities/i12345' }),
+    service_upload: async () => {
+      await shots.holdService;
+      return { id: 'i12345', url: 'https://intervals.icu/activities/i12345' };
+    },
     app_state: appState,
-    save_profile: ({ profile: p }) => { Object.assign(profile, structuredClone(p)); return { ok: true }; },
+    save_profile: ({ profile: p }) => {
+      if (shots.failChoice && p.settings.garmin?.imageNoticeSeen) throw Error('Cannot save image preference');
+      Object.assign(profile, structuredClone(p));
+      return { ok: true };
+    },
+    garmin_import: ({ path }) => path,
     switch_profile: ({ id }) => { profile = profiles.find((p) => p.id === id); return appState(); },
     scan_library: () => {
       if (shots.scanError) throw shots.scanError;
@@ -140,15 +154,113 @@ export function tauriMock(data) {
       { provider: 'dropbox', label: 'Dropbox', path: null, found: false },
       { provider: 'nextcloud', label: 'Nextcloud', path: '/Users/lena/Nextcloud', found: true },
     ],
-    sync_now: () => ({ at: now(), changed: false, pulled: 0 }),
+    sync_now: () => {
+      data.sync.lastError = shots.cleanupFailed ? 'imageCleanupFailed' : null;
+      return { at: now(), changed: false, pulled: 0, app: appState() };
+    },
+    garmin_connect: () => { data.garmin.connected = true; return data.garmin; },
+    garmin_disconnect: () => { data.garmin.connected = false; },
     garmin_status: () => data.garmin,
-    garmin_upload: () => ({ activityId: 18273645, url: 'https://connect.garmin.com/modern/activity/18273645' }),
+    garmin_upload: async ({ rideId, path }) => {
+      await shots.holdGarmin;
+      if (!profile.history.some(h => rideId && h.rideId === rideId && h.fitPath === path)) throw Error('Unknown ride');
+      return shots.garminPending ? {
+        activityId: null, url: 'https://connect.garmin.com/modern/activities', importStatus: 'accepted', verification: { status: 'pending' },
+      } : {
+        activityId: 18273645, url: 'https://connect.garmin.com/modern/activity/18273645', importStatus: 'direct',
+        verification: { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'direct' } },
+      };
+    },
+    garmin_check_activity: async ({ rideId }) => {
+      await shots.holdCheck;
+      if (shots.garminUnavailable) return { status: 'unresolved' };
+      return { status: 'verified', association: { rideId, accountId: 99, activityId: 18273645, basis: 'exact' } };
+    },
+    activity_photo_status: ({ riderId, rideIds }) => {
+      if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
+      const status = {};
+      for (const id of rideIds) {
+        const h = profile.history.find(row => row.rideId === id);
+        const association = h?.garmin?.verification?.association;
+        if (photos.has(id)) status[id] = photos.get(id);
+        else if (data.garmin.connected && profile.settings.garmin?.mode !== 'off' && association?.accountId === 99
+            && association.rideId === id && images.get(id)?.riderId === riderId) status[id] = { status: 'ready' };
+      }
+      return shots.holdPhotoStatus ? shots.holdPhotoStatus.then(() => status) : status;
+    },
+    attach_garmin_photo: async ({ riderId, rideId, automatic }) => {
+      const settings = profile.settings.garmin;
+      if (automatic && settings?.autoImage === false) throw Error('Automatic photos disabled');
+      if (R.activity_photo_status({ riderId, rideIds: [rideId] })[rideId]?.status !== 'ready') throw Error('Not ready');
+      const h = profile.history.find(row => row.rideId === rideId);
+      if (!images.get(rideId)?.png.startsWith('iVBORw0KGgo')) return { status: 'unavailable' };
+      const result = { ...h.garmin.verification.association, status: 'unknown' };
+      photos.set(rideId, result);
+      await shots.holdPhoto;
+      if (!shots.lostPhoto) Object.assign(result, { status: 'confirmed', imageId: '11111111111141118111111111111111', at: now() });
+      return result;
+    },
+    check_garmin_photo: ({ riderId, rideId }) => {
+      const current = photos.get(rideId);
+      if (profile.id !== riderId || current?.status !== 'unknown') throw Error('Unknown photo');
+      const review = crypto.randomUUID();
+      reviews.set(rideId, review);
+      return { ...current, review };
+    },
+    retry_garmin_photo: ({ riderId, rideId, review }) => {
+      const current = photos.get(rideId);
+      if (profile.id !== riderId || !current) throw Error('Invalid request');
+      if (current.status === 'unknown' ? !review || reviews.get(rideId) !== review : current.status !== 'failed') return current;
+      reviews.delete(rideId);
+      return Object.assign(current, { status: 'confirmed', imageId: '11111111111141118111111111111111', at: now() });
+    },
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
     mcp_status: () => ({ available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }),
     mcp_prefs: ({ enabled, write, edit }) => { data.mcp = { enabled, write: enabled && write, edit: enabled && write && edit }; return { available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }; },
     update_check: () => null,
-    save_activity: () => ({ path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } }),
+    begin_activity_image: ({ riderId, rideId }) => {
+      if (riderId !== profile.id || !profile.history.some(h => h.rideId === rideId)) throw Error('Unknown ride');
+      const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      recording.set(rideId, { riderId, token });
+      return token;
+    },
+    save_activity_image: async ({ riderId, rideId, token, png }) => {
+      await shots.holdImage;
+      const owner = recording.get(rideId);
+      if (shots.failImage) throw Error('Cannot store image');
+      if (!owner || riderId !== owner.riderId || token !== owner.token) throw Error('Unknown ride');
+      images.set(rideId, { riderId, png });
+      recording.delete(rideId);
+    },
+    activity_images: ({ riderId, rideIds }) => {
+      if (profile.id !== riderId || rideIds.length > 50) throw Error('Invalid request');
+      shots.imageBatches.push(rideIds.length);
+      const status = {};
+      for (const id of rideIds) {
+        if (images.get(id)?.riderId === riderId) status[id] = 'ready';
+        else if (recording.get(id)?.riderId === riderId) status[id] = 'failed';
+      }
+      return status;
+    },
+    export_activity_image: ({ riderId, rideId, cached }) => {
+      if (shots.cancelExport) return 'cancelled';
+      if (shots.exportExists) return 'exists';
+      if (shots.failExport) throw Error('Cannot save image');
+      if (profile.id !== riderId) throw Error('Rider changed');
+      if (!cached && !images.get(rideId)?.png.startsWith('iVBORw0KGgo')) return 'unavailable';
+      shots.exported = cached || R.read_activity_image({ riderId, rideId });
+      return 'saved';
+    },
+    read_activity_image: ({ riderId, rideId }) => {
+      const image = images.get(rideId);
+      if (profile.id !== riderId || image?.riderId !== riderId || !image.png.startsWith('iVBORw0KGgo')) throw Error('Image unavailable');
+      return image.png;
+    },
+    save_activity: () => {
+      if (shots.failFit) throw Error('Cannot save FIT');
+      return { path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } };
+    },
     ble_current: () => ({}),
     ctrl_list: () => [],
     keep_awake: () => null,

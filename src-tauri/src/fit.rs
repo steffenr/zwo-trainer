@@ -456,6 +456,53 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
     Ok((w.finish(), summary))
 }
 
+/// Read back the timer we actually sent (also on a computer that got the FIT via sync).
+/// Only accept our encoder's normal little-endian records, one per recorded second.
+pub fn recorded_time(bytes: &[u8]) -> Option<(i64, u32)> {
+    if bytes.get(8..12)? != b".FIT" || bytes[0] != 14 || crc16(bytes) != 0 {
+        return None;
+    }
+    let n = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+    let mut data = bytes.get(14..bytes.len() - 2)?;
+    if data.len() != n {
+        return None;
+    }
+    let mut defs = [None; 16];
+    let mut start = None;
+    let mut count = 0;
+    while let Some((&header, rest)) = data.split_first() {
+        let local = usize::from(header & 15);
+        match header & 0xf0 {
+            0x40 => {
+                if rest.get(..2)? != [0, 0] {
+                    // reserved, little-endian
+                    return None;
+                }
+                let msg = u16::from_le_bytes(rest.get(2..4)?.try_into().ok()?);
+                let end = 5 + 3 * usize::from(*rest.get(4)?);
+                let fields = rest.get(5..end)?;
+                if msg == 20 && !fields.starts_with(&[253, 4, 0x86]) {
+                    return None;
+                }
+                let size = fields.as_chunks::<3>().0.iter().map(|field| usize::from(field[1])).sum::<usize>();
+                defs[local] = Some((msg, size));
+                data = rest.get(end..)?;
+            }
+            0 => {
+                let (msg, size) = defs[local]?;
+                if msg == 20 {
+                    let ts = u32::from_le_bytes(rest.get(..4)?.try_into().ok()?);
+                    start.get_or_insert(FIT_EPOCH + i64::from(ts));
+                    count += 1;
+                }
+                data = rest.get(size..)?;
+            }
+            _ => return None,
+        }
+    }
+    Some((start?, count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +528,33 @@ mod tests {
             })
             .collect();
         Ride { name: "Test".into(), ftp: Some(250), samples, steps }
+    }
+
+    #[test]
+    fn recorded_time_reads_both_encodings_and_rejects_bad_crc() {
+        let mut ride = sample_ride();
+        ride.samples.last_mut().unwrap().wall += 30_000; // a pause adds no timer seconds
+        for flavor in [Flavor::Generic, Flavor::Garmin] {
+            let (mut bytes, _) = encode(&ride, flavor).unwrap();
+            assert_eq!(recorded_time(&bytes), Some((1_792_224_000, 600)));
+            *bytes.last_mut().unwrap() ^= 1;
+            assert_eq!(recorded_time(&bytes), None);
+        }
+    }
+
+    #[test]
+    fn recorded_time_rejects_malformed_records_even_with_a_valid_crc() {
+        // A little-endian definition of record 20 containing just a timestamp, then one sample.
+        let record = [0x40, 0, 0, 20, 0, 1, 253, 4, 0x86, 0, 1, 0, 0, 0];
+        let fit = |data: &[u8]| Writer { data: data.to_vec(), defs: HashMap::new() }.finish();
+        assert_eq!(recorded_time(&fit(&record)), Some((631_065_601, 1)));
+        assert_eq!(recorded_time(&fit(&record[..13])), None); // truncated timestamp
+        assert_eq!(recorded_time(&fit(&record[9..])), None); // no local definition
+        for (index, value) in [(6, 252), (7, 2), (8, 0x84), (2, 1), (1, 1)] {
+            let mut bad = record;
+            bad[index] = value;
+            assert_eq!(recorded_time(&fit(&bad)), None, "invalid definition byte {index}");
+        }
     }
 
     #[test]
