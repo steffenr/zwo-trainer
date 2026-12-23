@@ -589,6 +589,7 @@ export const en = {
   mcpHint: '(MCP, this computer)',
   mcpOn: 'Allow AI assistants to read my training data',
   mcpWrite: 'Also allow them to add workouts and queue the next one',
+  mcpEdit: 'Also allow them to change existing plans',
   mcpSetupHint: 'Paste the setup into your assistant’s MCP configuration. Changes here apply at once, without a restart.',
   mcpCopy: 'Copy setup',
   mcpCopied: 'Setup copied. Paste it into your assistant’s MCP configuration.',

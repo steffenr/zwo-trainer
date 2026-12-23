@@ -220,6 +220,14 @@ pub fn pretty_folder(name: &str) -> String {
 pub fn parse_file_name(file: &str) -> (Option<u32>, Option<u32>, String) {
     let base = Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or(file);
     let clean = |s: &str| s.replace('_', " ").trim().to_string();
+    match split_schedule(base) {
+        Some((week, day, title)) => (week, day, clean(title)),
+        None => (None, None, clean(base)),
+    }
+}
+
+/// The week, day and unchanged title of a file name without its extension, if it has a schedule.
+pub(crate) fn split_schedule(base: &str) -> Option<(Option<u32>, Option<u32>, &str)> {
     let lower = base.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("week") {
         let rest = rest.trim_start();
@@ -233,12 +241,12 @@ pub fn parse_file_name(file: &str) -> (Option<u32>, Option<u32>, String) {
                     // map back to original-case title via byte offset
                     let consumed = base.len() - r2[dd.len()..].len();
                     let title = base[consumed..].trim_start_matches(['_', ' ', '-']);
-                    return (wd.parse().ok(), dd.parse().ok(), clean(title));
+                    return Some((wd.parse().ok(), dd.parse().ok(), title));
                 }
             }
         }
     }
-    (None, None, clean(base))
+    None
 }
 
 /// Resolve a library-relative path, refusing anything that escapes the root.

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::state;
 
+mod edit;
 pub mod protocol;
 pub mod tools;
 
@@ -40,6 +41,11 @@ impl Context {
     /// The rider chosen with `--profile`, otherwise the active one.
     pub fn profile(&self) -> Result<Value, String> {
         self.store().profile(self.profile.as_deref())
+    }
+
+    /// Every rider on this computer: a plan folder can be shared by several.
+    pub fn profiles(&self) -> Result<Vec<Value>, String> {
+        self.store().profiles()
     }
 
     /// Change the same rider's profile.

@@ -588,6 +588,7 @@ export const de = {
   mcpHint: '(MCP, dieser Computer)',
   mcpOn: 'KI-Assistenten meine Trainingsdaten lesen lassen',
   mcpWrite: 'Auch Workouts hinzufügen und das nächste einreihen lassen',
+  mcpEdit: 'Auch bestehende Pläne ändern lassen',
   mcpSetupHint: 'Füge die Einrichtung in die MCP-Konfiguration deines Assistenten ein. Änderungen hier gelten sofort, ohne Neustart.',
   mcpCopy: 'Einrichtung kopieren',
   mcpCopied: 'Einrichtung kopiert. Füge sie in die MCP-Konfiguration deines Assistenten ein.',

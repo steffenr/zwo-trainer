@@ -37,6 +37,8 @@ try {
     assert.equal(await box('mcpOn').isChecked(), false);
     assert.equal(await box('mcpWrite').isChecked(), false);
     assert.equal(await box('mcpWrite').isDisabled(), true);
+    assert.equal(await box('mcpEdit').isChecked(), false);
+    assert.equal(await box('mcpEdit').isDisabled(), true);
     assert.equal(await copy.isDisabled(), true);
   });
 
@@ -44,18 +46,27 @@ try {
     await box('mcpOn').check(); await s.tick(300);
     assert.equal(await box('mcpWrite').isDisabled(), false);
     assert.equal(await copy.isDisabled(), false);
+    assert.equal(await box('mcpEdit').isDisabled(), true, 'changing plans waits for changes');
     await box('mcpWrite').check(); await s.tick(300);
+    await box('mcpEdit').check(); await s.tick(300);
     if (out) await page.locator('#pane-app').screenshot({ path: path.join(out, 'settings-mcp-dark.png') });
     await s.key('Escape');
     await appTab();
     assert.equal(await box('mcpOn').isChecked(), true, 'access is kept');
     assert.equal(await box('mcpWrite').isChecked(), true, 'changes are kept');
+    assert.equal(await box('mcpEdit').isChecked(), true, 'changing plans is kept');
+    await box('mcpWrite').uncheck(); await s.tick(300);
+    assert.equal(await box('mcpEdit').isChecked(), false, 'no changes, no plan changes');
+    assert.equal(await box('mcpEdit').isDisabled(), true);
+    await box('mcpWrite').check(); await box('mcpEdit').check(); await s.tick(300);
     await box('mcpOn').uncheck(); await s.tick(300);
     assert.equal(await box('mcpWrite').isChecked(), false, 'no access, no changes');
+    assert.equal(await box('mcpEdit').isChecked(), false, 'no access, no plan changes');
     assert.equal(await box('mcpWrite').isDisabled(), true);
     await s.key('Escape');
     await appTab();
     assert.equal(await box('mcpWrite').isChecked(), false, 'changes stay off after access was off');
+    assert.equal(await box('mcpEdit').isChecked(), false, 'plan changes stay off after access was off');
   });
 
   await scenario('Copy setup puts a configuration that starts the app with mcp on the clipboard', 'light', async ({ page, s, box, copy }) => {

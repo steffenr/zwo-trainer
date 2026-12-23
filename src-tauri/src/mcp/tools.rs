@@ -7,6 +7,7 @@
 use serde_json::{json, Value};
 
 use crate::library::{self, Library};
+use crate::mcp::edit::{self, Change};
 use crate::mcp::protocol::{CallError, Handler};
 use crate::mcp::{Context, ACCESS_OFF};
 use crate::state::McpAccess;
@@ -14,18 +15,19 @@ use crate::zwo;
 
 /// Shown for a write tool while changes are off (a client may still list it from earlier).
 const WRITES_OFF: &str = "Changes are off. Allow them in zwoTrainer: Settings → App → AI assistants.";
+const EDITS_OFF: &str = "Changing existing plans is off. Allow it in zwoTrainer: Settings → App → AI assistants.";
 const WRITE_TOOLS: [&str; 3] = ["add_workout", "set_next_workout", "create_plan"];
 /// Longest plan create_plan writes, like the app's plan builder.
-const MAX_PLAN_WEEKS: u32 = 16;
+const MAX_PLAN_WEEKS: u32 = edit::MAX_WEEK;
 
 /// Where the permissions come from.
 pub enum Gate {
     /// The rider's choice in Settings, read again on every request, so turning access or changes
     /// off applies to an assistant that is already connected.
     Settings,
-    /// Fixed for tests: access on, changes as given.
+    /// Fixed for tests: access on, changes as given, changes to existing plans only with both.
     #[cfg_attr(not(test), allow(dead_code))]
-    Fixed { write: bool },
+    Fixed { write: bool, edit: bool },
 }
 
 pub struct Tools {
@@ -42,7 +44,7 @@ impl Tools {
     fn access(&self) -> McpAccess {
         match self.gate {
             Gate::Settings => self.ctx.access(),
-            Gate::Fixed { write } => McpAccess { enabled: true, write },
+            Gate::Fixed { write, edit } => McpAccess { enabled: true, write, edit: write && edit },
         }
     }
 
@@ -190,18 +192,53 @@ impl Tools {
                 }),
             ));
         }
+        if access.edit {
+            tools.push(tool(
+                "edit_plan",
+                "Change an existing training plan: move, replace, add or remove workouts, all in one call and all or nothing. \
+                 Call it with `dryRun: true` first, show the rider the resulting schedule and ask before saving. Workouts a rider \
+                 has completed, skipped, ridden, favorited or queued are locked, and progress is kept. Each moved or added workout \
+                 needs a free day. Replaced and removed files go to the Trash. Don't save while the rider is riding.",
+                &json!({
+                    "type": "object",
+                    "properties": {
+                        "plan": { "type": "string", "description": "Plan id or name" },
+                        "changes": {
+                            "type": "array",
+                            "description": "What to change, at most one change per workout. move: file, week, day. replace: file, xml. add: week, day, xml. remove: file.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "action": { "type": "string", "enum": ["move", "replace", "add", "remove"] },
+                                    "file": { "type": "string", "description": "The workout's path from list_workouts" },
+                                    "week": { "type": "integer", "minimum": 0, "description": "New week; some plans start at 0" },
+                                    "day": { "type": "integer", "minimum": 1, "maximum": 7 },
+                                    "xml": { "type": "string", "description": "The complete ZWO XML document" }
+                                },
+                                "required": ["action"]
+                            }
+                        },
+                        "dryRun": { "type": "boolean", "description": "true returns the resulting schedule without saving (default false)" }
+                    },
+                    "required": ["plan", "changes"]
+                }),
+            ));
+        }
         tools
     }
 
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value, CallError> {
         let access = self.access();
-        let all = self.catalog_for(McpAccess { enabled: true, write: true });
+        let all = self.catalog_for(McpAccess { enabled: true, write: true, edit: true });
         let Some(spec) = all.into_iter().find(|t| t["name"] == name) else { return Err(CallError::UnknownTool) };
         if !access.enabled {
             return Err(CallError::Failed(ACCESS_OFF.into()));
         }
         if !access.write && WRITE_TOOLS.contains(&name) {
             return Err(CallError::Failed(WRITES_OFF.into()));
+        }
+        if !access.edit && name == "edit_plan" {
+            return Err(CallError::Failed(EDITS_OFF.into()));
         }
         known_args(&spec, args).map_err(CallError::Failed)?;
         let out = match name {
@@ -215,6 +252,7 @@ impl Tools {
             "add_workout" => self.add_workout(args),
             "set_next_workout" => self.set_next_workout(args),
             "create_plan" => self.create_plan(args),
+            "edit_plan" => self.edit_plan(args),
             _ => return Err(CallError::UnknownTool),
         };
         out.map_err(CallError::Failed)
@@ -464,7 +502,7 @@ impl Tools {
     /// A new plan folder with every workout, published in one step like the app's plan builder
     /// (plan.rs): staged in a hidden folder, which the scanner and the folder watch ignore, then
     /// renamed into place without replacing anything. Adding to an existing folder is add_workout's
-    /// job, and it refuses plans, so a plan's length never changes under a rider's progress.
+    /// job, and it refuses plans, so only edit_plan changes a plan under a rider's progress.
     fn create_plan(&mut self, args: &Value) -> Result<Value, String> {
         let name = req_str(args, "name")?;
         if !crate::plan::valid_name(&name) {
@@ -525,9 +563,7 @@ impl Tools {
                 write_new(&staging.join("README.md"), d)?;
             }
             for ((week, day), (xml, workout)) in &sessions {
-                let title = crate::builder::filename(&workout.name);
-                let title = if title.trim_matches('_').is_empty() { "Workout".to_string() } else { title };
-                let file = format!("Week{week:02}_Day{day:02}_{title}.zwo");
+                let file = edit::file_name(*week, *day, &edit::file_title(&workout.name));
                 write_new(&staging.join(&file), xml)?;
                 files.push(format!("{name}/{file}"));
             }
@@ -542,6 +578,52 @@ impl Tools {
         }
         let (duration, tss) = sessions.values().fold((0, 0), |(d, t), (_, w)| (d + w.duration, t + zwo::estimate_tss(&w.segments)));
         Ok(json!({ "plan": name, "weeks": weeks.len(), "workouts": files.len(), "duration": duration, "tss": tss, "files": files }))
+    }
+
+    /// Change the workouts of an existing plan (edit.rs). The riders' data is read again right
+    /// before saving: the app may have stored a ride since.
+    fn edit_plan(&mut self, args: &Value) -> Result<Value, String> {
+        let sel = req_str(args, "plan")?;
+        let items = args.get("changes").and_then(Value::as_array).ok_or("`changes` must be a list")?;
+        let changes = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| parse_change(item).map_err(|e| format!("Change {}: {e}", i + 1)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let dry_run = opt_bool(args, "dryRun")?.unwrap_or(false);
+        let root = self.ctx.library_root()?;
+        let lib = self.scan()?;
+        // An id is exact; plans in different folders can share a name.
+        let named: Vec<&library::Plan> = lib.plans.iter().filter(|p| p.name.eq_ignore_ascii_case(&sel)).collect();
+        let plan = match (lib.plans.iter().find(|p| p.id == sel), &named[..]) {
+            (Some(p), _) => p,
+            (None, [p]) => *p,
+            (None, []) => return Err(format!("Unknown plan: {sel}")),
+            (None, _) => {
+                let ids: Vec<&str> = named.iter().map(|p| p.id.as_str()).collect();
+                return Err(format!("Several plans are named {sel}. Pass one of these ids: {}", ids.join(", ")));
+            }
+        };
+        let own = plan.id.split('/').next().is_some_and(|f| f.eq_ignore_ascii_case(crate::builder::FOLDER));
+        if plan.kind != "plan" || own {
+            return Err(format!("`{}` is not a plan. Only plans with at least two weeks can be edited.", plan.id));
+        }
+        let riders = self.ctx.profiles()?;
+        if riders.iter().any(|p| p["plans"][&plan.id]["finishedAt"].is_string()) {
+            return Err(format!("`{}` is finished and can't be changed.", plan.id));
+        }
+        let edit = edit::plan(plan, &changes, &edit::locked(&riders))?;
+        if !dry_run {
+            let recheck = || {
+                let locked = edit::locked(&self.ctx.profiles()?);
+                match edit.files().find(|f| locked.contains(f)) {
+                    Some(f) => Err(format!("{f} was just completed, skipped, ridden, favorited or queued.")),
+                    None => Ok(()),
+                }
+            };
+            edit::apply(&root, &edit, recheck, to_trash)?;
+        }
+        Ok(json!({ "plan": plan.id, "saved": !dry_run, "changed": edit.changed, "schedule": edit.schedule }))
     }
 
     /// Queue (or clear) the workout for the next session in the active rider's profile.
@@ -640,8 +722,61 @@ fn check_workout(xml: &str) -> Result<zwo::Workout, String> {
     Ok(workout)
 }
 
+/// One entry of edit_plan's `changes`. A field the action doesn't use is an error, not ignored.
+fn parse_change(item: &Value) -> Result<Change, String> {
+    let fields = item.as_object().ok_or("must be an object with an `action`")?;
+    let action = req_str(item, "action")?;
+    let allowed: &[&str] = match action.as_str() {
+        "move" => &["file", "week", "day"],
+        "replace" => &["file", "xml"],
+        "add" => &["week", "day", "xml"],
+        "remove" => &["file"],
+        _ => return Err("`action` must be move, replace, add or remove".into()),
+    };
+    if let Some(k) = fields.keys().find(|k| *k != "action" && !allowed.contains(&k.as_str())) {
+        return Err(format!("{action} doesn't use `{k}`. It takes: {}", allowed.join(", ")));
+    }
+    let number = |key: &str| opt_u32(item, key)?.ok_or_else(|| format!("`{key}` is required"));
+    let content = || {
+        let xml = req_str(item, "xml")?;
+        check_workout(&xml).map(|workout| (xml, workout))
+    };
+    Ok(match action.as_str() {
+        "move" => Change::Move { file: req_str(item, "file")?, week: number("week")?, day: number("day")? },
+        "replace" => {
+            let (xml, workout) = content()?;
+            Change::Replace { file: req_str(item, "file")?, xml, workout }
+        }
+        "add" => {
+            let (xml, workout) = content()?;
+            Change::Add { week: number("week")?, day: number("day")?, xml, workout }
+        }
+        _ => Change::Remove { file: req_str(item, "file")? },
+    })
+}
+
+/// Move a folder to the Trash. On macOS not through the Finder, the crate's default: that would
+/// ask for permission to control it, on behalf of the assistant that started this server.
+#[cfg(not(test))]
+fn to_trash(path: &std::path::Path) -> Result<(), String> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut ctx = trash::TrashContext::new();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx.delete(path).map_err(|e| format!("Could not move to Trash: {e}"))
+}
+
+/// Tests never fill the real Trash.
+#[cfg(test)]
+fn to_trash(path: &std::path::Path) -> Result<(), String> {
+    std::fs::remove_dir_all(path).map_err(|e| e.to_string())
+}
+
 /// Write a file that must not exist yet, and flush it to disk.
-fn write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut file = std::fs::File::create_new(path)?;
     file.write_all(text.as_bytes())?;
@@ -762,7 +897,7 @@ mod tests {
     }
 
     fn tools(data: PathBuf) -> Tools {
-        Tools::new(Context::new(data, None, None), Gate::Fixed { write: false })
+        Tools::new(Context::new(data, None, None), Gate::Fixed { write: false, edit: false })
     }
 
     #[test]
@@ -863,11 +998,11 @@ mod tests {
     #[test]
     fn write_tools_need_permission() {
         let (d, _l) = fixture("wr1");
-        let mut ro = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: false });
+        let mut ro = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: false, edit: false });
         assert_eq!(ro.catalog().len(), 7);
         assert!(matches!(ro.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
         assert!(matches!(ro.call("nope", &json!({})), Err(CallError::UnknownTool)));
-        let rw = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let rw = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         assert_eq!(rw.catalog().len(), 10);
     }
 
@@ -879,21 +1014,25 @@ mod tests {
         let store = crate::state::Store::new(&d);
         let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Settings);
         assert!(matches!(t.call("list_plans", &json!({})), Err(CallError::Failed(m)) if m == ACCESS_OFF));
-        store.set_mcp_access(true, false).unwrap();
+        store.set_mcp_access(true, false, false).unwrap();
         assert!(t.call("list_plans", &json!({})).is_ok());
         assert_eq!(t.catalog().len(), 7);
         assert!(matches!(t.call("add_workout", &json!({ "xml": MINI })), Err(CallError::Failed(m)) if m == WRITES_OFF));
-        store.set_mcp_access(true, true).unwrap();
+        store.set_mcp_access(true, true, false).unwrap();
         assert_eq!(t.catalog().len(), 10);
         assert!(t.call("add_workout", &json!({ "xml": MINI })).is_ok());
-        store.set_mcp_access(false, false).unwrap();
+        assert_eq!(failed(t.call("edit_plan", &json!({}))), EDITS_OFF);
+        store.set_mcp_access(true, true, true).unwrap();
+        assert_eq!(t.catalog().len(), 11);
+        assert_ne!(failed(t.call("edit_plan", &json!({}))), EDITS_OFF);
+        store.set_mcp_access(false, false, false).unwrap();
         assert!(matches!(t.call("list_plans", &json!({})), Err(CallError::Failed(m)) if m == ACCESS_OFF));
     }
 
     #[test]
     fn add_workout_never_overwrites() {
         let (d, l) = fixture("wr2");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         let a = t.call("add_workout", &json!({ "xml": MINI, "folder": "My Workouts" })).unwrap();
         assert_eq!(a["file"], "My Workouts/AI Name.zwo");
         assert_eq!(a["duration"], 600);
@@ -905,7 +1044,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_bad_input() {
         let (d, _l) = fixture("wr3");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         assert!(matches!(t.call("add_workout", &json!({ "xml": "<nope" })), Err(CallError::Failed(_))));
         let big = format!("<workout_file><name>x</name>{}</workout_file>", " ".repeat(library::MAX_ZWO_BYTES as usize));
         assert!(matches!(t.call("add_workout", &json!({ "xml": big })), Err(CallError::Failed(ref m)) if m.contains("larger")));
@@ -916,7 +1055,7 @@ mod tests {
     #[test]
     fn set_next_workout_sets_and_clears() {
         let (d, _l) = fixture("wr4");
-        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true, edit: false });
         let r = t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         assert_eq!(r["nextWorkout"]["file"], F_A);
         assert!(r["nextWorkout"]["at"].as_str().unwrap().len() > 10);
@@ -935,7 +1074,7 @@ mod tests {
     #[test]
     fn add_workout_names_an_unnamed_workout() {
         let (d, l) = fixture("wr5");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         let xml = r#"<workout_file><name></name><workout><SteadyState Duration="600" Power="0.7"/></workout></workout_file>"#;
         let r = t.call("add_workout", &json!({ "xml": xml })).unwrap();
         assert_eq!(r["file"], "My Workouts/ai-workout.zwo");
@@ -948,7 +1087,7 @@ mod tests {
         let foreign = l.join("My Workouts/.AI Name.zwo.tmp");
         std::fs::create_dir_all(foreign.parent().unwrap()).unwrap();
         std::fs::write(&foreign, "other process").unwrap();
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         t.call("add_workout", &json!({ "xml": MINI })).unwrap();
         assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "other process");
         assert!(l.join("My Workouts/AI Name.zwo").is_file());
@@ -1000,7 +1139,7 @@ mod tests {
         let d = tmp("missing-data");
         failed(tools(d.clone()).call("get_rider_profile", &json!({})));
         failed(
-            Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true })
+            Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true, edit: false })
                 .call("set_next_workout", &json!({ "clear": true })),
         );
         assert!(!d.exists());
@@ -1055,7 +1194,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_workouts_nobody_can_ride() {
         let (d, l) = fixture("unrideable");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         for body in [
             "",
             "<workout></workout>",
@@ -1071,7 +1210,7 @@ mod tests {
     #[test]
     fn add_workout_rejects_hidden_folders() {
         let (d, l) = fixture("hidden");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         for folder in [".ai", "My Workouts/.drafts"] {
             failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder })));
         }
@@ -1081,7 +1220,7 @@ mod tests {
     #[test]
     fn add_workout_keeps_out_of_plans() {
         let (d, l) = fixture("into-plan");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         for folder in ["base-6wk", "base-6wk/"] {
             assert!(failed(t.call("add_workout", &json!({ "xml": MINI, "folder": folder }))).contains("plan"));
         }
@@ -1095,7 +1234,7 @@ mod tests {
     #[test]
     fn create_plan_publishes_a_plan_the_app_lists() {
         let (d, l) = fixture("plan-new");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         let out = t
             .call(
                 "create_plan",
@@ -1131,7 +1270,7 @@ mod tests {
     #[test]
     fn create_plan_writes_all_or_nothing_and_never_into_an_existing_folder() {
         let (d, l) = fixture("plan-bad");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         let two = [session(1, 1, "A"), session(2, 1, "B")];
         let mut bad = |args: Value| failed(t.call("create_plan", &args));
         assert!(bad(json!({ "name": "base-6wk", "workouts": two })).contains("already exists"));
@@ -1156,10 +1295,108 @@ mod tests {
         assert_eq!(names(&l.join("base-6wk")).len(), 2, "the existing plan is untouched");
     }
 
+    fn editor(data: PathBuf) -> Tools {
+        Tools::new(Context::new(data, None, None), Gate::Fixed { write: true, edit: true })
+    }
+
+    #[test]
+    fn edit_plan_keeps_progress_and_changes_what_is_next() {
+        let (d, l) = fixture("edit-progress");
+        write_zwo(&l.join("base-6wk/Week02_Day01_C.zwo"), "C", 1800, 0.7);
+        let mut t = editor(d);
+        let mut args = json!({ "plan": "Base 6wk", "dryRun": true, "changes": [
+            { "action": "move", "file": F_B, "week": 2, "day": 3 },
+            { "action": "add", "week": 1, "day": 4, "xml": MINI },
+        ] });
+        let preview = t.call("edit_plan", &args).unwrap();
+        assert_eq!(preview["saved"], false);
+        assert_eq!(
+            names(&l.join("base-6wk")),
+            ["Week01_Day01_A.zwo", "Week01_Day02_B.zwo", "Week02_Day01_C.zwo"],
+            "a preview saves nothing"
+        );
+        args["dryRun"] = json!(false);
+        let out = t.call("edit_plan", &args).unwrap();
+        assert_eq!((&out["saved"], &out["changed"], &out["schedule"]), (&json!(true), &preview["changed"], &preview["schedule"]));
+        assert_eq!(out["schedule"][0]["workouts"][0]["locked"], true);
+        assert_eq!(names(&l), ["Solo.zwo", "base-6wk"]);
+        let p = t.call("get_plan_progress", &json!({})).unwrap();
+        assert_eq!((p["done"].as_u64(), p["total"].as_u64()), (Some(1), Some(4)));
+        assert_eq!(p["next"]["file"], "base-6wk/Week01_Day04_AI Name.zwo");
+        // replaced and removed originals leave the plan
+        t.call(
+            "edit_plan",
+            &json!({ "plan": "base-6wk", "changes": [
+            { "action": "replace", "file": "base-6wk/Week02_Day01_C.zwo", "xml": MINI },
+            { "action": "remove", "file": "base-6wk/Week02_Day03_B.zwo" },
+        ] }),
+        )
+        .unwrap();
+        assert_eq!(names(&l.join("base-6wk")), ["Week01_Day01_A.zwo", "Week01_Day04_AI Name.zwo", "Week02_Day01_AI Name.zwo"]);
+    }
+
+    #[test]
+    fn edit_plan_refuses_what_it_must_not_touch() {
+        let (d, l) = fixture("edit-refuse");
+        write_zwo(&l.join("base-6wk/Week02_Day01_C.zwo"), "C", 1800, 0.7);
+        for f in ["Intervals/Week01_Day01_A.zwo", "My Workouts/Week01_Day01_A.zwo", "My Workouts/Week02_Day01_B.zwo"] {
+            write_zwo(&l.join(f), "X", 600, 0.7);
+        }
+        let mut t = editor(d.clone());
+        let mut bad = |plan: &str, change: Value| failed(t.call("edit_plan", &json!({ "plan": plan, "changes": [change] })));
+        let add = json!({ "action": "add", "week": 1, "day": 5, "xml": MINI });
+        assert!(bad("nope", add.clone()).contains("Unknown plan"));
+        assert!(bad("Intervals", add.clone()).contains("not a plan"));
+        assert!(bad("My Workouts", add.clone()).contains("not a plan"));
+        assert!(bad("base-6wk", json!({ "action": "remove", "file": F_A })).contains("can't be changed"));
+        assert!(bad("base-6wk", json!({ "action": "swap", "file": F_B })).starts_with("Change 1: `action`"));
+        assert!(bad("base-6wk", json!({ "action": "move", "file": F_B, "week": 1 })).contains("`day` is required"));
+        assert!(bad("base-6wk", json!({ "action": "remove", "file": F_B, "day": 3 })).contains("`day`"));
+        assert!(bad("base-6wk", json!({ "action": "replace", "file": F_B, "xml": "<workout_file/>" })).starts_with("Change 1:"));
+        assert!(bad("base-6wk", json!("move")).starts_with("Change 1:"));
+        edit_rider(&d, |p| p["plans"]["base-6wk"]["finishedAt"] = json!("2026-02-01T00:00:00Z"));
+        assert!(bad("base-6wk", add).contains("finished"));
+        assert_eq!(names(&l.join("base-6wk")).len(), 3);
+    }
+
+    #[test]
+    fn edit_plan_finds_the_exact_plan() {
+        let (d, l) = fixture("edit-lookup");
+        for dir in ["2024/Base", "2025/Base", "Base"] {
+            write_zwo(&l.join(dir).join("Week01_Day01_A.zwo"), "A", 600, 0.7);
+            write_zwo(&l.join(dir).join("Week02_Day01_B.zwo"), "B", 600, 0.7);
+        }
+        let mut t = editor(d);
+        let mut edit = |plan: &str| {
+            t.call(
+                "edit_plan",
+                &json!({ "plan": plan, "dryRun": true, "changes": [{ "action": "add", "week": 1, "day": 2, "xml": MINI }] }),
+            )
+        };
+        assert_eq!(edit("Base").unwrap()["plan"], "Base", "an id wins over a name");
+        let e = failed(edit("base"));
+        assert!(e.contains("2024/Base") && e.contains("2025/Base"), "{e}");
+        assert_eq!(edit("Base 6wk").map_err(|_| ()), Err(()), "one week only");
+    }
+
+    /// Plan files are shared by the riders of this computer.
+    #[test]
+    fn edit_plan_respects_other_riders() {
+        let (d, l) = fixture("edit-riders");
+        let path = d.join("state.json");
+        let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        doc["profiles"]["p_b"] =
+            json!({ "id": "p_b", "name": "Tom", "settings": {}, "plans": { "base-6wk": { "entries": { F_B: { "status": "skipped" } } } } });
+        std::fs::write(&path, doc.to_string()).unwrap();
+        write_zwo(&l.join("base-6wk/Week02_Day01_C.zwo"), "C", 1800, 0.7);
+        let change = json!({ "plan": "base-6wk", "changes": [{ "action": "move", "file": F_B, "week": 1, "day": 5 }] });
+        assert!(failed(editor(d).call("edit_plan", &change)).contains("can't be changed"));
+    }
+
     #[test]
     fn a_mistyped_call_keeps_the_queue() {
         let (d, _l) = fixture("mistyped");
-        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d, None, None), Gate::Fixed { write: true, edit: false });
         t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         for args in
             [json!({ "workout": F_B }), json!({}), json!({ "file": "" }), json!({ "file": F_B, "clear": true }), json!({ "clear": false })]
@@ -1173,7 +1410,7 @@ mod tests {
     #[test]
     fn queueing_does_not_make_the_whole_profile_newer() {
         let (d, _l) = fixture("queue-ts");
-        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true });
+        let mut t = Tools::new(Context::new(d.clone(), None, None), Gate::Fixed { write: true, edit: false });
         t.call("set_next_workout", &json!({ "file": F_A })).unwrap();
         assert_eq!(crate::state::Store::new(&d).active_profile()["updatedAt"], "2020-01-01T00:00:00Z");
     }
