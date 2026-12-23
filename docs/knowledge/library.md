@@ -12,9 +12,17 @@ Treat library files and paths as untrusted. Resolve UI paths through [library::i
 
 Preserve modification-time caching and check the 2 MiB ZWO limit before reading. The library may contain thousands of files. A linked directory can point back up the tree, so track resolved folders during traversal. A linked builder workout retains its `built` marker while `linked` restricts editing to a copy.
 
+### Watching the folder
+
+[watch.rs](../../src-tauri/src/watch.rs) watches the scanned root so files added by the MCP server, a file manager or a sync client appear without Rescan. Every `scan_library` call ensures the watch, so a new folder or rider is followed without separate wiring. The watcher only emits `library-changed` after 400 ms without changes; [the UI](../../ui/js/app.js) rescans through the mtime cache instead of the watcher passing file lists, so the scan stays the single source of truth. It ignores reads and hidden files and doesn't follow links, for the same loop reason as the scan.
+
+The UI updates the library data at once but redraws only where that is safe. During a ride it waits until the ride screen closes. In the builder or planner it skips the redraw to keep unsaved state. While a text field in the view has focus it skips the redraw too, and the next search keystroke draws the new data. Keep Rescan in Settings as the fallback for links, network drives and a folder that appears after launch.
+
 ### Plans and collections
 
 A folder needs multiple weeks for automatic plan classification. Some converters name every file with week one, even for unrelated workouts. Follow [isPlan](../../ui/js/views/parts.js) in the UI. Rider overrides take priority, followed by active or started plans, then the scanner's classification. Only show week and day labels where meaningful.
+
+A folder may hold a hidden `.zwotrainer.json` naming who made it. The scanner reports `{"source":"ai"}` as the plan's `source` and ignores anything else ([folder_source](../../src-tauri/src/library.rs)); the MCP server's `create_plan` writes it. Keep the mark in the folder: the plan builder's *Self-created* recipes live in the browser's storage, which another process cannot reach and another computer cannot see.
 
 [Sidebar groups](../../ui/js/views/library.js) start expanded. Keep collapsed state local to the session. Toggling a group preserves selection and results. Filter custom workouts by `built` independently of edit eligibility so mixed folders and plans stay visible.
 

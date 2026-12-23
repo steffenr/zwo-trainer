@@ -9,12 +9,39 @@
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub fn default_zwo_dir() -> String {
     dirs::download_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .map_or_else(|| "zwo".into(), |d| d.join("zwo").display().to_string())
+}
+
+/// The app's data directory without a running app: Tauri's `app_data_dir()` is the platform data
+/// dir plus the bundle identifier. Keep in sync with `identifier` in `tauri.conf.json`.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+pub const APP_IDENTIFIER: &str = "dev.steffenr.zwotrainer";
+
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_IDENTIFIER)
+}
+
+/// AI assistant (MCP) access, from the root `mcp` key of state.json. Machine-local like `updates`:
+/// the server runs on this computer, so the choice isn't synced. Off until the rider turns it on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct McpAccess {
+    /// Assistants may read the library, plans, profile and history.
+    pub enabled: bool,
+    /// They may also add workouts and queue the next one (only with `enabled`).
+    pub write: bool,
+}
+
+impl McpAccess {
+    pub fn from_doc(doc: &Value) -> Self {
+        let enabled = doc["mcp"]["enabled"].as_bool().unwrap_or(false);
+        Self { enabled, write: enabled && doc["mcp"]["write"].as_bool().unwrap_or(false) }
+    }
 }
 
 fn default_settings() -> Value {
@@ -46,6 +73,7 @@ fn default_profile(id: &str, name: &str) -> Value {
         "updatedAt": now_iso(),
         "settings": default_settings(),
         "activePlan": null,
+        "nextWorkout": null,
         "plans": {},
         "history": [],
         "tests": [],
@@ -204,9 +232,26 @@ impl Store {
         Ok(f(&self.load()?))
     }
 
+    /// The lock between processes: the app and the MCP server both rewrite the whole state.json.
+    /// `None` after two seconds, or where the filesystem has no locks.
+    fn process_lock(&self) -> Option<std::fs::File> {
+        std::fs::create_dir_all(&self.dir).ok()?;
+        let file = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(self.dir.join("state.lock")).ok()?;
+        let give_up = Instant::now() + Duration::from_secs(2);
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Some(file),
+                Err(std::fs::TryLockError::WouldBlock) if Instant::now() < give_up => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => return None,
+            }
+        }
+    }
+
     /// Run a read-modify-write on the document under the store lock.
     pub(crate) fn update<T>(&self, f: impl FnOnce(&mut Value) -> Result<T, String>) -> Result<T, String> {
         let _g = self.lock.lock().expect("store lock is never poisoned");
+        // Best effort: a stuck helper process must not keep the app from saving a ride.
+        let _p = self.process_lock();
         let mut doc = self.load()?;
         let out = f(&mut doc)?;
         // An Off → Automatic round trip must invalidate in-flight requests,
@@ -248,10 +293,86 @@ impl Store {
         doc["profiles"][a].clone()
     }
 
+    /// Load the document the app has saved, for the MCP server: missing or damaged data is an
+    /// error. Unlike `load`, this never creates, moves or writes a file.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    fn load_existing(&self) -> Result<Value, String> {
+        let path = self.state_path();
+        let bytes = std::fs::read(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                format!("No zwoTrainer data in {}. Start zwoTrainer once or check --data-dir.", self.dir.display())
+            }
+            _ => format!("Couldn't read {}: {e}", path.display()),
+        })?;
+        let raw: Value =
+            serde_json::from_slice(&bytes).map_err(|_| format!("{} is damaged. Start zwoTrainer to repair it.", path.display()))?;
+        if !raw["profiles"].as_object().is_some_and(|p| !p.is_empty()) && !raw["settings"].is_object() {
+            return Err(format!("No rider in {}. Start zwoTrainer once.", path.display()));
+        }
+        Ok(Self::build(raw).0)
+    }
+
+    /// The id of a rider by id (exact) or name (case-insensitive, oldest rider first); `None` is
+    /// the active rider.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    fn find_profile(doc: &Value, id_or_name: Option<&str>) -> Result<String, String> {
+        let Some(wanted) = id_or_name else { return Ok(doc["activeProfile"].as_str().unwrap_or_default().to_string()) };
+        let profiles = doc["profiles"].as_object().expect("profiles is an object");
+        if profiles.contains_key(wanted) {
+            return Ok(wanted.to_string());
+        }
+        // Oldest first, so a name two riders share resolves to the same rider every time.
+        let mut all: Vec<(&String, &Value)> = profiles.iter().collect();
+        all.sort_by(|a, b| a.1["createdAt"].as_str().cmp(&b.1["createdAt"].as_str()));
+        let lower = wanted.to_lowercase();
+        all.iter().find(|(_, p)| p["name"].as_str().is_some_and(|n| n.to_lowercase() == lower)).map(|(id, _)| (*id).clone()).ok_or_else(
+            || {
+                let mut names: Vec<&str> = all.iter().filter_map(|(_, p)| p["name"].as_str()).collect();
+                names.sort_unstable();
+                format!("Unknown rider: {wanted}. Available: {}", names.join(", "))
+            },
+        )
+    }
+
+    /// A saved rider (see `find_profile`), read without writing anything.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub fn profile(&self, id_or_name: Option<&str>) -> Result<Value, String> {
+        let doc = self.load_existing()?;
+        Ok(doc["profiles"][Self::find_profile(&doc, id_or_name)?].clone())
+    }
+
+    /// Change a saved rider from another process than the app. Fails rather than write without
+    /// the lock: the app may be saving a ride.
+    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
+    pub fn update_existing(&self, id_or_name: Option<&str>, f: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        self.load_existing()?; // before the lock file creates the folder
+        let _p = self.process_lock().ok_or("zwoTrainer's data is in use. Try again.")?;
+        let mut doc = self.load_existing()?;
+        let id = Self::find_profile(&doc, id_or_name)?;
+        f(&mut doc["profiles"][&id]);
+        self.save(&doc)
+    }
+
     /// Automatic updates are on unless the rider turned them off: the root `updates` key is
     /// machine-local, so it is not part of the profile summary `app_state()` returns.
     pub fn auto_update(&self) -> bool {
         self.read(|doc| doc["updates"]["auto"].as_bool().unwrap_or(true)).unwrap_or(true)
+    }
+
+    /// What AI assistants may do (Settings → App). Read without writing, so the MCP server can call
+    /// it; missing or unreadable data means no access.
+    pub fn mcp_access(&self) -> McpAccess {
+        let _g = self.lock.lock().expect("store lock is never poisoned");
+        self.load_existing().map(|doc| McpAccess::from_doc(&doc)).unwrap_or_default()
+    }
+
+    /// Change the AI assistant access; writes need access, so turning access off also turns them off.
+    pub fn set_mcp_access(&self, enabled: bool, write: bool) -> Result<McpAccess, String> {
+        self.update(|doc| {
+            doc["mcp"] = json!({ "enabled": enabled, "write": enabled && write });
+            Ok(McpAccess::from_doc(doc))
+        })
     }
 
     /// Id of the active rider, read without cloning the whole profile (history, plans, tests).
@@ -512,7 +633,8 @@ pub(crate) fn write_json(path: &Path, v: &Value, private: bool) -> Result<(), St
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let tmp = path.with_extension("json.tmp");
+    // Per process: the app and the MCP server must not write into each other's file.
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
     let bytes = serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
@@ -589,6 +711,76 @@ mod tests {
         assert_eq!(a["profiles"].as_array().unwrap().len(), 1);
         assert_eq!(a["profile"]["settings"]["ftp"], 250);
         assert_eq!(a["profile"]["settings"]["mode"], "plans");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn update_waits_for_another_process() {
+        let dir = tmp("two-processes");
+        let app = Store::new(&dir);
+        let id = app.active_id();
+        // The other process: holds the lock, has read the document and saves a ride.
+        let lock = std::fs::File::create(dir.join("state.lock")).unwrap();
+        lock.lock().unwrap();
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+        let writer = std::thread::spawn(move || app.set_setting("ftp", json!(300)));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        doc["profiles"][&id]["history"] = json!([{ "at": "2026-01-01T00:00:00Z" }]);
+        std::fs::write(dir.join("state.json"), doc.to_string()).unwrap();
+        lock.unlock().unwrap();
+        writer.join().unwrap().unwrap();
+
+        let p = Store::new(&dir).active_profile();
+        assert_eq!(p["settings"]["ftp"], 300, "our change");
+        assert_eq!(p["history"].as_array().unwrap().len(), 1, "their ride");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saving_leaves_another_process_tmp_alone() {
+        let dir = tmp("foreign-tmp");
+        let s = Store::new(&dir);
+        s.app_state();
+        std::fs::write(dir.join("state.json.tmp"), "half written").unwrap();
+        s.set_setting("ftp", json!(300)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("state.json.tmp")).unwrap(), "half written");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn data_dir_ends_with_identifier() {
+        assert!(default_data_dir().ends_with(APP_IDENTIFIER));
+    }
+
+    #[test]
+    fn profile_by_id_and_name() {
+        let dir = tmp("profile-lookup");
+        let s = Store::new(&dir);
+        let a = s.app_state();
+        let id = a["activeProfile"].as_str().unwrap().to_string();
+        let name = a["profile"]["name"].as_str().unwrap().to_string();
+        assert_eq!(s.profile(Some(&id)).unwrap()["id"], id.as_str());
+        assert_eq!(s.profile(Some(&name)).unwrap()["id"], id.as_str());
+        let err = s.profile(Some("nobody")).unwrap_err();
+        assert!(err.contains("nobody"), "{err}");
+        assert!(err.contains("Available: Rider 1"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_names_prefer_the_oldest_rider() {
+        let dir = tmp("dup-names");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"version":2,"activeProfile":"p_a","profiles":{
+                "p_a":{"id":"p_a","name":"Lena","createdAt":"2026-02-01T00:00:00Z","settings":{}},
+                "p_b":{"id":"p_b","name":"Lena","createdAt":"2026-01-01T00:00:00Z","settings":{}}}}"#,
+        )
+        .unwrap();
+        let s = Store::new(&dir);
+        assert_eq!(s.profile(Some("Lena")).unwrap()["id"], "p_b");
+        assert_eq!(s.profile(Some("p_a")).unwrap()["id"], "p_a");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -789,6 +981,23 @@ mod tests {
         })
         .unwrap();
         assert!(!s.auto_update());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// AI assistant access is off without data or the key, and writes never outlive access.
+    #[test]
+    fn mcp_access_is_off_by_default_and_writes_need_access() {
+        let dir = tmp("mcp-access");
+        let s = Store::new(&dir);
+        assert_eq!(s.mcp_access(), McpAccess::default(), "no state.json: no access");
+        assert!(!dir.join("state.json").exists(), "reading access creates no data");
+        s.save_profile(s.active_profile()).unwrap();
+        assert_eq!(s.mcp_access(), McpAccess::default(), "older state.json without the key: no access");
+        assert_eq!(s.set_mcp_access(true, true).unwrap(), McpAccess { enabled: true, write: true });
+        assert_eq!(s.mcp_access(), McpAccess { enabled: true, write: true });
+        assert_eq!(s.set_mcp_access(false, true).unwrap(), McpAccess::default(), "turning access off turns writes off");
+        let raw = json!({ "mcp": { "enabled": false, "write": true } });
+        assert_eq!(McpAccess::from_doc(&raw), McpAccess::default(), "a hand-edited write flag needs access too");
         let _ = std::fs::remove_dir_all(dir);
     }
 

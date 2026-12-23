@@ -51,6 +51,7 @@ Report passed checks and any gaps in the PR.
 | Control trainer resistance | [Ride targets](docs/knowledge/ride.md#trainer-control) · [FTMS](docs/knowledge/devices.md#ftms-control) |
 | Connect sensors or controllers | [Devices](docs/knowledge/devices.md) |
 | Change profiles, sync, FIT or uploads | [Profiles](docs/knowledge/data.md) · [Sync](docs/knowledge/data.md#sync) · [FIT](docs/knowledge/data.md#fit-files) · [Uploads](docs/knowledge/data.md#integrations) |
+| Change the MCP server for AI assistants | [MCP](docs/knowledge/mcp.md) |
 | Prepare commits or PRs | [Contributing](docs/knowledge/contributing.md) |
 | Release or update the app | [Releasing](docs-site/development/releasing.md) |
 | Update the website | [Writing docs](docs-site/development/docs.md) · [Screenshots](docs-site/development/screenshots.md) |

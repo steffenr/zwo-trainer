@@ -50,4 +50,5 @@ Settings belong to the current rider unless marked *this computer*.
 | **Workouts folder** | *Change…* and *Rescan* (*this computer*) |
 | **Devices** | paired trainer, heart rate and controllers (*this computer*) |
 | **Updates** | *Check for updates automatically*, *Check now* (*this computer*) |
+| **AI assistants** | let an AI assistant read your training data, and optionally add workouts and queue the next one; *Copy setup* for its configuration. Off by default, applies at once (*this computer*). See [AI assistants (MCP)](/connections/mcp). |
 | **About** | version, licence, website, source code, third-party licences, Buy Me a Coffee |

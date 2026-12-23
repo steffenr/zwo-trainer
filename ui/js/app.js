@@ -18,7 +18,7 @@
 // imports them. That is safe because no module calls into another while it is evaluated; boot() runs last,
 // when every module has been evaluated.
 import { motionOK } from './render.js';
-import { bindNative, invoke } from './ble.js';
+import { bindNative, invoke, listen } from './ble.js';
 import { t, setLocale, systemLocale, coerceLocale, translateDom } from './i18n/index.js';
 import { html, tHtml, mount } from './html.js';
 import {
@@ -94,6 +94,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   if (profiles.length > 1 && !params.get('profile')) await whoIsRiding();
   await loadLibrary();
+  await listen('library-changed', onLibraryChanged).catch(() => {});
   refreshServices();
   autoConnect();
   watchPhotos();
@@ -123,6 +124,20 @@ async function loadLibrary({ redraw = true } = {}) {
   setLibrary(scanned);
   indexLibrary();
   if (redraw) route();
+}
+
+let libraryStale = false;    // the folder changed during a ride: rescan when the ride screen closes
+/** Files changed in the workouts folder (watch.rs emits library-changed). Rescan, then redraw in place,
+ *  except during a ride (afterRoute catches up when it ends), in the builder or planner (their screens
+ *  hold unsaved state) or while typing in the view (search keeps its focus and redraws with new data). */
+async function onLibraryChanged() {
+  if (document.body.classList.contains('riding')) { libraryStale = true; return; }
+  libraryStale = false;
+  await loadLibrary({ redraw: false });
+  const view = location.hash.replace(/^#\/?/, '').split('/')[0];
+  const typing = $('#view').contains(document.activeElement) && document.activeElement.matches('input, textarea, select, [contenteditable]');
+  if (document.body.classList.contains('riding') || view === 'builder' || view === 'planner' || typing) return;
+  refreshView();
 }
 
 /** Ask Rust for a folder. A builder can keep its current screen while saving. */
@@ -220,7 +235,8 @@ function route() {
 /** Micro animations after a render: the view fades in when it changed, progress bars glide to new values. */
 function afterRoute() {
   if (!state || document.body.classList.contains('riding')) return;
-  const key = `${mode()}|${location.hash.replace(/^#\/?/, '')}`;
+  if (libraryStale) onLibraryChanged();
+  const key =`${mode()}|${location.hash.replace(/^#\/?/, '')}`;
   if (lastView !== null && key !== lastView && motionOK()) restartAnim($('#view'), 'view-in');
   lastView = key;
   const seen = {};

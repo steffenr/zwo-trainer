@@ -23,7 +23,7 @@ import { badge } from '../components/indicators.js';
 import { segCtl, selectSeg } from '../components/buttons.js';
 import {
   OS, $, $$, setText, setAttr, setHtml, SPEED, state, fresh, trainer, ctrls,
-  shifting, bounds, ftp, maxHr, weight, planById, workoutInfo, ride, setRide, pointerFocused, restartAnim,
+  shifting, bounds, ftp, maxHr, weight, planById, workoutInfo, clearQueue, ride, setRide, pointerFocused, restartAnim,
   modal, confirmDialog, choiceDialog, announce, toast, rovingKey,
 } from '../core.js';
 import { api, route } from '../app.js';
@@ -60,10 +60,10 @@ async function startRide(file, planId, savedWorkout) {
         if (!await confirmDialog(t('builtinRampQ'), `${t('builtinRampText', { title: info.title, name: p.name })}${planId ? ` ${t('countsForPlan')}` : ''}`, t('startName', { name: p.name }))) return;
         return openTest(p, file, planId);
       }
-      setRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
+      openRide(new Ride(prepareTestWorkout(workout), file, planId, { generic: true }));
       return;
     }
-    setRide(new Ride(workout, file, planId, null, info));
+    openRide(new Ride(workout, file, planId, null, info));
   } finally {
     starting = false;
   }
@@ -76,7 +76,13 @@ function startTest(id, file = `test:${id}`, planId = null) {
 
 /** Open a test ride; the callers have already checked that none is open or loading. */
 function openTest(p, file, planId) {
-  setRide(new Ride(p.build(ftp()), file, planId, { protocol: p }));
+  openRide(new Ride(p.build(ftp()), file, planId, { protocol: p }));
+}
+
+/** Every start ends here once the ride is on screen: only now is a queued workout used up. */
+function openRide(opened) {
+  setRide(opened);
+  if (state.nextWorkout?.file === opened.file) { clearQueue(); api.saveState(); }
 }
 
 const SEG_KIND = { steady: 'kindSteady', warmup: 'segWarmup', cooldown: 'segCooldown', ramp: 'segRamp', on: 'kindOn', off: 'kindOff', freeride: 'freeRide', maxeffort: 'maxEffort' };

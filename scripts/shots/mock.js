@@ -2,7 +2,7 @@
 // Injected with page.addInitScript(tauriMock, data) before the app loads, so it must be self-contained:
 // no imports, no closures over module variables. Never part of ui/ or the app bundle.
 //
-// data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower }
+// data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower, mcp? }
 // window.__shots: emit(event, payload) to fake Rust events, ride (virtual rider: target, free watts),
 // calls[] / unknown[] for debugging. Saved devices auto-connect as in the app, no ?sim=1 needed.
 export function tauriMock(data) {
@@ -29,6 +29,10 @@ export function tauriMock(data) {
   const recording = new Map();
   const appState = () => ({ profiles: profiles.map(({ id, name }) => ({ id, name })), profile: structuredClone(profile), sync: data.sync });
   const now = () => new Date().toISOString();
+  // AI assistants (Settings → App): off like a fresh install unless data.mcp says otherwise
+  data.mcp ||= { enabled: false, write: false };
+  const MCP_CMD = '/Applications/zwoTrainer.app/Contents/MacOS/zwotrainer';
+  const mcpConfig = () => JSON.stringify({ mcpServers: { zwotrainer: { command: MCP_CMD, args: ['mcp'] } } }, null, 2);
 
   // ---- virtual devices: what Rust + a real trainer would do (connect, ERG targets, sensor and battery events)
   // The rider holds the ERG target (±2 %); in free ride / all-out efforts it rides `ride.free` watts (shots
@@ -212,6 +216,8 @@ export function tauriMock(data) {
     },
     services_status: () => data.services,
     update_status: () => ({ auto: true, available: true }),
+    mcp_status: () => ({ available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }),
+    mcp_prefs: ({ enabled, write }) => { data.mcp = { enabled, write: enabled && write }; return { available: true, ...data.mcp, command: MCP_CMD, config: mcpConfig() }; },
     update_check: () => null,
     begin_activity_image: ({ riderId, rideId }) => {
       if (riderId !== profile.id || !profile.history.some(h => h.rideId === rideId)) throw Error('Unknown ride');

@@ -51,6 +51,20 @@ export default [
   // ---------------------------------------------------------------- screens (1600 × 1000 frames)
   { name: 'home', about: 'Plans home: active plan, up next, plan cards', async run(s) { await s.open(); } },
   {
+    name: 'home-queued', about: 'Home with a queued workout',
+    rider: (p) => { p.nextWorkout = { file: SSS, at: '2026-10-19T13:30:00+02:00' }; },
+    async run(s) { await s.open(); },
+  },
+  {
+    name: 'home-ai', about: 'Plan cards on Home: an AI-generated plan (create_plan over MCP) and the plan filter',
+    viewport: [1200, 900], scale: 2,
+    library: (lib) => { lib.plans.find((p) => p.name.startsWith('Climb Prep')).source = 'ai'; },
+    async run(s) {
+      await s.open();
+      return '.section:has(#plan-grid)';
+    },
+  },
+  {
     name: 'planner', about: 'Offline plan preview with indoor and outdoor load, recovery weeks and workout profiles',
     async run(s) {
       await s.open('#/planner');

@@ -8,6 +8,8 @@ mod builder;
 mod fit;
 mod garmin;
 mod library;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 mod obc;
 mod plan;
 mod publish;
@@ -17,6 +19,7 @@ mod shifter;
 mod state;
 mod sync;
 mod updater;
+mod watch;
 mod zwo;
 
 use serde_json::{json, Value};
@@ -30,6 +33,7 @@ use tauri_plugin_opener::OpenerExt;
 struct App {
     store: Arc<state::Store>,
     cache: Arc<library::Cache>,
+    watch: Arc<watch::LibraryWatch>,
     ble: Arc<ble::Ble>,
     shifters: Arc<shifter::Controllers>,
     awake: Mutex<Option<std::process::Child>>,
@@ -104,6 +108,44 @@ fn update_status(handle: tauri::AppHandle, app: State<'_, App>) -> Value {
     json!({ "auto": app.store.auto_update(), "available": updater::configured(&handle) })
 }
 
+// ---------------------------------------------------------------- AI assistants (MCP)
+
+/// The program an MCP client starts: this executable, or the AppImage around it (the executable
+/// itself lives in a temporary mount whose path changes on every start).
+fn mcp_program() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok())
+}
+
+/// Access ({ enabled, write }), whether this build serves MCP, and the client configuration to copy.
+fn mcp_status_of(access: state::McpAccess) -> Value {
+    let program = mcp_program().map(|p| p.display().to_string());
+    let config = program.as_ref().map(|command| {
+        let doc = json!({ "mcpServers": { "zwotrainer": { "command": command, "args": ["mcp"] } } });
+        serde_json::to_string_pretty(&doc).unwrap_or_default()
+    });
+    json!({
+        "available": cfg!(feature = "mcp") && program.is_some(),
+        "enabled": access.enabled,
+        "write": access.write,
+        "command": program,
+        "config": config,
+    })
+}
+
+#[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
+fn mcp_status(app: State<'_, App>) -> Value {
+    mcp_status_of(app.store.mcp_access())
+}
+
+/// Machine-local like the update preference; stays out of profile sync. The MCP server reads it
+/// on every request, so a change applies without restarting anything.
+#[tauri::command]
+#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
+fn mcp_prefs(app: State<'_, App>, enabled: bool, write: bool) -> Res<Value> {
+    Ok(mcp_status_of(app.store.set_mcp_access(enabled, write)?))
+}
+
 // ---------------------------------------------------------------- profile sync
 
 #[tauri::command]
@@ -165,11 +207,20 @@ fn switch_profile(app: State<'_, App>, id: String) -> Res<Value> {
 // ---------------------------------------------------------------- library
 
 /// Scanning reads up to thousands of files: on a blocking thread, never on an async worker
-/// (Bluetooth events and other commands run there).
+/// (Bluetooth events and other commands run there). Every scan also makes sure the scanned folder
+/// is watched (watch.rs), so a newly picked folder or rider is followed and outside changes emit
+/// `library-changed`.
 #[tauri::command]
-async fn scan_library(app: State<'_, App>) -> Res<library::Library> {
-    let (root, cache) = (app.store.zwo_dir(), app.cache.clone());
-    tokio::task::spawn_blocking(move || cache.scan(&root)).await.map_err(|e| e.to_string())
+async fn scan_library(handle: tauri::AppHandle, app: State<'_, App>) -> Res<library::Library> {
+    let (root, cache, watch) = (app.store.zwo_dir(), app.cache.clone(), app.watch.clone());
+    tokio::task::spawn_blocking(move || {
+        watch.ensure(&root, move || {
+            let _ = handle.emit("library-changed", ());
+        });
+        cache.scan(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1001,6 +1052,7 @@ pub fn run() {
             app.manage(App {
                 store: Arc::new(state::Store::new(&data_dir)),
                 cache: Arc::new(library::Cache::default()),
+                watch: Arc::new(watch::LibraryWatch::default()),
                 shifters: shifter::Controllers::new(app.handle().clone(), ble.clone()),
                 ble,
                 awake: Mutex::new(None),
@@ -1092,6 +1144,8 @@ pub fn run() {
             update_install,
             update_prefs,
             update_status,
+            mcp_status,
+            mcp_prefs,
         ])
         .build(tauri::generate_context!())
         .expect("error while building zwoTrainer")
@@ -1109,6 +1163,19 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The configuration to copy starts this executable with `mcp`, as valid JSON (Windows paths
+    /// with backslashes included).
+    #[test]
+    fn mcp_setup_starts_this_program() {
+        let s = mcp_status_of(state::McpAccess { enabled: true, write: false });
+        assert_eq!((s["available"].as_bool(), s["enabled"].as_bool(), s["write"].as_bool()), (Some(true), Some(true), Some(false)));
+        let config: Value = serde_json::from_str(s["config"].as_str().unwrap()).unwrap();
+        let server = &config["mcpServers"]["zwotrainer"];
+        assert_eq!(server["args"], json!(["mcp"]));
+        assert_eq!(server["command"], s["command"]);
+        assert!(Path::new(server["command"].as_str().unwrap()).is_absolute());
+    }
 
     #[test]
     fn ride_files_stay_in_the_activities_folder() {

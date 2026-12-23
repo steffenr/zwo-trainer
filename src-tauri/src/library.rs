@@ -45,7 +45,23 @@ pub struct Plan {
     /// Markdown description from `<folder>.md` (or README.md / the only .md in the folder).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Who made the folder, from its `FOLDER_META` file: "ai" for a plan the MCP server's
+    /// create_plan wrote. Unset for everything else, including the plan builder's own plans,
+    /// whose recipes live in the UI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'static str>,
     pub workouts: Vec<WorkoutInfo>,
+}
+
+/// Hidden file in a folder that records who made it, e.g. `{"source":"ai"}`. Hidden, so the
+/// scan, the folder watch and most file managers skip it; it travels with the folder.
+pub const FOLDER_META: &str = ".zwotrainer.json";
+
+/// The folder's recorded maker, if `FOLDER_META` names a known one. Anything else reads as none.
+fn folder_source(dir: &Path) -> Option<&'static str> {
+    let text = read_capped(&dir.join(FOLDER_META), 4096)?;
+    let meta: serde_json::Value = serde_json::from_str(&text).ok()?;
+    (meta["source"] == "ai").then_some("ai")
 }
 
 /// Plan vs. collection: a schedule needs at least two different weeks.
@@ -234,7 +250,7 @@ pub fn inside_root(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(root.join(p))
 }
 
-fn rel_string(p: &Path) -> String {
+pub(crate) fn rel_string(p: &Path) -> String {
     p.components().filter_map(|c| c.as_os_str().to_str()).collect::<Vec<_>>().join("/")
 }
 
@@ -286,6 +302,11 @@ impl Cache {
                 }
             }
         }
+        self.read(root)
+    }
+
+    /// `scan` without restoring recovery files: another process may need them for a save in progress.
+    pub fn read(&self, root: &Path) -> Library {
         let mut plans = vec![];
         let mut singles = vec![];
         self.walk(root, Path::new(""), false, &mut plans, &mut singles, &mut HashSet::new());
@@ -371,6 +392,7 @@ impl Cache {
                 duration: workouts.iter().map(|w| w.duration).sum(),
                 kind,
                 description,
+                source: folder_source(abs),
                 workouts,
             });
         }
@@ -495,6 +517,19 @@ mod tests {
         assert_eq!(lib.singles.len(), 1, "linked file");
         assert!(load(&root, "Base Plan/Week01_Day01.zwo").is_ok(), "loads through the link");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn folder_source_reads_only_a_known_maker() {
+        let dir = std::env::temp_dir().join(format!("zt-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(folder_source(&dir), None, "no file");
+        for (text, want) in [(r#"{"source":"ai"}"#, Some("ai")), (r#"{"source":"me"}"#, None), ("{broken", None), ("[]", None)] {
+            std::fs::write(dir.join(FOLDER_META), text).unwrap();
+            assert_eq!(folder_source(&dir), want, "{text}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
