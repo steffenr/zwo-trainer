@@ -8,9 +8,10 @@ It is built into the app. Your assistant starts it in the background with `zwotr
 
 1. In zwoTrainer, open **Settings → App → AI assistants** and tick **Allow AI assistants to read my training data**.
 2. To let the assistant add workouts and queue the next session, also tick **Also allow them to add workouts and queue the next one**.
-3. Click **Copy setup** and paste it into your assistant's MCP configuration (for Claude Desktop: *Settings → Developer → Edit Config*). Restart the assistant once so it picks the server up.
+3. To let it also rearrange plans you already have, tick **Also allow them to change existing plans**.
+4. Click **Copy setup** and paste it into your assistant's MCP configuration (for Claude Desktop: *Settings → Developer → Edit Config*). Restart the assistant once so it picks the server up.
 
-Both boxes apply at once, without restarting zwoTrainer or the assistant: the server checks them on every request. Untick the first and a connected assistant loses access with its next request. Both are off on a new install, belong to this computer and aren't synced.
+The boxes apply at once, without restarting zwoTrainer or the assistant: the server checks them on every request. Untick the first and a connected assistant loses access with its next request. All are off on a new install, belong to this computer and aren't synced.
 
 **Copy setup** fills in where zwoTrainer is installed. On macOS it looks like this:
 
@@ -41,7 +42,7 @@ Options, added after `mcp` in `args`:
 | `--workouts-dir <folder>` | Workouts folder (default: the rider's folder from Settings) |
 | `--data-dir <folder>` | zwoTrainer data folder (default: the app's own data folder) |
 
-`--allow-write` from earlier versions is still accepted but no longer needed: the second box in Settings decides.
+`--allow-write` from earlier versions is still accepted but no longer needed: the boxes in Settings decide.
 
 ## Tools
 
@@ -69,6 +70,21 @@ A workout saved with `add_workout` or a plan saved with `create_plan` shows up i
 
 <Shot name="home-ai" card alt="Plan cards on Home: Climb Prep 4wk with the AI-generated badge next to the active plan, and the plan filter with All plans selected" />
 
+## Changing a plan
+
+With **Also allow them to change existing plans** ticked, the assistant also gets `edit_plan`. It can move workouts to another week or day, replace them, add new ones and remove some, for example to spread hard days or fit in a recovery week. Ask it for a preview first: with `dryRun` it shows the new schedule and the TSS per week without saving.
+
+- **Your progress stays.** Workouts that a rider on this computer has completed, skipped or ridden can't be changed. Neither can favorites or the queued workout. Finished plans can't be changed at all.
+- **All or nothing.** If one change isn't possible, the plan stays as it was.
+- **You can go back.** Replaced and removed workouts go to the Trash, in a folder named after the plan. To restore one, drag it from there into the plan's folder. Network drives may have no Trash; keep a copy of the plan if your workouts are on one.
+- Every moved or added workout needs a day of its own, and no week may end up empty.
+
+Don't let the assistant save changes to a plan while you ride one of its workouts.
+
+If you use several computers, sync them before a change, so progress from the others counts too. Sync covers progress but not workout files: afterwards, copy the plan's folder to the other computers, unless they share the workouts folder. Otherwise progress can land on the wrong workout.
+
+If the computer or the assistant stops in the middle of a change, workouts can be left in a hidden folder starting with `.edit-` in your workouts folder. Move them back into the plan by hand.
+
 ## Queued workout
 
 The queued workout appears on Home above your plan:
@@ -81,5 +97,5 @@ Start it from there, preview it, or remove it with ✕. Once its ride opens, the
 
 - The server only reads your local files and talks to the assistant you started. Nothing is sent anywhere else, and `secrets.json` is never read.
 - The assistant sees your ride numbers, but not where ride files are stored or your upload records. If it runs in the cloud, what it reads is sent to its provider.
-- Nothing is served until you allow it in Settings. `add_workout`, `set_next_workout` and `create_plan` only work while the second box is ticked; without it, the server changes nothing on your computer.
-- Use `set_next_workout` while zwoTrainer is closed: the running app keeps the profile in memory and would overwrite the change. `add_workout` and `create_plan` are safe while the app runs - new workouts and plans show up within a second.
+- Nothing is served until you allow it in Settings. `add_workout`, `set_next_workout` and `create_plan` only work while the second box is ticked, and `edit_plan` only with the third; without them, the server changes nothing on your computer.
+- Use `set_next_workout` while zwoTrainer is closed: the running app keeps the profile in memory and would overwrite the change. `add_workout`, `create_plan` and `edit_plan` are safe while the app runs, except `edit_plan` during a ride - changes show up within a second.
