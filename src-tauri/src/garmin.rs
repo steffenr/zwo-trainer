@@ -517,7 +517,8 @@ impl<'a> Session<'a> {
         start: Option<i64>,
     ) -> Result<Value, String> {
         let dir = store.activities_dir(&self.profile);
-        if dir.is_symlink() || Path::new(source).is_symlink() {
+        // The folder itself may be a link (see save_fit). The files in it may not.
+        if Path::new(source).is_symlink() {
             return Err("Invalid ride file".into());
         }
         let src = crate::in_activities(&dir, Path::new(source))?;

@@ -426,7 +426,9 @@ fn save_fit(store: &state::Store, ride: &fit::Ride) -> Res<Value> {
     // Serialize stem allocation with concurrent recordings and profile deletion.
     store.read(|doc| {
         let profile = doc["activeProfile"].as_str().ok_or("Unknown rider")?;
-        let dir = store.checked_activities_dir(profile)?;
+        // Follow a folder that the rider moved and linked back: losing the recording is worse.
+        // Images stay strict (`checked_activities_dir`).
+        let dir = store.activities_dir(profile);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let start = state::iso_from_unix(ride.samples[0].wall / 1000);
         let base = format!("{}_{}", start[..16].replace([':', 'T'], "-"), safe_name(&ride.name));
@@ -1193,6 +1195,30 @@ mod tests {
         assert!(in_activities(&dir, &dir.join("sub/deep.fit")).is_err(), "only the folder itself");
         assert!(in_activities(&dir, &dir.join("missing.fit")).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rides_are_saved_through_a_linked_activities_folder() {
+        let root = std::env::temp_dir().join(format!("zt-linked-{}", uuid::Uuid::new_v4()));
+        let store = state::Store::new(&root);
+        let dir = store.activities_dir(&store.active_id());
+        std::fs::create_dir_all(&dir).unwrap();
+        let ride: fit::Ride = serde_json::from_value(json!({"name":"Hill","samples":[{"wall":1767225600000_i64}]})).unwrap();
+        // Riders move the whole folder or one rider's folder to another drive and link it back.
+        for link in [dir.clone(), root.join("activities")] {
+            let moved = root.join("other-drive");
+            std::fs::rename(&link, &moved).unwrap();
+            std::os::unix::fs::symlink(&moved, &link).unwrap();
+            let saved = save_fit(&store, &ride).unwrap();
+            for key in ["path", "garminPath"] {
+                let file = PathBuf::from(saved[key].as_str().unwrap());
+                assert!(file.starts_with(&dir) && file.canonicalize().unwrap().starts_with(moved.canonicalize().unwrap()));
+            }
+            std::fs::remove_file(&link).unwrap();
+            std::fs::rename(&moved, &link).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

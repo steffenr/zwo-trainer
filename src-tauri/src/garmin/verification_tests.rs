@@ -122,6 +122,23 @@ async fn direct_import_retains_activity_and_ownership_when_rename_fails() {
     assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_rider_folder_still_uploads_the_fit() {
+    let fixture = Fixture::new(vec![
+        (201, json!({"detailedImportResult":{"owner":99,"successes":[{"internalId":21}],"failures":[]}})),
+        (200, json!({"profileId":99})),
+        (200, Value::Null),
+    ]);
+    let folder = fixture.store.activities_dir(&fixture.store.active_id());
+    let moved = fixture.dir.join("other-drive");
+    std::fs::rename(&folder, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &folder).unwrap();
+    let result = fixture.upload().await;
+    assert_eq!((&result["importStatus"], &result["activityId"]), (&json!("direct"), &json!(21)));
+    assert_eq!(*fixture.calls.lock().unwrap(), [UPLOAD, ACCOUNT, RENAME]);
+}
+
 #[tokio::test]
 async fn duplicate_needs_prior_local_upload_for_this_ride_account_and_activity() {
     let duplicate =

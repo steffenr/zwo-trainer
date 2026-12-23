@@ -33,7 +33,7 @@ Validate associations and confirmed receipts on both sides of sync. Keep PNG pat
 
 ### FIT files
 
-[Ride summaries](../../ui/js/ride/summary.js) store the workout, plan, timestamps, statistics, FIT path and upload outcomes in history. Relocate paths to the receiving machine. Only copy missing FIT files atomically. Check the 100 MiB limit and `.FIT` header at bytes 8–11 before importing from a shared folder. Validate activity paths in [Rust commands](../../src-tauri/src/lib.rs) before export or upload.
+[Ride summaries](../../ui/js/ride/summary.js) store the workout, plan, timestamps, statistics, FIT path and upload outcomes in history. Relocate paths to the receiving machine. Only copy missing FIT files atomically. Check the 100 MiB limit and `.FIT` header at bytes 8–11 before importing from a shared folder. Validate activity paths in [Rust commands](../../src-tauri/src/lib.rs) before export or upload. Save and upload FIT files through an activities folder that the rider moved and linked back, because a rejected save loses the recording. Workout images and Garmin photo records reject linked folders.
 
 Preserve both [FIT encodings](../../src-tauri/src/fit.rs), CRC and local message definitions. The Garmin variant identifies as an Edge 500. Store the workout name within 63 bytes. Above 100 steps retain only the name. Power targets use watts plus 1,000.
 
