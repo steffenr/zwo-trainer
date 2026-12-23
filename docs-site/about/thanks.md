@@ -4,7 +4,7 @@ zwoTrainer is a spare-time project by [SteffenR](https://github.com/steffenr). T
 
 | Who | Contributed |
 |---|---|
-| [Johannes Wenninger](https://github.com/johannesWen) | the offline **workout builder** and **plan builder**: generator, chart editing, groups and messages, drafts, safe saving and recovery, scheduled FTP tests |
+| [Johannes Wenninger](https://github.com/johannesWen) | the offline **workout builder** and **plan builder**: generator, chart editing, groups and messages, drafts, safe saving and recovery, scheduled FTP tests; **workout images**: saved as PNG after a ride and attached to Garmin Connect |
 | [Jonas Acker](https://github.com/jonasbark) | **OpenBikeControl** controller support |
 
 ## Built on
