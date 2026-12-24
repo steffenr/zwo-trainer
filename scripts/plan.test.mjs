@@ -112,6 +112,38 @@ test('progress starts near a lighter training history and gives back easy days b
   assert.ok(beginner.weeks.every((week) => week.sessions.some((s) => !s.outdoor)));
 });
 
+test('hard days keep an easy day between them, even when that means a shorter slot or one hard ride fewer', () => {
+  const next = (day) => day % 7 + 1;
+  const slots = (minutes) => minutes.map((m, i) => ({ day: i + 1, minutes: m }));
+  for (const [name, days] of [
+    ['only Saturday off', slots([60, 60, 60, 60, 60, 0, 120])],
+    ['longest weekday slots side by side', slots([45, 90, 90, 45, 0, 0, 150])],
+    ['three weekdays, two of them adjacent', slots([0, 60, 60, 0, 60, 0, 120])],
+  ]) {
+    for (const goal of ['ftp', 'racing', 'tt']) {
+      for (const intensity of [2, 3, 4, 5]) {
+        for (const hours of [3, 6, 9]) {
+          const { weeks } = buildPlan({ ...input, goal, intensity, hours, days, weeks: 8, tests: 'both' }, data);
+          for (const [i, { sessions }] of weeks.entries()) {
+            const hard = sessions.filter((s) => s.role === 'key' || s.protocol).map((s) => s.day);
+            const long = sessions.find((s) => s.role === 'long')?.day;
+            const where = `${name}, ${goal}, intensity ${intensity}, ${hours} h, week ${i + 1}: ${hard}`;
+            assert.ok(hard.length, where);
+            assert.ok(!hard.some((day) => hard.includes(next(day))), where);
+            assert.ok(!hard.includes(next(long)), where);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('a week with room for three spaced hard rides keeps all three', () => {
+  const days = [1, 2, 3, 4, 5, 6, 7].map((day) => ({ day, minutes: day === 7 ? 120 : 60 }));
+  const { weeks } = buildPlan({ ...input, days, hours: 7, intensity: 4 }, data);
+  assert.deepEqual(weeks[4].sessions.filter((s) => s.role === 'key').map((s) => s.day), [2, 4, 6]);
+});
+
 test('maintenance holds ordinary weeks near the initial load and keeps recovery weeks lighter', () => {
   const days = [1, 3, 5, 7].map((day) => ({ day, minutes: 120 }));
   const { weeks } = buildPlan({ ...input, goal: 'maintain', hours: 3, days }, data);
