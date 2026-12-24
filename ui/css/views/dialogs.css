@@ -1,4 +1,4 @@
-/* Dialog contents outside Settings: workout preview, "Who's riding?", riders list, rider editor,
+/* Dialog contents outside Settings: workout preview, rebalance plan, "Who's riding?", riders list, rider editor,
    device picker, controller tester, ride summary. */
 
 /* ---------- workout preview ---------- */
@@ -9,6 +9,18 @@
   & b { color: var(--text); }
 }
 .pv-desc { color: var(--text-2); font-size: var(--fs-md); white-space: pre-line; user-select: text; -webkit-user-select: text; }
+
+/* ---------- rebalance plan: the changed weeks ---------- */
+.rb-weeks {
+  max-height: 46vh; overflow-y: auto; margin-top: 14px; padding: 2px 14px 10px; background: var(--surface-2); border-radius: var(--r-lg);
+  & h3 { margin: 12px 0 4px; font-size: var(--fs-sm); color: var(--text-2); }
+  & ul { list-style: none; margin: 0; padding: 0; }
+  & li { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: baseline; padding: 4px 0; font-size: var(--fs-md); color: var(--text-2); }
+  & .moved .rb-title { color: var(--text); font-weight: 600; }
+}
+.rb-days { display: flex; gap: 6px; justify-content: flex-end; align-items: baseline; }
+.rb-title { min-width: 0; overflow-wrap: anywhere; }
+.rb-meta { font-size: var(--fs-sm); white-space: nowrap; }
 
 /* ---------- riders ---------- */
 .who { text-align: center; padding: 8px 0 4px; }

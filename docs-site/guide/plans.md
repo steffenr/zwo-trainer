@@ -10,6 +10,7 @@ A plan is a folder of workouts you ride in order. zwoTrainer remembers which you
 | I rode a plan workout from Workouts. Does it count? | No. Free rides go to your history but never change plan progress. |
 | I switched plans. Is my progress gone? | No. Each plan keeps its own progress; switch back any time. |
 | My folder shows as a collection | It spans fewer than two weeks. Use the folder's **⋯ → Use as plan**. |
+| Hard rides are back to back, or a whole week is on day 1 | Plan page **⋯ → [Rebalance plan…](#rebalance-a-plan)** |
 | How do I start over? | Plan page **⋯ → Reset progress…** |
 
 ## Starting a plan
@@ -35,7 +36,18 @@ Targets are relative to FTP, so every workout uses your current FTP when you rid
 
 - **Description:** the folder's Markdown file, if it has one.
 - **Weeks:** each workout with week and day, profile, duration, intensity tag and TSS. Done and skipped ones are marked.
-- **⋯ menu:** *Reset progress…*, *Show in Finder* (Explorer, Files), *Show as collection*, *Move plan folder to Trash…*. A plan you created on this computer, in this library, also offers *Create similar plan*. Its card on **Home** carries the **Self-created** badge. A plan an AI assistant saved through [MCP](../connections/mcp.md) carries **AI-generated** instead, on every computer that shares the library. The plan filter on Home can show only either kind.
+- **⋯ menu:** *Rebalance plan…*, *Reset progress…*, *Show in Finder* (Explorer, Files), *Show as collection*, *Move plan folder to Trash…*. A plan you created on this computer, in this library, also offers *Create similar plan*. Its card on **Home** carries the **Self-created** badge. A plan an AI assistant saved through [MCP](../connections/mcp.md) carries **AI-generated** instead, on every computer that shares the library. The plan filter on Home can show only either kind.
+
+## Rebalance a plan
+
+Some downloaded plans put a whole week on day 1, or hard rides on neighbouring days. **⋯ → Rebalance plan…** finds better days and shows every changed week before anything is saved.
+
+- **Workouts on the same day** are spread over the week. A weekday or an order in the titles (*1.*, *2.* …) is followed. Otherwise hard rides get easier days or rest between them and the longest ride goes last.
+- **Hard rides back to back**, or right after the week's longest ride, trade places with easier ones. Your riding days stay the same. Weeks with an order or weekdays in their titles are left as they are.
+- **Workouts stay in their week**, and none is added, changed or removed.
+- **Ridden, skipped, favorited and queued workouts keep their day**, for every rider on this computer. A finished plan can't be rebalanced.
+
+A week where nothing better is possible stays as it is, for example two hard rides and a long one on three riding days in a row. Rebalancing renames the workout files, since the day is part of the file name. If you use the plan on another computer, copy the folder there again.
 
 ## Scheduled FTP tests
 

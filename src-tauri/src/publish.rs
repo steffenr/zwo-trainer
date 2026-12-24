@@ -1,6 +1,14 @@
 use std::io;
 use std::path::Path;
 
+/// Write a file that must not exist yet, and flush it to disk.
+pub(crate) fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
+
 pub(crate) fn unsupported(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Unsupported
         // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED

@@ -1,4 +1,4 @@
-// Plan page (#/plan/<folder>): header with progress, Start / Resume / Leave plan and the ⋯ menu (reset,
+// Plan page (#/plan/<folder>): header with progress, Start / Resume / Leave plan and the ⋯ menu (rebalance, reset,
 // show in the file manager, show as collection, move to the trash), the plan's description, then its
 // workouts grouped by week (or one list for a plan without week numbers).
 //
@@ -42,7 +42,7 @@ function renderPlan(id) {
   const actions = isActive ? html`<button class="btn ghost" data-act="pause-plan">${tHtml('leavePlan')}</button>`
     : pp.finished ? html`<button class="btn primary" data-act="restart-plan" data-plan="${plan.id}">${tHtml('startAgain')}</button>`
       : html`<button class="btn primary" data-act="start-plan" data-plan="${plan.id}">${tHtml(pp.started ? 'resumePlan' : 'startPlan')}</button>`;
-  const menu = html`${planRecipe(id) && html`<button data-act="create-plan" data-plan="${id}">${tHtml('plSimilar')}</button>`}${pp.started && html`<button data-act="reset-plan" data-plan="${plan.id}">${tHtml('resetProgressMenu')}</button>`}<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button><button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollectionLong')}</button><hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashPlanFolder', { trash: PLAT.trash })}</button>`;
+  const menu = html`${planRecipe(id) && html`<button data-act="create-plan" data-plan="${id}">${tHtml('plSimilar')}</button>`}${planWeeks(plan) && !pp.finished && html`<button data-act="rebalance-plan" data-plan="${plan.id}">${tHtml('rebalanceMenu')}</button>`}${pp.started && html`<button data-act="reset-plan" data-plan="${plan.id}">${tHtml('resetProgressMenu')}</button>`}<button data-act="reveal" data-rel="${plan.id}">${tHtml('showIn', { app: PLAT.files })}</button><button data-act="set-kind" data-kind="collection" data-rel="${plan.id}">${tHtml('showAsCollectionLong')}</button><hr><button class="danger-text" data-act="trash-folder" data-rel="${plan.id}">${tHtml('trashPlanFolder', { trash: PLAT.trash })}</button>`;
 
   mount(v, html`
     <a class="back" href="#/">← ${tHtml('allPlans')}</a>

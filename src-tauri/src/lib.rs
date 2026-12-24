@@ -12,7 +12,9 @@ mod library;
 pub mod mcp;
 mod obc;
 mod plan;
+mod plan_edit;
 mod publish;
+mod rebalance;
 mod ride_window;
 mod services;
 mod shifter;
@@ -255,6 +257,19 @@ async fn save_workout(
 async fn save_plan(app: State<'_, App>, root: String, name: String, overview: String, weeks: Vec<Vec<plan::Session>>) -> Res<Value> {
     let store = app.store.clone();
     tokio::task::spawn_blocking(move || plan::save_selected(&store, &root, &name, &overview, &weeks)).await.map_err(|e| e.to_string())?
+}
+
+/// Better days for the workouts of a plan, for the rider to confirm. Changes nothing.
+#[tauri::command]
+async fn rebalance_preview(app: State<'_, App>, id: String) -> Res<Value> {
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || rebalance::preview(&store, &id)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn rebalance_save(app: State<'_, App>, id: String, moves: Vec<rebalance::Move>) -> Res<()> {
+    let store = app.store.clone();
+    tokio::task::spawn_blocking(move || rebalance::save(&store, &id, moves)).await.map_err(|e| e.to_string())?
 }
 
 /// Native folder picker; stores the choice in the active profile (None if cancelled).
@@ -1113,6 +1128,8 @@ pub fn run() {
             load_workout,
             save_workout,
             save_plan,
+            rebalance_preview,
+            rebalance_save,
             pick_zwo_dir,
             save_activity,
             begin_activity_image,

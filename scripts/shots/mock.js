@@ -140,6 +140,19 @@ export function tauriMock(data) {
       if (!w) throw new Error(`fixture has no workout ${file}`);
       return w;
     },
+    rebalance_preview: () => shots.rebalance ?? { moves: [], weeks: [] },
+    rebalance_save: ({ id, moves }) => {
+      shots.rebalanced = structuredClone({ id, moves });
+      if (shots.saveError) throw shots.saveError;
+      const plan = data.library.plans.find((p) => p.id === id);
+      for (const { file, week, day } of moves) {
+        const w = plan.workouts.find((x) => x.file === file);
+        w.day = day;
+        w.file = file.replace(/Week\d+_Day\d+/, 'Week' + String(week).padStart(2, '0') + '_Day0' + day);
+        data.workouts[w.file] = { ...data.workouts[file], file: w.file };
+      }
+      plan.workouts.sort((a, b) => a.week - b.week || a.day - b.day);
+    },
     trash_in_library: ({ rel }) => {
       for (const folder of data.library.plans) {
         folder.workouts = folder.workouts.filter((w) => w.file !== rel);
