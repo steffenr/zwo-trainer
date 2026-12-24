@@ -32,6 +32,7 @@ Targets start from your **weekly hours**. The slider starts at your average of t
 
 - **Weekdays** are real: Monday is day 1, Sunday day 7. A day with zero minutes is a rest day.
 - **Indoor rides** get a workout whose expanded blocks give the TSS and intensity factor you see in the preview, the same numbers as the [workout builder](/how-it-works/zones#the-numbers-in-the-builder).
+- **Hard days** get an easy day between them where your week allows it, and none follows the long ride if there is another place. A third hard session is only planned when it fits that way; otherwise you get two and an easy ride instead.
 - **Outdoor rides** keep the minutes you offered and are estimated at **55 TSS per hour**, a quarter less in recovery weeks. They appear in the overview, not as files.
 - **FTP tests** take an indoor slot, rounded up to a quarter hour and including the five-minute ramp cool-down. Ramp needs at least 80 W of FTP and Ramp Lite 60 W for their targets to fit; the 20-minute test is always available.
 

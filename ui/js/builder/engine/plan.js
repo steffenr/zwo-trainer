@@ -109,7 +109,7 @@ function chooseKeyDays(indoor, K, longDay, level = 3, testDay = null) {
   const score = (sel) => {
     const days = sel.map((s) => s.day).sort((a, b) => a - b);
     let sc = sel.reduce((a, s) => a + Math.min(s.minutes, 90) / 10, 0);
-    for (let i = 0; i < days.length; i++) for (let j = i + 1; j < days.length; j++) if (adjacent(days[i], days[j])) sc -= 4;
+    for (let i = 0; i < days.length; i++) for (let j = i + 1; j < days.length; j++) if (adjacent(days[i], days[j])) sc -= 6; // more than the 4.5 a 90 min slot gains over 45 min
     if (longDay) {
       for (const d of days) {
         if (d === nextDay(longDay)) sc -= afterLongPenalty;
@@ -122,7 +122,12 @@ function chooseKeyDays(indoor, K, longDay, level = 3, testDay = null) {
     if (!best || sc > best.sc) best = { sc, sel };
   };
   combos(cands, Math.min(K, cands.length));
-  return best ? best.sel.map((s) => s.day) : [];
+  const picked = best ? best.sel.map((s) => s.day) : [];
+  // A third hard day (the test counts) is only worth it with an easy day around it. Two stay:
+  // a week with few riding days may have no better place for them.
+  const hard = testDay ? [...picked, testDay] : picked;
+  const crowded = hard.some((d) => hard.includes(nextDay(d))) || (longDay && picked.includes(nextDay(longDay)));
+  return hard.length > 2 && crowded ? chooseKeyDays(indoor, K - 1, longDay, level, testDay) : picked;
 }
 
 const round5 = (x) => Math.max(5, Math.round(x / 5) * 5);
