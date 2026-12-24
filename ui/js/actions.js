@@ -10,9 +10,11 @@ import { photoActions } from './garmin-photo.js';
 import { saveRecipe } from './builder/plans.js';
 import { invoke } from './ble.js';
 import { t } from './i18n/index.js';
-import { html, tHtml, mount } from './html.js';
+import { html, tHtml, tText, mount } from './html.js';
+import { wdTag } from './components/indicators.js';
+import { fmtDur } from './render.js';
 import {
-  PLAT, $, state, library, clearQueue, mode, planById, workoutInfo, folderOf, planProgress, closeModal, confirmDialog, toast,
+  PLAT, $, state, library, clearQueue, mode, planById, workoutInfo, folderOf, planProgress, modal, openModal, onDialogEnd, closeModal, confirmDialog, toast,
   setJustDone,
 } from './core.js';
 import { api, route, pickDir, loadLibrary, setMode, refreshView } from './app.js';
@@ -68,6 +70,7 @@ const VIEW_ACTIONS = {
   },
   'pick-dir': () => pickDir(),
   'close-plan': async () => { state.activePlan = null; await api.saveState(); route(); },
+  'rebalance-plan': (el) => rebalancePlan(el.dataset.plan),
   'reset-plan': async (el) => {
     if (!await confirmDialog(t('resetQ'), t('resetText'), t('reset'), true)) return;
     delete state.plans[el.dataset.plan];
@@ -238,6 +241,28 @@ function moreMenu(anchor, file) {
     folder: act(async () => { const f = folderOf(file); if (mode() !== 'workouts') await setMode('workouts'); wf.folder = f && planById(f) ? f : '@singles'; route(); }),
     trash: act(() => trashItem(file, false)),
   });
+}
+
+/** Better days for a plan's workouts (rebalance.rs): show every changed week, then save exactly those moves. */
+async function rebalancePlan(id) {
+  let found;
+  try { found = await invoke('rebalance_preview', { id }); } catch (e) { return toast(String(e)); }
+  if (!found.moves.length) return toast(t('rebalanceNone'));
+  const day = (d) => wdTag(tHtml('dayShort', { d }));
+  const row = (w) => html`<li class="${w.from === w.day ? '' : 'moved'}">
+    <span class="rb-days">${w.from !== w.day && html`${day(w.from)}<span aria-hidden="true">→</span>`}${day(w.day)}</span>
+    <span class="rb-title">${w.title}</span><span class="rb-meta">${fmtDur(w.duration)} · ${w.tss} TSS</span></li>`;
+  const ok = await new Promise((resolve) => {
+    openModal(html`<h2>${tHtml('rebalanceQ')}</h2><p>${tHtml('rebalanceText', { n: found.moves.length })}</p>
+      <div class="rb-weeks" tabindex="0" role="group" aria-label="${tText('rebalanceWeeks')}">${found.weeks.map((wk) => html`<h3>${tHtml('weekN', { n: wk.week })}</h3><ul>${wk.workouts.map(row)}</ul>`)}</div>
+      <div class="modal-actions"><button class="btn ghost" data-act="close">${tHtml('cancel')}</button><button class="btn primary" data-act="rebalance-ok">${tHtml('rebalance')}</button></div>`);
+    onDialogEnd(() => resolve(false));
+    bindActions($('.modal-body', modal), { 'rebalance-ok': () => { resolve(true); closeModal(); } });
+  });
+  if (!ok) return;
+  try { await invoke('rebalance_save', { id, moves: found.moves }); } catch (e) { return toast(String(e)); }
+  toast(t('rebalanced'));
+  await loadLibrary();
 }
 
 /** Move a workout or a whole plan folder to the Trash and clean up references. */

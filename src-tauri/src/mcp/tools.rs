@@ -7,9 +7,10 @@
 use serde_json::{json, Value};
 
 use crate::library::{self, Library};
-use crate::mcp::edit::{self, Change};
 use crate::mcp::protocol::{CallError, Handler};
 use crate::mcp::{Context, ACCESS_OFF};
+use crate::plan_edit::{self as edit, Change};
+use crate::publish::write_new;
 use crate::state::McpAccess;
 use crate::zwo;
 
@@ -614,13 +615,7 @@ impl Tools {
         }
         let edit = edit::plan(plan, &changes, &edit::locked(&riders))?;
         if !dry_run {
-            let recheck = || {
-                let locked = edit::locked(&self.ctx.profiles()?);
-                match edit.files().find(|f| locked.contains(f)) {
-                    Some(f) => Err(format!("{f} was just completed, skipped, ridden, favorited or queued.")),
-                    None => Ok(()),
-                }
-            };
+            let recheck = || edit.still_free(&self.ctx.profiles()?);
             edit::apply(&root, &edit, recheck, to_trash)?;
         }
         Ok(json!({ "plan": plan.id, "saved": !dry_run, "changed": edit.changed, "schedule": edit.schedule }))
@@ -773,14 +768,6 @@ fn to_trash(path: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 fn to_trash(path: &std::path::Path) -> Result<(), String> {
     std::fs::remove_dir_all(path).map_err(|e| e.to_string())
-}
-
-/// Write a file that must not exist yet, and flush it to disk.
-pub(super) fn write_new(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut file = std::fs::File::create_new(path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()
 }
 
 fn pick(from: &Value, keys: &[&str]) -> Value {

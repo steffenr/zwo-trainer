@@ -26,6 +26,15 @@ A folder may hold a hidden `.zwotrainer.json` naming who made it. The scanner re
 
 [Sidebar groups](../../ui/js/views/library.js) start expanded. Keep collapsed state local to the session. Toggling a group preserves selection and results. Filter custom workouts by `built` independently of edit eligibility so mixed folders and plans stay visible.
 
+### Rebalancing a plan
+
+[rebalance.rs](../../src-tauri/src/rebalance.rs) proposes better days, and [plan_edit.rs](../../src-tauri/src/plan_edit.rs) checks and saves them under the same locks as the [MCP server's edit_plan](mcp.md#writing). It only moves workouts within their week, because a plan's content and progression are the coach's.
+
+- Workouts that share a day count as undated: converters write day 1 when the source names no day. Dated workouts keep their day unless hard rides are crowded.
+- Trading keeps the week's riding days and prefers rides of similar length, since a rider's short days are often short for a reason.
+- An order or weekday in the titles is a decision by the coach, so those weeks never trade.
+- Send the previewed moves back for saving instead of computing them again. The rider then gets exactly what they confirmed, or an error if files or progress changed since.
+
 ### ZWO parsing
 
 [Rust](../../src-tauri/src/zwo.rs) owns parsing for scans, loads and fixtures. [JavaScript](../../ui/js/zwo.js) consumes parsed segments; don't add a JavaScript parser back. Keep TSS, zone limits and classification consistent across both implementations.
@@ -40,4 +49,4 @@ Choose the folder-named Markdown file first, then README.md, then a sole Markdow
 
 ## Verification
 
-Run the Rust library and ZWO tests and the [Markdown](../../scripts/markdown.test.mjs), [zone band](../../scripts/zone-bands.test.mjs) and [mixed folder](../../scripts/shots/builder-library.mjs) checks as applicable. After changing parser or scan output, rebuild [screenshot fixtures](../../scripts/shots/fixture/make.mjs) with `node scripts/shots/fixture/make.mjs` and inspect the generated diff.
+Run the Rust library, rebalance and ZWO tests and the [Markdown](../../scripts/markdown.test.mjs), [zone band](../../scripts/zone-bands.test.mjs) [mixed folder](../../scripts/shots/builder-library.mjs) and [rebalance](../../scripts/shots/rebalance.mjs) checks as applicable. After changing parser or scan output, rebuild [screenshot fixtures](../../scripts/shots/fixture/make.mjs) with `node scripts/shots/fixture/make.mjs` and inspect the generated diff.

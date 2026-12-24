@@ -67,6 +67,7 @@ npx -y -p playwright node scripts/shots/garmin-activity.mjs # FIT status and act
 npx -y -p playwright node scripts/shots/planner.mjs         # plan creation, recovery, layouts
 npx -y -p playwright node scripts/shots/history-image.mjs   # offline preview, export, retry, restart and history paging
 npx -y -p playwright node scripts/shots/summary-image.mjs   # completion and phone-size cards (SHOTS_DIR to save previews)
+npx -y -p playwright node scripts/shots/rebalance.mjs       # better days for a plan: preview, save, cancel, layouts
 npx -y -p playwright node scripts/shots/plan-ride.mjs       # scheduled tests, progress, trainer targets
 npx -y -p playwright node scripts/shots/queued-ride.mjs     # queued workout: started, not startable, removed
 npx -y -p playwright node scripts/shots/ride-chart.mjs      # finished segments stay dimmed under the pointer

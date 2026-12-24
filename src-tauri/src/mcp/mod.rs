@@ -12,7 +12,6 @@ use serde_json::Value;
 
 use crate::state;
 
-mod edit;
 pub mod protocol;
 pub mod tools;
 

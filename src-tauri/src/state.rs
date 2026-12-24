@@ -345,7 +345,6 @@ impl Store {
     }
 
     /// Every rider on this computer, read like `profile`: nothing is created or repaired.
-    #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
     pub fn profiles(&self) -> Result<Vec<Value>, String> {
         let doc = self.load_existing()?;
         Ok(doc["profiles"].as_object().into_iter().flat_map(|p| p.values().cloned()).collect())

@@ -1,4 +1,4 @@
-//! Changing an existing plan (issue #89). `plan` turns the requested changes into a checked
+//! Changing an existing plan, for edit_plan (mcp/tools.rs, issue #89) and rebalance.rs. `plan` turns the requested changes into a checked
 //! schedule without touching a file; `apply` carries it out completely or not at all.
 //!
 //! File names hold the schedule and are the key for a rider's progress, history, favorites and
@@ -9,11 +9,17 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::{library, publish::publish_new, zwo};
+use crate::{
+    library,
+    publish::{publish_new, write_new},
+    zwo,
+};
 
 /// Last week a workout can be moved to, like create_plan. A longer imported plan keeps its length.
 pub const MAX_WEEK: u32 = 16;
 
+// Rebalancing only moves workouts.
+#[cfg_attr(not(any(test, feature = "mcp")), allow(dead_code))]
 pub enum Change {
     Move { file: String, week: u32, day: u32 },
     Replace { file: String, xml: String, workout: zwo::Workout },
@@ -47,6 +53,15 @@ impl Edit {
     /// have data of a rider.
     pub fn files(&self) -> impl Iterator<Item = String> + '_ {
         self.moved.iter().chain(&self.dropped).chain(self.publish.iter().map(|(_, name)| name)).map(|f| format!("{}/{f}", self.plan))
+    }
+
+    /// Fails if a rider's data points to one of `files` by now.
+    pub fn still_free(&self, profiles: &[Value]) -> Result<(), String> {
+        let locked = locked(profiles);
+        match self.files().find(|f| locked.contains(f)) {
+            Some(f) => Err(format!("{f} was just completed, skipped, ridden, favorited or queued.")),
+            None => Ok(()),
+        }
     }
 }
 
@@ -315,7 +330,7 @@ pub fn apply(
         for (i, (source, _)) in edit.publish.iter().enumerate() {
             if let Source::Xml(xml) = source {
                 let path = new.join(format!("{i}.zwo"));
-                super::tools::write_new(&path, xml).map_err(|e| format!("{}: {e}", path.display()))?;
+                write_new(&path, xml).map_err(|e| format!("{}: {e}", path.display()))?;
             }
         }
         for (files, to) in [(&edit.moved, &moved), (&edit.dropped, &dropped)] {
