@@ -66,6 +66,12 @@ With **Also allow them to add workouts…** ticked, three more tools appear:
 | `set_next_workout` | Queues one workout for the next session (`file`), or empties the queue (`clear: true`) |
 | `create_plan` | Saves a new training plan: one new folder with every workout, named `Week01_Day01_…` so it's listed under **Plans** (at least two weeks, numbered from 1; an optional `description` becomes the plan's overview). Its card on Home is marked **AI-generated**. The plan appears complete or not at all, and an existing folder is never changed |
 
+With **Also allow them to change existing plans** ticked too, there is one more:
+
+| Tool | What it does |
+|---|---|
+| `edit_plan` | Moves, replaces, adds or removes workouts in a plan you already have, with a preview (`dryRun`). See [Changing a plan](#changing-a-plan) |
+
 A workout saved with `add_workout` or a plan saved with `create_plan` shows up in the open app within a second; there's no need to restart it or rescan. On Home, a plan from `create_plan` carries the **AI-generated** badge, and the plan filter can show only those:
 
 <Shot name="home-ai" card alt="Plan cards on Home: Climb Prep 4wk with the AI-generated badge next to the active plan, and the plan filter with All plans selected" />
