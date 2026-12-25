@@ -203,7 +203,7 @@ impl Agg {
         }
     }
     fn avg(sum: f64, n: u32) -> Option<f64> {
-        (n > 0).then(|| sum / n as f64)
+        (n > 0).then_some(sum / n as f64)
     }
     /// None without a single power reading.
     fn kj(&self) -> Option<f64> {
