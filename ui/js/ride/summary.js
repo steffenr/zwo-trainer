@@ -152,8 +152,9 @@ function rideData(ride, title) {
   const F = ftp(), m = ride.mult();
   const steps = ride.w.segments.map((sg) => ({
     duration: Math.max(1, Math.round(sg.duration)),
-    lo: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p0 * F * m),
-    hi: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p1 * F * m),
+    // a workout file may ask for less than 0 W, which a FIT step cannot hold
+    lo: sg.p0 == null || sg.erg === false ? null : Math.max(0, Math.round(sg.p0 * F * m)),
+    hi: sg.p0 == null || sg.erg === false ? null : Math.max(0, Math.round(sg.p1 * F * m)),
     kind: sg.type === 'warmup' ? 'warmup' : sg.type === 'cooldown' ? 'cooldown' : sg.type === 'off' ? 'rest' : null,
   }));
   return { name: title, ftp: F, steps, samples: ride.samples.map(({ wall, p, c, hr, v, seg }) => ({ wall, p, c, hr, v, seg })) };
@@ -163,10 +164,10 @@ function rideData(ride, title) {
  * Summary numbers of the recorded samples. Power and load come from Rust (fit::power_metrics), so they
  * match the FIT files; `intensity` (IF) is only for the workout image, the rest goes into history.
  */
-async function stats(samples, data) {
+async function stats({ samples, ftp: F }) {
   const avg = (k) => { const v = samples.map((x) => x[k]).filter((x) => x != null && x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
   // Without the power figures the recording must still be saved.
-  const power = await invoke('ride_metrics', { ride: data }).catch(() => null);
+  const power = await invoke('ride_metrics', { power: samples.map((s) => s.p), ftp: F }).catch(() => null);
   const { avgPower = null, np = null, tss = null, kj = null, intensity = null } = power || {};
   return { intensity, st: { avgPower, np, avgHr: avg('hr'), maxHr: Math.max(0, ...samples.map((s) => s.hr || 0)) || null, avgCadence: avg('c'), kj, tss } };
 }
@@ -196,7 +197,7 @@ async function finishRide(ride, completed) {
   }
   const title = ride.info?.title || ride.w.name;
   const data = rideData(ride, title);
-  const { st, intensity } = await stats(ride.samples, data);
+  const { st, intensity } = await stats(data);
   const result = { status: 'done', planDuration: ride.w.duration, doneDuration: Math.round(ride.ridden), completed, ...st };
 
   let rideId, image;
@@ -378,7 +379,9 @@ function captureImage(ride, rideId, title, st, intensity) {
   const style = {};
   for (const key of ['bg', 'text', 'muted', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
   const locale = fmtLocale(), start = ride.startedAt;
-  const hasPower = ride.samples.some((s) => s.p != null);
+  // a negative reading is a dropout here too, as in the figures
+  const samples = ride.samples.map(({ p, tp }) => ({ p: p < 0 ? null : p, tp }));
+  const hasPower = samples.some((s) => s.p != null);
   const hasTargets = ride.samples.some((s) => s.tp != null);
   const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
   if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
@@ -397,7 +400,7 @@ function captureImage(ride, rideId, title, st, intensity) {
     startDate: new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     date: start.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
     note: !hasPower && hasTargets ? t('noPowerTitle') : null,
-    samples: hasPower || hasTargets ? ride.samples.map(({ p, tp }) => ({ p, tp })) : [],
+    samples: hasPower || hasTargets ? samples : [],
   };
 }
 

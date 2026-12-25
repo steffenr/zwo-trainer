@@ -254,23 +254,26 @@ pub struct PowerMetrics {
     pub np: Option<u32>,
     /// NP / FTP to 0.001
     pub intensity: Option<f64>,
-    /// over all recorded seconds, from the rounded NP
+    /// over all recorded seconds, from the rounded NP (not from the rounded IF)
     pub tss: Option<u32>,
     /// kJ of the readings
     pub kj: Option<u32>,
 }
 
-pub fn power_metrics(samples: &[Sample], ftp: Option<u32>) -> PowerMetrics {
-    let p: Vec<f64> = samples.iter().filter_map(|s| reading(s.p)).collect();
+/// `power` holds one entry per recorded second. It takes nothing else from the ride, so a plan the FIT
+/// file cannot take never costs the rider these figures.
+pub fn power_metrics(power: &[Option<f64>], ftp: Option<u32>) -> PowerMetrics {
+    let p: Vec<f64> = power.iter().filter_map(|p| reading(*p)).collect();
     let sum: f64 = p.iter().sum();
     let np = normalized_power(&p).map(|np| np.round() as u32);
     let load = np.zip(ftp.filter(|f| *f > 0)).map(|(np, f)| (f64::from(np), f64::from(f)));
     PowerMetrics {
         avg_power: Agg::avg(sum, p.len() as u32).map(|a| a.round() as u32),
         np,
-        intensity: load.map(|(np, f)| (np / f * 1000.0).round() / 1000.0),
+        // scaled before dividing, so that halves stay exact
+        intensity: load.map(|(np, f)| (np * 1000.0 / f).round() / 1000.0),
         // seconds × IF² / 3600 × 100, as one division so that halves round exactly
-        tss: load.map(|(np, f)| (samples.len() as f64 * np * np / (36.0 * f * f)).round() as u32),
+        tss: load.map(|(np, f)| (power.len() as f64 * np * np / (36.0 * f * f)).round() as u32),
         kj: (!p.is_empty()).then(|| (sum / 1000.0).round() as u32),
     }
 }
@@ -435,7 +438,8 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
         );
     }
 
-    let power = power_metrics(s, ride.ftp);
+    let watts: Vec<Option<f64>> = s.iter().map(|s| s.p).collect();
+    let power = power_metrics(&watts, ride.ftp);
     let secs = total.n as f64;
     w.msg(
         4,
@@ -462,7 +466,8 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
             (25, V::U16(Some(0))),
             (26, V::U16(Some(laps.len() as u16))),
             (34, V::U16(u16o(power.np.map(f64::from)))),
-            (35, V::U16(u16o(power.tss.map(|t| f64::from(t) * 10.0)))),
+            // tenths in 16 bits: beyond 6553 the field stays empty rather than hold another number
+            (35, V::U16(power.tss.filter(|t| *t <= 6553).map(|t| (t * 10) as u16))),
             (36, V::U16(u16o(power.intensity.map(|i| i * 1000.0)))),
             (45, V::U16(ride.ftp.map(|f| f as u16))),
         ],
@@ -637,14 +642,16 @@ mod tests {
 
     /// The metrics of a ride, after checking that both FIT variants carry the same numbers.
     fn agreed(ride: &Ride) -> PowerMetrics {
-        let m = power_metrics(&ride.samples, ride.ftp);
+        let power: Vec<Option<f64>> = ride.samples.iter().map(|s| s.p).collect();
+        let m = power_metrics(&power, ride.ftp);
         for flavor in [Flavor::Generic, Flavor::Garmin] {
             let (bytes, summary) = encode(ride, flavor).unwrap();
             let f = session(&bytes);
             let field = |number: u8, invalid: u32| Some(f[&number]).filter(|v| *v != invalid);
             assert_eq!(field(20, 0xFFFF), m.avg_power, "average power");
             assert_eq!(field(34, 0xFFFF), m.np, "normalized power");
-            assert_eq!(field(35, 0xFFFF), m.tss.map(|t| t * 10), "TSS");
+            // FIT stores TSS in tenths in 16 bits, so it ends at 6553
+            assert_eq!(field(35, 0xFFFF), m.tss.filter(|t| *t <= 6553).map(|t| t * 10), "TSS");
             assert_eq!(field(36, 0xFFFF), m.intensity.map(|i| (i * 1000.0).round() as u32), "IF");
             assert_eq!(field(11, 0xFFFF), m.kj, "energy");
             assert_eq!((summary.avg_power, summary.np, summary.kj), (m.avg_power, m.np, m.kj));
@@ -652,40 +659,19 @@ mod tests {
         m
     }
 
-    fn numbers(m: &PowerMetrics) -> (Option<u32>, Option<u32>, Option<u32>, Option<u32>) {
-        (m.avg_power, m.np, m.tss, m.kj)
-    }
-
+    /// The cases the browser mock is tested against too (scripts/ride-metrics.test.mjs).
     #[test]
-    fn measured_zeros_count_as_power() {
-        let m = agreed(&power_ride(&[(30, Some(200.0)), (30, Some(0.0))]));
-        assert_eq!(numbers(&m), (Some(100), Some(135), Some(0), Some(6)));
-        assert_eq!(m.intensity, Some(0.54));
-    }
-
-    #[test]
-    fn missing_power_is_left_out() {
-        for missing in [None, Some(-1.0)] {
-            let m = agreed(&power_ride(&[(30, Some(200.0)), (30, missing)]));
-            // TSS still counts all 60 recorded seconds: 60 * 200² / (36 * 250²) = 1.07
-            assert_eq!(numbers(&m), (Some(200), Some(200), Some(1), Some(6)));
+    fn shared_metric_cases() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../../scripts/shots/metrics-cases.json")).unwrap();
+        for case in cases.as_array().unwrap() {
+            let blocks: Vec<(usize, Option<f64>)> = serde_json::from_value(case["power"].clone()).unwrap();
+            let mut ride = power_ride(&blocks);
+            ride.ftp = serde_json::from_value(case["ftp"].clone()).unwrap();
+            let got = serde_json::to_value(agreed(&ride)).unwrap();
+            for (name, want) in case["expect"].as_object().unwrap() {
+                assert_eq!(got[name].as_f64(), want.as_f64(), "{}: {name}", case["name"]);
+            }
         }
-    }
-
-    #[test]
-    fn all_zero_is_a_result_and_all_missing_is_none() {
-        let zero = agreed(&power_ride(&[(60, Some(0.0))]));
-        assert_eq!(numbers(&zero), (Some(0), Some(0), Some(0), Some(0)));
-        let missing = agreed(&power_ride(&[(60, None)]));
-        assert_eq!(missing, PowerMetrics::default());
-        assert_eq!(power_metrics(&[], Some(250)), PowerMetrics::default());
-    }
-
-    #[test]
-    fn under_thirty_readings_there_is_no_np_or_tss() {
-        let m = agreed(&power_ride(&[(29, Some(200.0)), (31, None)]));
-        assert_eq!(numbers(&m), (Some(200), None, None, Some(6)));
-        assert_eq!(m.intensity, None);
     }
 
     #[test]
@@ -694,7 +680,8 @@ mod tests {
         for s in &mut ride.samples[1800..] {
             s.wall += 600_000;
         }
-        assert_eq!(numbers(&agreed(&ride)), (Some(250), Some(250), Some(100), Some(900)));
+        let m = agreed(&ride);
+        assert_eq!((m.avg_power, m.np, m.tss, m.kj), (Some(250), Some(250), Some(100), Some(900)));
     }
 
     #[test]
@@ -705,6 +692,16 @@ mod tests {
         // NP 249.6 W is shown as 250 W, so TSS and IF follow 250 W
         let m = agreed(&power_ride(&[(54, Some(249.6))]));
         assert_eq!((m.np, m.intensity, m.tss), (Some(250), Some(1.0), Some(2)));
+    }
+
+    #[test]
+    fn tss_beyond_the_fit_field_is_left_empty() {
+        // IF 6 (300 W at an FTP of 50 W): TSS = seconds
+        for secs in [6553, 6554] {
+            let mut ride = power_ride(&[(secs, Some(300.0))]);
+            ride.ftp = Some(50);
+            assert_eq!(agreed(&ride).tss, Some(secs as u32));
+        }
     }
 
     #[test]

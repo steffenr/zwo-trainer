@@ -431,9 +431,9 @@ fn in_activities(dir: &Path, path: &Path) -> Res<PathBuf> {
 /// The power figures of a finished ride, as the FIT files get them. Separate from `save_activity`
 /// so the summary and history still have them when saving fails.
 #[tauri::command]
-async fn ride_metrics(window: tauri::WebviewWindow, ride: fit::Ride) -> Res<fit::PowerMetrics> {
+async fn ride_metrics(window: tauri::WebviewWindow, power: Vec<Option<f64>>, ftp: Option<u32>) -> Res<fit::PowerMetrics> {
     activity_image::main_window(window.label())?;
-    Ok(fit::power_metrics(&ride.samples, ride.ftp))
+    Ok(fit::power_metrics(&power, ftp))
 }
 
 /// Encode a finished ride as FIT and store it with the profile: a generic file
