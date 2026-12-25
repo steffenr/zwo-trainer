@@ -340,7 +340,7 @@ async function shortRecording({ page, s, profile }, seconds) {
   const img = page.locator('.summary img');
   const alt = await img.getAttribute('alt');
   if (seconds === 1) {
-    assert.match(alt, /Duration 0:01$/); // zero watts is a reading but the summary has no average
+    assert.match(alt, /Duration 0:01 · Avg power 0 W · Energy 0 kJ$/); // coasting is a reading, not a dropout
     assert.deepEqual(await pixels(page, [[180, 244]]), [white]);
   } else if (seconds === 29) {
     assert.equal((await profile()).tests[0].incomplete, true);

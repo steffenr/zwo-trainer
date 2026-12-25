@@ -183,7 +183,7 @@ impl Agg {
     fn add(&mut self, s: &Sample, dist_inc: f64) {
         self.n += 1;
         self.dist += dist_inc;
-        if let Some(p) = s.p.filter(|p| *p >= 0.0) {
+        if let Some(p) = reading(s.p) {
             self.p_sum += p;
             self.p_n += 1;
             self.p_max = self.p_max.max(p);
@@ -205,8 +205,9 @@ impl Agg {
     fn avg(sum: f64, n: u32) -> Option<f64> {
         (n > 0).then(|| sum / n as f64)
     }
-    fn kj(&self) -> f64 {
-        self.p_sum / 1000.0
+    /// None without a single power reading.
+    fn kj(&self) -> Option<f64> {
+        (self.p_n > 0).then_some(self.p_sum / 1000.0)
     }
 }
 
@@ -220,8 +221,12 @@ fn nz(v: f64) -> Option<f64> {
     (v > 0.0).then_some(v)
 }
 
-fn normalized_power(samples: &[Sample]) -> Option<f64> {
-    let p: Vec<f64> = samples.iter().map(|s| s.p.unwrap_or(0.0).max(0.0)).collect();
+/// A power reading: 0 W is measured coasting; no value (or a negative one) is a sensor dropout.
+fn reading(p: Option<f64>) -> Option<f64> {
+    p.filter(|p| *p >= 0.0)
+}
+
+fn normalized_power(p: &[f64]) -> Option<f64> {
     if p.len() < 30 {
         return None;
     }
@@ -238,6 +243,38 @@ fn normalized_power(samples: &[Sample]) -> Option<f64> {
     Some((sum4 / n).powf(0.25))
 }
 
+/// Power and load of a ride, rounded as shown. The ride summary, history, workout image and both FIT
+/// files all take them from here, so they cannot disagree.
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerMetrics {
+    /// W over the power readings, coasting zeros included
+    pub avg_power: Option<u32>,
+    /// W; needs 30 readings, dropouts are skipped like pauses
+    pub np: Option<u32>,
+    /// NP / FTP to 0.001
+    pub intensity: Option<f64>,
+    /// over all recorded seconds, from the rounded NP
+    pub tss: Option<u32>,
+    /// kJ of the readings
+    pub kj: Option<u32>,
+}
+
+pub fn power_metrics(samples: &[Sample], ftp: Option<u32>) -> PowerMetrics {
+    let p: Vec<f64> = samples.iter().filter_map(|s| reading(s.p)).collect();
+    let sum: f64 = p.iter().sum();
+    let np = normalized_power(&p).map(|np| np.round() as u32);
+    let load = np.zip(ftp.filter(|f| *f > 0)).map(|(np, f)| (f64::from(np), f64::from(f)));
+    PowerMetrics {
+        avg_power: Agg::avg(sum, p.len() as u32).map(|a| a.round() as u32),
+        np,
+        intensity: load.map(|(np, f)| (np / f * 1000.0).round() / 1000.0),
+        // seconds × IF² / 3600 × 100, as one division so that halves round exactly
+        tss: load.map(|(np, f)| (samples.len() as f64 * np * np / (36.0 * f * f)).round() as u32),
+        kj: (!p.is_empty()).then(|| (sum / 1000.0).round() as u32),
+    }
+}
+
 /// Summary numbers that the UI also shows.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,7 +283,7 @@ pub struct Summary {
     pub distance_km: f64,
     pub avg_power: Option<u32>,
     pub np: Option<u32>,
-    pub kj: u32,
+    pub kj: Option<u32>,
 }
 
 /// Which device the file claims to come from.
@@ -383,7 +420,7 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
                 (7, V::U32(Some(((le.saturating_sub(*ls) + 1) as f64 * 1000.0) as u32))),
                 (8, V::U32(Some((secs * 1000.0) as u32))),
                 (9, V::U32(Some((a.dist * 100.0).round() as u32))),
-                (11, V::U16(Some(a.kj().round() as u16))),
+                (11, V::U16(u16o(a.kj()))),
                 (13, V::U16(nz(a.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
                 (14, V::U16(nz(a.v_max).map(|v| (v * 1000.0).round() as u16))),
                 (15, V::U8(u8o(Agg::avg(a.hr_sum, a.hr_n)))),
@@ -398,11 +435,8 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
         );
     }
 
-    let np = normalized_power(s);
+    let power = power_metrics(s, ride.ftp);
     let secs = total.n as f64;
-    let ftp = ride.ftp.filter(|f| *f > 0).map(|f| f as f64);
-    let intensity = np.zip(ftp).map(|(np, f)| np / f);
-    let tss = intensity.zip(np).zip(ftp).map(|((i, np), f)| (secs * np * i) / (f * 3600.0) * 100.0);
     w.msg(
         4,
         18,
@@ -416,20 +450,20 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
             (7, V::U32(Some(((end.saturating_sub(start) + 1) as f64 * 1000.0) as u32))),
             (8, V::U32(Some((secs * 1000.0) as u32))),
             (9, V::U32(Some((total.dist * 100.0).round() as u32))),
-            (11, V::U16(Some(total.kj().round() as u16))),
+            (11, V::U16(u16o(power.kj.map(f64::from)))),
             (14, V::U16(nz(total.dist / secs.max(1.0)).map(|v| (v * 1000.0).round() as u16))),
             (15, V::U16(nz(total.v_max).map(|v| (v * 1000.0).round() as u16))),
             (16, V::U8(u8o(Agg::avg(total.hr_sum, total.hr_n)))),
             (17, V::U8(u8o(nz(total.hr_max)))),
             (18, V::U8(u8o(Agg::avg(total.c_sum, total.c_n)))),
             (19, V::U8(u8o(nz(total.c_max)))),
-            (20, V::U16(u16o(Agg::avg(total.p_sum, total.p_n)))),
+            (20, V::U16(u16o(power.avg_power.map(f64::from)))),
             (21, V::U16(u16o(nz(total.p_max)))),
             (25, V::U16(Some(0))),
             (26, V::U16(Some(laps.len() as u16))),
-            (34, V::U16(u16o(np))),
-            (35, V::U16(tss.map(|t| (t * 10.0).round().clamp(0.0, 65534.0) as u16))),
-            (36, V::U16(intensity.map(|i| (i * 1000.0).round().clamp(0.0, 65534.0) as u16))),
+            (34, V::U16(u16o(power.np.map(f64::from)))),
+            (35, V::U16(u16o(power.tss.map(|t| f64::from(t) * 10.0)))),
+            (36, V::U16(u16o(power.intensity.map(|i| i * 1000.0)))),
             (45, V::U16(ride.ftp.map(|f| f as u16))),
         ],
     );
@@ -449,9 +483,9 @@ pub fn encode(ride: &Ride, flavor: Flavor) -> Result<(Vec<u8>, Summary), String>
     let summary = Summary {
         duration: total.n,
         distance_km: (total.dist / 10.0).round() / 100.0,
-        avg_power: Agg::avg(total.p_sum, total.p_n).map(|p| p.round() as u32),
-        np: np.map(|p| p.round() as u32),
-        kj: total.kj().round() as u32,
+        avg_power: power.avg_power,
+        np: power.np,
+        kj: power.kj,
     };
     Ok((w.finish(), summary))
 }
@@ -557,6 +591,122 @@ mod tests {
         }
     }
 
+    /// The fields of the session message (global 18), by field number.
+    fn session(bytes: &[u8]) -> HashMap<u8, u32> {
+        let data = &bytes[14..bytes.len() - 2];
+        let mut defs = HashMap::new();
+        let mut i = 0;
+        while i < data.len() {
+            let head = data[i];
+            if head & 0x40 != 0 {
+                let global = u16::from_le_bytes([data[i + 3], data[i + 4]]);
+                let n = data[i + 5] as usize;
+                let fields: Vec<(u8, usize)> = data[i + 6..i + 6 + 3 * n].chunks(3).map(|f| (f[0], f[1] as usize)).collect();
+                defs.insert(head & 0x0F, (global, fields));
+                i += 6 + 3 * n;
+                continue;
+            }
+            let (global, fields) = &defs[&head];
+            i += 1;
+            let mut values = HashMap::new();
+            for &(number, size) in fields {
+                if size <= 4 {
+                    let mut le = [0u8; 4];
+                    le[..size].copy_from_slice(&data[i..i + size]);
+                    values.insert(number, u32::from_le_bytes(le));
+                }
+                i += size;
+            }
+            if *global == 18 {
+                return values;
+            }
+        }
+        panic!("no session message");
+    }
+
+    /// 1 Hz ride at 250 W FTP from (seconds, watts) blocks.
+    fn power_ride(blocks: &[(usize, Option<f64>)]) -> Ride {
+        let samples = blocks
+            .iter()
+            .flat_map(|&(secs, p)| std::iter::repeat_n(p, secs))
+            .enumerate()
+            .map(|(i, p)| Sample { wall: 1_792_224_000_000 + i as i64 * 1000, p, c: None, hr: None, v: None, seg: Some(0) })
+            .collect();
+        Ride { name: "Test".into(), ftp: Some(250), samples, steps: vec![] }
+    }
+
+    /// The metrics of a ride, after checking that both FIT variants carry the same numbers.
+    fn agreed(ride: &Ride) -> PowerMetrics {
+        let m = power_metrics(&ride.samples, ride.ftp);
+        for flavor in [Flavor::Generic, Flavor::Garmin] {
+            let (bytes, summary) = encode(ride, flavor).unwrap();
+            let f = session(&bytes);
+            let field = |number: u8, invalid: u32| Some(f[&number]).filter(|v| *v != invalid);
+            assert_eq!(field(20, 0xFFFF), m.avg_power, "average power");
+            assert_eq!(field(34, 0xFFFF), m.np, "normalized power");
+            assert_eq!(field(35, 0xFFFF), m.tss.map(|t| t * 10), "TSS");
+            assert_eq!(field(36, 0xFFFF), m.intensity.map(|i| (i * 1000.0).round() as u32), "IF");
+            assert_eq!(field(11, 0xFFFF), m.kj, "energy");
+            assert_eq!((summary.avg_power, summary.np, summary.kj), (m.avg_power, m.np, m.kj));
+        }
+        m
+    }
+
+    fn numbers(m: &PowerMetrics) -> (Option<u32>, Option<u32>, Option<u32>, Option<u32>) {
+        (m.avg_power, m.np, m.tss, m.kj)
+    }
+
+    #[test]
+    fn measured_zeros_count_as_power() {
+        let m = agreed(&power_ride(&[(30, Some(200.0)), (30, Some(0.0))]));
+        assert_eq!(numbers(&m), (Some(100), Some(135), Some(0), Some(6)));
+        assert_eq!(m.intensity, Some(0.54));
+    }
+
+    #[test]
+    fn missing_power_is_left_out() {
+        for missing in [None, Some(-1.0)] {
+            let m = agreed(&power_ride(&[(30, Some(200.0)), (30, missing)]));
+            // TSS still counts all 60 recorded seconds: 60 * 200² / (36 * 250²) = 1.07
+            assert_eq!(numbers(&m), (Some(200), Some(200), Some(1), Some(6)));
+        }
+    }
+
+    #[test]
+    fn all_zero_is_a_result_and_all_missing_is_none() {
+        let zero = agreed(&power_ride(&[(60, Some(0.0))]));
+        assert_eq!(numbers(&zero), (Some(0), Some(0), Some(0), Some(0)));
+        let missing = agreed(&power_ride(&[(60, None)]));
+        assert_eq!(missing, PowerMetrics::default());
+        assert_eq!(power_metrics(&[], Some(250)), PowerMetrics::default());
+    }
+
+    #[test]
+    fn under_thirty_readings_there_is_no_np_or_tss() {
+        let m = agreed(&power_ride(&[(29, Some(200.0)), (31, None)]));
+        assert_eq!(numbers(&m), (Some(200), None, None, Some(6)));
+        assert_eq!(m.intensity, None);
+    }
+
+    #[test]
+    fn pauses_add_no_time() {
+        let mut ride = power_ride(&[(3600, Some(250.0))]);
+        for s in &mut ride.samples[1800..] {
+            s.wall += 600_000;
+        }
+        assert_eq!(numbers(&agreed(&ride)), (Some(250), Some(250), Some(100), Some(900)));
+    }
+
+    #[test]
+    fn tss_is_rounded_once_from_the_rounded_np() {
+        // at FTP, TSS = seconds / 36
+        assert_eq!(agreed(&power_ride(&[(53, Some(250.0))])).tss, Some(1));
+        assert_eq!(agreed(&power_ride(&[(54, Some(250.0))])).tss, Some(2));
+        // NP 249.6 W is shown as 250 W, so TSS and IF follow 250 W
+        let m = agreed(&power_ride(&[(54, Some(249.6))]));
+        assert_eq!((m.np, m.intensity, m.tss), (Some(250), Some(1.0), Some(2)));
+    }
+
     #[test]
     fn crc_known_value() {
         // CRC of a standard 12-byte FIT header (from the SDK docs example)
@@ -581,7 +731,7 @@ mod tests {
         assert_eq!(crc16(&bytes), 0);
         assert_eq!(sum.duration, 600);
         assert_eq!(sum.avg_power, Some(200));
-        assert_eq!(sum.kj, 120);
+        assert_eq!(sum.kj, Some(120));
         assert!((sum.distance_km - 5.0).abs() < 0.01);
         if let Ok(p) = std::env::var("FIT_TEST_OUT") {
             std::fs::write(p, &bytes).unwrap();

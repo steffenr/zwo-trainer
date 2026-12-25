@@ -35,6 +35,8 @@ Validate associations and confirmed receipts on both sides of sync. Keep PNG pat
 
 [Ride summaries](../../ui/js/ride/summary.js) store the workout, plan, timestamps, statistics, FIT path and upload outcomes in history. Relocate paths to the receiving machine. Only copy missing FIT files atomically. Check the 100 MiB limit and `.FIT` header at bytes 8–11 before importing from a shared folder. Validate activity paths in [Rust commands](../../src-tauri/src/lib.rs) before export or upload. Save and upload FIT files through an activities folder that the rider moved and linked back, because a rejected save loses the recording. Workout images and Garmin photo records reject linked folders.
 
+Calculate a ride's power figures only in [`power_metrics`](../../src-tauri/src/fit.rs); the UI gets them through `ride_metrics`, apart from the save so that a failed FIT write keeps them. A second calculation in JavaScript once disagreed with the files ([#93](https://github.com/steffenr/zwo-trainer/issues/93)). The [rules](../../docs-site/how-it-works/recording.md#power-and-training-load) keep 0 W (coasting) apart from a missing reading (dropout).
+
 Preserve both [FIT encodings](../../src-tauri/src/fit.rs), CRC and local message definitions. The Garmin variant identifies as an Edge 500. Store the workout name within 63 bytes. Above 100 steps retain only the name. Power targets use watts plus 1,000.
 
 ### Local workout images
