@@ -352,10 +352,52 @@ async function shortRecording({ page, s, profile }, seconds) {
   await savePhone(img, 'seconds-' + seconds);
 }
 
-async function dropout({ page, s }) {
+/** Keep what the app sends to Rust, to check the recording itself. */
+const watchSaves = (page) => page.evaluate(() => {
+  const { invoke } = window.__TAURI__.core;
+  window.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'save_activity') window.saved = args.ride;
+    return invoke(cmd, args);
+  };
+});
+
+/** Ridden to the end: the recording, the timer and TSS count the same seconds. */
+async function fullRide({ page, s, profile }, ms) {
+  await watchSaves(page);
+  await s.tick(ms);
+  await s.wait('.summary .stats');
+  await s.tick(500);
+  const [entry] = (await profile()).history;
+  assert.equal(await page.evaluate(() => window.saved.samples.length), 53);
+  // 53 s at FTP is TSS 1; a 54th sample would make it 2
+  assert.deepEqual([entry.doneDuration, entry.tss], [53, 1]);
+  assert.match(await page.locator('.summary img').getAttribute('alt'), /Duration 0:53 .*TSS 1 /);
+}
+
+/** A target below 0 W must cost neither the FIT file nor, when saving fails anyway, the figures. */
+async function negativeTarget({ page, s, profile }, failFit) {
+  await watchSaves(page);
+  await page.evaluate((fail) => { window.__shots.failFit = fail; }, failFit);
+  await s.tick(21000);
+  await s.wait('.summary .stats');
+  const [entry] = (await profile()).history;
+  assert.deepEqual([entry.avgPower, entry.np, entry.kj], [200, 200, 8]);
+  assert.equal(!!entry.fitPath, !failFit);
+  assert.deepEqual(await page.evaluate(() => [window.saved.steps[0].lo, window.saved.steps[0].hi]), [0, 0]);
+}
+
+/** Only negative readings are no power data at all. */
+async function allNegative({ page, s }) {
+  await s.tick(2000);
+  await stopEarly(page, s);
+  const alt = await page.locator('.summary img').getAttribute('alt');
+  assert.match(alt, /Duration 0:04 · No power data$/);
+}
+
+async function dropout({ page, s }, gap) {
   // The last real reading remains fresh for four seconds. Resume at 0 W after the gap.
   await s.tick(3000);
-  await page.evaluate(() => { window.sensorPower = null; });
+  await page.evaluate((watts) => { window.sensorPower = watts; }, gap);
   await s.tick(8000);
   await page.evaluate(() => { window.sensorPower = 0; });
   await s.tick(4500);
@@ -364,19 +406,26 @@ async function dropout({ page, s }) {
 }
 
 async function compressed({ page, s }) {
-  // 4,001 samples share 1,920 output columns. The one-second surge and
-  // free second with no reading land in columns 479 and 959 respectively.
+  // 4,000 samples share 1,920 output columns. The one-second surge and
+  // free second with no reading land in columns 480 and 960 respectively.
   // A second surge immediately before a dropout shares column 1440 with it.
   await s.tick(10500);
   assert.deepEqual(await pixels(page, [[20 + 1439 / 6, 130], [20 + 1440 / 6, 215]]), [red, [0, 0, 0]]);
-  assert.deepEqual(await pixels(page, [[20 + 479 / 6, 130], [20 + 959 / 6, 215]]), [red, [0, 0, 0]]);
+  assert.deepEqual(await pixels(page, [[20 + 480 / 6, 130], [20 + 960 / 6, 215]]), [red, [0, 0, 0]]);
 }
 
 const browser = await loadPlaywright('scripts/shots/summary-image.mjs').chromium.launch();
 const server = await startServer();
 try {
   await ride({ steps: [[1000, 100], [1, 300], [999, 100], [1, null], [1000, 100], [1, 300], [1, null], [997, 100]], speed: 400, power: null }, compressed);
-  await ride({ steps: [[15, 205]], speed: 1, power: 100 }, dropout);
+  for (const gap of [null, -12]) await ride({ steps: [[15, 205]], speed: 1, power: 100 }, (r) => dropout(r, gap));
+  await ride({ steps: [[10, 180]], speed: 2, power: -12 }, allNegative);
+  await ride({ steps: [[53, 265]], speed: 1, power: 265 }, (r) => fullRide(r, 54000));
+  // a late tick running past the end records nothing extra
+  await ride({ steps: [[53, 265]], speed: 40, power: 265 }, (r) => fullRide(r, 2000));
+  for (const failFit of [false, true]) {
+    await ride({ steps: [[40, -25]], speed: 2, power: 200 }, (r) => negativeTarget(r, failFit));
+  }
   await ride({ steps: [[60, null]], speed: 2, power: 0 }, (r) => shortRecording(r, 1));
   await ride({ name: 'FTP Test', steps: [[1200, 265]], speed: 2, power: 100 }, (r) => shortRecording(r, 29));
   await ride({ steps: [[60, 100]], speed: 2, power: 100 }, (r) => shortRecording(r, 30));

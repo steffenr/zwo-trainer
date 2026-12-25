@@ -5,6 +5,26 @@
 // data = { library, workouts, profile, otherProfiles?, sync, garmin, services, freePower, mcp? }
 // window.__shots: emit(event, payload) to fake Rust events, ride (virtual rider: target, free watts),
 // calls[] / unknown[] for debugging. Saved devices auto-connect as in the app, no ?sim=1 needed.
+
+/** Stands in for fit::power_metrics. scripts/shots/metrics-cases.json keeps the two in step. */
+export function mockRideMetrics({ power, ftp }) {
+  const p = power.filter((w) => w != null && w >= 0);
+  const sum = p.reduce((a, b) => a + b, 0);
+  let np = null;
+  if (p.length >= 30) {
+    let fourth = 0, window = 0;
+    p.forEach((w, i) => { window += w - (p[i - 30] ?? 0); if (i >= 29) fourth += (window / 30) ** 4; });
+    np = Math.round((fourth / (p.length - 29)) ** 0.25);
+  }
+  const load = np != null && ftp > 0;
+  return {
+    avgPower: p.length ? Math.round(sum / p.length) : null, np,
+    intensity: load ? Math.round((np * 1000) / ftp) / 1000 : null,
+    tss: load ? Math.round((power.length * np * np) / (36 * ftp * ftp)) : null,
+    kj: p.length ? Math.round(sum / 1000) : null,
+  };
+}
+
 export function tauriMock(data) {
   // deterministic "random" so unchanged screens give identical pixels: one generator for the app,
   // a separate one for the virtual rider, so the app's own random calls can't shift the rider's data
@@ -270,24 +290,10 @@ export function tauriMock(data) {
       if (profile.id !== riderId || image?.riderId !== riderId || !image.png.startsWith('iVBORw0KGgo')) throw Error('Image unavailable');
       return image.png;
     },
-    // Stands in for fit::power_metrics; the Rust tests own the rules.
-    ride_metrics: ({ ride }) => {
-      const p = ride.samples.map((x) => x.p).filter((x) => x != null && x >= 0);
-      const sum = p.reduce((a, b) => a + b, 0);
-      let np = null;
-      if (p.length >= 30) {
-        let fourth = 0, window = 0;
-        p.forEach((w, i) => { window += w - (p[i - 30] ?? 0); if (i >= 29) fourth += (window / 30) ** 4; });
-        np = Math.round((fourth / (p.length - 29)) ** 0.25);
-      }
-      return {
-        avgPower: p.length ? Math.round(sum / p.length) : null, np,
-        intensity: np == null ? null : Math.round((np / ride.ftp) * 1000) / 1000,
-        tss: np == null ? null : Math.round((ride.samples.length * np * np) / (36 * ride.ftp * ride.ftp)),
-        kj: p.length ? Math.round(sum / 1000) : null,
-      };
-    },
-    save_activity: () => {
+    ride_metrics: (args) => window.__mockRideMetrics(args),
+    save_activity: ({ ride }) => {
+      // fit::Step takes unsigned watts: Rust rejects the whole ride otherwise
+      if (ride.steps.some((s) => s.lo < 0 || s.hi < 0)) throw Error('invalid value: expected u32');
       if (shots.failFit) throw Error('Cannot save FIT');
       return { path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } };
     },
