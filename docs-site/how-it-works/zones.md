@@ -49,7 +49,7 @@ The estimate in the library comes from the **planned** targets:
 - TSS = IF² × hours × 100,
 - free ride counts as 60 % FTP.
 
-The **FIT file** and the ride summary contain the TSS of what you actually rode: NP from your real power, IF = NP / FTP, TSS = seconds × NP × IF / (FTP × 3600) × 100.
+The **FIT file** and the ride summary contain the TSS of what you actually rode: NP from your real power, IF = NP / FTP, TSS = seconds × IF² / 3600 × 100. How zeros, dropouts and rounding count: [Power and training load](/how-it-works/recording#power-and-training-load).
 
 ## The numbers in the builder
 

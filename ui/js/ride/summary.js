@@ -100,8 +100,8 @@ function summaryTest(r) {
 function summaryStats(st, ridden) {
   const cell = (k, v) => html`<div><span class="k">${k}</span><b>${v ?? '–'}</b></div>`;
   return html`<div class="stats">
-          ${cell(tHtml('stTime'), fmtTime(ridden))}${cell(tHtml('stAvgPower'), st.avgPower && `${st.avgPower} W`)}${cell('NP', st.np && `${st.np} W`)}
-          ${cell(tHtml('stAvgHr'), st.avgHr && `${st.avgHr} bpm`)}${cell(tHtml('stCadence'), st.avgCadence && `${st.avgCadence} rpm`)}${cell(tHtml('stEnergy'), st.kj && `${st.kj} kJ`)}
+          ${cell(tHtml('stTime'), fmtTime(ridden))}${cell(tHtml('stAvgPower'), st.avgPower != null ? `${st.avgPower} W` : null)}${cell('NP', st.np != null ? `${st.np} W` : null)}
+          ${cell(tHtml('stAvgHr'), st.avgHr && `${st.avgHr} bpm`)}${cell(tHtml('stCadence'), st.avgCadence && `${st.avgCadence} rpm`)}${cell(tHtml('stEnergy'), st.kj != null ? `${st.kj} kJ` : null)}
         </div>`;
 }
 
@@ -147,20 +147,28 @@ function summaryNext(plan, next) {
 
 // ------------------------------------------------------------------ end of the ride
 
-/** Summary numbers of the recorded samples: duration, average / normalized power, HR, cadence, kJ, distance. */
-function stats(ride) {
-  const ps = ride.samples.filter((s) => s.p != null);
-  const avg = (arr, k) => { const v = arr.map((x) => x[k]).filter((x) => x != null && x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-  let np = null;
-  if (ps.length >= 30) {
-    const roll = [];
-    for (let i = 29; i < ps.length; i++) { let s = 0; for (let j = i - 29; j <= i; j++) s += ps[j].p; roll.push(Math.pow(s / 30, 4)); }
-    np = Math.round(Math.pow(roll.reduce((a, b) => a + b, 0) / roll.length, 0.25));
-  }
-  const kj = Math.round(ps.reduce((a, s) => a + s.p, 0) / 1000);
-  const IF = np ? np / ftp() : null;
-  const tss = IF ? Math.round(((ride.ridden * np * IF) / (ftp() * 3600)) * 100) : null;
-  return { avgPower: avg(ride.samples, 'p'), np, avgHr: avg(ride.samples, 'hr'), maxHr: Math.max(0, ...ride.samples.map((s) => s.hr || 0)) || null, avgCadence: avg(ride.samples, 'c'), kj: kj || null, tss };
+/** The recording as Rust takes it: for the ride's power figures and for the FIT files. */
+function rideData(ride, title) {
+  const F = ftp(), m = ride.mult();
+  const steps = ride.w.segments.map((sg) => ({
+    duration: Math.max(1, Math.round(sg.duration)),
+    lo: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p0 * F * m),
+    hi: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p1 * F * m),
+    kind: sg.type === 'warmup' ? 'warmup' : sg.type === 'cooldown' ? 'cooldown' : sg.type === 'off' ? 'rest' : null,
+  }));
+  return { name: title, ftp: F, steps, samples: ride.samples.map(({ wall, p, c, hr, v, seg }) => ({ wall, p, c, hr, v, seg })) };
+}
+
+/**
+ * Summary numbers of the recorded samples. Power and load come from Rust (fit::power_metrics), so they
+ * match the FIT files; `intensity` (IF) is only for the workout image, the rest goes into history.
+ */
+async function stats(samples, data) {
+  const avg = (k) => { const v = samples.map((x) => x[k]).filter((x) => x != null && x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  // Without the power figures the recording must still be saved.
+  const power = await invoke('ride_metrics', { ride: data }).catch(() => null);
+  const { avgPower = null, np = null, tss = null, kj = null, intensity = null } = power || {};
+  return { intensity, st: { avgPower, np, avgHr: avg('hr'), maxHr: Math.max(0, ...samples.map((s) => s.hr || 0)) || null, avgCadence: avg('c'), kj, tss } };
 }
 
 /** End of the ride: save the FIT file, add to history and plan, evaluate FTP tests, show the summary, upload to Garmin and services. */
@@ -186,19 +194,20 @@ async function finishRide(ride, completed) {
     $('.seg-ring')?.classList.add('finished');
     $('#gauge')?.classList.remove('on-target');
   }
-  const st = stats(ride);
   const title = ride.info?.title || ride.w.name;
+  const data = rideData(ride, title);
+  const { st, intensity } = await stats(ride.samples, data);
   const result = { status: 'done', planDuration: ride.w.duration, doneDuration: Math.round(ride.ridden), completed, ...st };
 
   let rideId, image;
   try {
     rideId = newRideId();
-    if (ride.samples.length) image = captureImage(ride, rideId, title, st);
+    if (ride.samples.length) image = captureImage(ride, rideId, title, st, intensity);
   } catch {
     // Even a webview without a usable random source must still save the recording.
     image = null;
   }
-  const fit = await saveFit(ride, title);
+  const fit = await saveFit(data);
   const entry = { rideId, file: ride.file, plan: ride.planId, title, startedAt: ride.startedAt?.toISOString(), startDate: image?.startDate, at: new Date().toISOString(), ...result, fitPath: fit?.path || null, distanceKm: fit?.summary?.distanceKm ?? null };
   state.history.unshift(entry); // never capped: old rides stay the rider's (and sync keeps them all)
   if (ride.planId) await markEntry(ride.planId, ride.file, result); else await api.saveState();
@@ -213,16 +222,9 @@ async function finishRide(ride, completed) {
  * names the activity after it (and forwards that name to Strava); the rename after the upload comes
  * too late for Strava. Resolves Rust's { path, garminPath, summary } or null (nothing recorded / error).
  */
-async function saveFit(ride, title) {
-  if (!ride.samples.length) return null;
-  const F = ftp(), m = ride.mult();
-  const steps = ride.w.segments.map((sg) => ({
-    duration: Math.max(1, Math.round(sg.duration)),
-    lo: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p0 * F * m),
-    hi: sg.p0 == null || sg.erg === false ? null : Math.round(sg.p1 * F * m),
-    kind: sg.type === 'warmup' ? 'warmup' : sg.type === 'cooldown' ? 'cooldown' : sg.type === 'off' ? 'rest' : null,
-  }));
-  return invoke('save_activity', { ride: { name: title, ftp: F, steps, samples: ride.samples.map(({ wall, p, c, hr, v, seg }) => ({ wall, p, c, hr, v, seg })) } })
+async function saveFit(data) {
+  if (!data.samples.length) return null;
+  return invoke('save_activity', { ride: data })
     .catch((e) => { toast(t('couldNotSaveRide', { e })); return null; });
 }
 
@@ -371,7 +373,7 @@ async function showSummary(ride, { title, completed, st, fit, entry, testResult,
 }
 
 // Resolve language, theme tokens and FTP before a test result or a new ride can change them.
-function captureImage(ride, rideId, title, st) {
+function captureImage(ride, rideId, title, st, intensity) {
   const root = getComputedStyle(document.documentElement);
   const style = {};
   for (const key of ['bg', 'text', 'muted', 'accent', 'trace', 'font', 'num']) style[key] = root.getPropertyValue(`--${key}`).trim();
@@ -380,10 +382,10 @@ function captureImage(ride, rideId, title, st) {
   const hasTargets = ride.samples.some((s) => s.tp != null);
   const metrics = [[t('bDuration'), fmtTime(ride.ridden)]];
   if (st.avgPower != null) metrics.push([t('imageAvgPower'), `${st.avgPower} W`]);
-  if (st.np) metrics.push(['NP', `${st.np} W`]);
+  if (st.np != null) metrics.push(['NP', `${st.np} W`]);
   if (st.tss != null) {
     metrics.push(['TSS', String(st.tss)]);
-    metrics.push(['IF', (st.np / ftp()).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]);
+    metrics.push(['IF', intensity.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]);
   }
   if (st.kj != null) metrics.push([t('imageEnergy'), `${st.kj} kJ`]);
   const heading = imageHeading({

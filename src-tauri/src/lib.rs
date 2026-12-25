@@ -428,6 +428,14 @@ fn in_activities(dir: &Path, path: &Path) -> Res<PathBuf> {
     }
 }
 
+/// The power figures of a finished ride, as the FIT files get them. Separate from `save_activity`
+/// so the summary and history still have them when saving fails.
+#[tauri::command]
+async fn ride_metrics(window: tauri::WebviewWindow, ride: fit::Ride) -> Res<fit::PowerMetrics> {
+    activity_image::main_window(window.label())?;
+    Ok(fit::power_metrics(&ride.samples, ride.ftp))
+}
+
 /// Encode a finished ride as FIT and store it with the profile: a generic file
 /// (export) plus a Garmin-flavoured copy for Garmin Connect. Returns { path, garminPath, summary }.
 #[tauri::command]
@@ -1131,6 +1139,7 @@ pub fn run() {
             rebalance_preview,
             rebalance_save,
             pick_zwo_dir,
+            ride_metrics,
             save_activity,
             begin_activity_image,
             save_activity_image,

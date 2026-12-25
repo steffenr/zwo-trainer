@@ -270,6 +270,23 @@ export function tauriMock(data) {
       if (profile.id !== riderId || image?.riderId !== riderId || !image.png.startsWith('iVBORw0KGgo')) throw Error('Image unavailable');
       return image.png;
     },
+    // Stands in for fit::power_metrics; the Rust tests own the rules.
+    ride_metrics: ({ ride }) => {
+      const p = ride.samples.map((x) => x.p).filter((x) => x != null && x >= 0);
+      const sum = p.reduce((a, b) => a + b, 0);
+      let np = null;
+      if (p.length >= 30) {
+        let fourth = 0, window = 0;
+        p.forEach((w, i) => { window += w - (p[i - 30] ?? 0); if (i >= 29) fourth += (window / 30) ** 4; });
+        np = Math.round((fourth / (p.length - 29)) ** 0.25);
+      }
+      return {
+        avgPower: p.length ? Math.round(sum / p.length) : null, np,
+        intensity: np == null ? null : Math.round((np / ride.ftp) * 1000) / 1000,
+        tss: np == null ? null : Math.round((ride.samples.length * np * np) / (36 * ride.ftp * ride.ftp)),
+        kj: p.length ? Math.round(sum / 1000) : null,
+      };
+    },
     save_activity: () => {
       if (shots.failFit) throw Error('Cannot save FIT');
       return { path: '/Users/lena/Library/Application Support/zwoTrainer/activities/ride.fit', summary: { distanceKm: 38.4 } };

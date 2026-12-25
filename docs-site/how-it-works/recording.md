@@ -23,9 +23,20 @@ The ride loop ticks four times a second; once per second it records power, caden
 
 Speed and distance come from the trainer, or from [virtual shifting](/how-it-works/virtual-shifting) when it's on.
 
-**NP, IF and TSS** are calculated from what you actually rode, with your FTP at the time: IF = NP ÷ FTP, TSS = seconds × NP × IF ÷ (FTP × 3600) × 100.
-
 **Workouts longer than 100 steps** keep only their name in the file, because FIT devices and Garmin Connect cap workouts at 100 steps. The ride itself is complete.
+
+## Power and training load
+
+The ride summary, history, workout image and both FIT files use the same calculation, so they show the same numbers.
+
+- **Coasting** is a measured 0 W. It counts in average power and NP.
+- **A sensor dropout** has no reading. Average power, NP and energy leave that second out.
+- **Average power** is rounded to whole watts.
+- **NP** is the fourth-power average of a 30-second rolling average, rounded to whole watts. It needs 30 power readings.
+- **IF** = NP ÷ FTP, with your FTP at the time.
+- **TSS** = seconds × IF² ÷ 3600 × 100, rounded to a whole number. It uses the rounded NP and every recorded second, dropouts included. Pauses aren't recorded, so they add nothing.
+
+With no power reading at all, these figures stay empty. A ride spent entirely at 0 W shows zeros. Rides saved before this change keep the numbers they were saved with.
 
 ## Two flavours
 
