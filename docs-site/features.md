@@ -103,6 +103,6 @@ More: [Ride history](/guide/history), [Garmin Connect](/connections/garmin), [St
 ## Ready to ride?
 
 <div class="zt-hero"><div class="cta">
-  <a class="zt-btn primary" href="/zwo-trainer/download">Download zwoTrainer</a>
-  <a class="zt-btn" href="/zwo-trainer/getting-started/first-ride">Your first ride</a>
+  <a class="zt-btn primary" href="/download">Download zwoTrainer</a>
+  <a class="zt-btn" href="/getting-started/first-ride">Your first ride</a>
 </div></div>

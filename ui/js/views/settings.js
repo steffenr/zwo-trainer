@@ -164,7 +164,7 @@ function settingsSyncTab(s, { garmin, targets, svcs }) {
       ${svcs.length > 0 && html`<h3 class="svc-group">${tHtml('morePlatforms')}</h3>${svcs.map(serviceCard)}`}`;
 }
 
-const ABOUT_LINKS = [['https://steffenr.github.io/zwo-trainer/', 'website'], ['https://github.com/steffenr/zwo-trainer', 'sourceCode'], ['https://github.com/steffenr/zwo-trainer/releases/latest/download/THIRD-PARTY-NOTICES.html', 'thirdParty'], ['https://buymeacoffee.com/steffenr', 'buyCoffee']];
+const ABOUT_LINKS = [['https://zwotrainer.cc/', 'website'], ['https://github.com/steffenr/zwo-trainer', 'sourceCode'], ['https://github.com/steffenr/zwo-trainer/releases/latest/download/THIRD-PARTY-NOTICES.html', 'thirdParty'], ['https://buymeacoffee.com/steffenr', 'buyCoffee']];
 
 /** The mcp_status Rust returned when Settings opened ({ available, enabled, write, edit, command, config }). */
 let mcpSetup = {};

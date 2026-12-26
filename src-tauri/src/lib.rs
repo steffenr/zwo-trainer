@@ -627,7 +627,7 @@ fn open_link(handle: tauri::AppHandle, url: String) -> Res<()> {
 // ---------------------------------------------------------------- macOS app menu
 
 #[cfg(target_os = "macos")]
-const WEBSITE: &str = "https://steffenr.github.io/zwo-trainer/";
+const WEBSITE: &str = "https://zwotrainer.cc/";
 #[cfg(target_os = "macos")]
 const SOURCE: &str = "https://github.com/steffenr/zwo-trainer";
 
