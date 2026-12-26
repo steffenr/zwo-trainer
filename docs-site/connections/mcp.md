@@ -11,6 +11,8 @@ It is built into the app. Your assistant starts it in the background with `zwotr
 3. To let it also rearrange plans you already have, tick **Also allow them to change existing plans**.
 4. Click **Copy setup** and paste it into your assistant's MCP configuration (for Claude Desktop: *Settings → Developer → Edit Config*). Restart the assistant once so it picks the server up.
 
+<Shot name="settings-ai" card alt="Settings → App → AI assistants with the three boxes ticked and the Copy setup button" />
+
 The boxes apply at once, without restarting zwoTrainer or the assistant: the server checks them on every request. Untick the first and a connected assistant loses access with its next request. All are off on a new install, belong to this computer and aren't synced.
 
 **Copy setup** fills in where zwoTrainer is installed. On macOS it looks like this:

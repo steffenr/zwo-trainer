@@ -65,6 +65,28 @@ export default [
     },
   },
   {
+    name: 'settings-ai', about: 'Settings → App → AI assistants: the three opt-in boxes (all ticked) and Copy setup',
+    viewport: [1400, 1400], scale: 2,
+    async run(s) {
+      await s.open();
+      await s.click('#btn-settings');
+      await s.click('#tab-app');
+      for (const n of ['mcpOn', 'mcpWrite', 'mcpEdit']) await s.page.locator(`#modal [name=${n}]`).check();
+      // the group is a heading, a form and a summary row without a wrapper: wrap them so one element can be shot
+      await s.page.evaluate(() => {
+        const form = document.querySelector('#modal [name=mcpOn]').closest('.form');
+        const head = form.previousElementSibling;
+        const sum = form.nextElementSibling;
+        const wrap = document.createElement('div');
+        wrap.id = 'shot-mcp';
+        wrap.style.cssText = 'padding:22px 24px;background:var(--surface);border-radius:14px';
+        head.before(wrap);
+        wrap.append(head, form, sum);
+      });
+      return '#shot-mcp';
+    },
+  },
+  {
     name: 'planner', about: 'Offline plan preview with indoor and outdoor load, recovery weeks and workout profiles',
     async run(s) {
       await s.open('#/planner');
