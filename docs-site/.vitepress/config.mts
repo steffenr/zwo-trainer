@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
-// This is the whole GitHub Pages site, published at https://steffenr.github.io/zwo-trainer/ (pages.yml builds it).
+// This is the whole website, published at https://zwotrainer.cc/ on netcup webhosting (pages.yml builds and uploads it).
 // Screenshots (public/img/<name>-{dark,light}.webp) are written by scripts/shots/run.mjs; the fonts are vendored
 // in .vitepress/theme/fonts/, so the site loads nothing from another host.
 
@@ -22,12 +22,17 @@ export default withMermaid(
     description:
       'Documentation for zwoTrainer: ride Zwift .zwo workouts on a Bluetooth smart trainer in ERG mode, build plans and workouts offline, record FIT files.',
     lang: 'en',
-    base: '/zwo-trainer/',
+    // A page's `lang:` front matter (the German and French home pages, the German legal pages) goes into <html lang>.
+    transformHtml(code, _id, ctx) {
+      const lang = ctx.pageData.frontmatter?.lang
+      return typeof lang === 'string' ? code.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`) : code
+    },
+    base: '/',
     cleanUrls: true,
     lastUpdated: true,
     appearance: true,
     head: [
-      ['link', { rel: 'icon', href: '/zwo-trainer/icon.svg', type: 'image/svg+xml' }],
+      ['link', { rel: 'icon', href: '/icon.svg', type: 'image/svg+xml' }],
       ['meta', { name: 'theme-color', content: '#007690' }],
     ],
     themeConfig: {
@@ -52,6 +57,11 @@ export default withMermaid(
             { text: 'Project', items: [
               { text: 'Development', link: '/development/' },
               { text: 'Thanks', link: '/about/thanks' },
+            ] },
+            { text: 'Legal', items: [
+              { text: 'Legal notice (Impressum)', link: '/legal-notice' },
+              { text: 'Privacy', link: '/privacy' },
+              { text: 'Terms of use', link: '/terms' },
             ] },
           ],
         },

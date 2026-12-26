@@ -246,5 +246,7 @@ jobs:
       ref: ${{ github.ref_name }}
     permissions:
       contents: read
-      pages: write
-      id-token: write
+    secrets:
+      NETCUP_SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+      NETCUP_USER: ${{ secrets.NETCUP_USER }}
+      NETCUP_KNOWN_HOSTS: ${{ secrets.NETCUP_KNOWN_HOSTS }}

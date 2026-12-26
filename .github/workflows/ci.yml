@@ -72,7 +72,7 @@ jobs:
         run: node scripts/check-knowledge.mjs
 
   # The docs site (VitePress, docs-site/). The build fails on dead links, so a broken link fails
-  # the pull request instead of the release's Pages deploy.
+  # the pull request instead of the release's site deploy.
   docs:
     name: docs build
     runs-on: ubuntu-latest

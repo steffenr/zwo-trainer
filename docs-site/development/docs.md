@@ -1,6 +1,6 @@
 # Writing these docs
 
-These pages are a [VitePress](https://vitepress.dev) site in `docs-site/`, and they are the whole website at [steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/): the home page, features, download and the documentation. The README keeps only a short pitch and links here.
+These pages are a [VitePress](https://vitepress.dev) site in `docs-site/`, and they are the whole website at [zwotrainer.cc](https://zwotrainer.cc/): the home page, features, download and the documentation. The README keeps only a short pitch and links here.
 
 ## Run locally
 
@@ -9,9 +9,9 @@ Needs Node 20 or newer. Node is only for building the docs; the app itself never
 ```bash
 cd docs-site
 npm ci                # once
-npm run dev           # http://localhost:5173/zwo-trainer/
+npm run dev           # http://localhost:5173/
 npm run build         # fails on dead links
-npm run preview       # serve the built site, as GitHub Pages does (port 4173)
+npm run preview       # serve the built site (port 4173)
 ```
 
 Screenshots live in `docs-site/public/img/` (written by the screenshot script, see [Screenshots](/development/screenshots)) and the fonts in `.vitepress/theme/fonts/`. Nothing is loaded from another host.
@@ -20,7 +20,8 @@ Screenshots live in `docs-site/public/img/` (written by the screenshot script, s
 
 | Path | Holds |
 |---|---|
-| `index.md`, `features.md`, `download.md` | the home page, the features overview and the download page (custom layout) |
+| `index.md`, `features.md`, `download.md` | the home page, the features overview and the download page (custom layout). `index.md`, `de/index.md` and `fr/index.md` are one line each: `<HomePage lang="…" />` |
+| `legal-notice.md`, `privacy.md`, `terms.md`, `de/impressum.md`, `de/datenschutz.md`, `de/nutzungsbedingungen.md` | the legal pages; the German ones are binding (see `docs/superpowers/specs/2026-12-23-legal-pages-design.md`) |
 | `getting-started/` | install, first ride, the workouts folder |
 | `guide/` | one page per screen or feature, in the order riders meet them |
 | `how-it-works/` | the rules behind the numbers, checked against the code |
@@ -29,7 +30,7 @@ Screenshots live in `docs-site/public/img/` (written by the screenshot script, s
 | `help/` | troubleshooting, FAQ, pitfalls, glossary |
 | `development/` | this section |
 | `.vitepress/config.mts` | base path, navigation, sidebar, search |
-| `.vitepress/theme/` | the zwoTrainer look (`custom.css`) and the components below |
+| `.vitepress/theme/` | the zwoTrainer look (`custom.css`), the home page's own styles (`home.css`, classes `zh-*`) and the components below |
 
 A new page needs a sidebar entry in `config.mts`.
 
@@ -44,6 +45,7 @@ The site shares the app's design (see [DESIGN.md](https://github.com/steffenr/zw
 | `<Shot name="ride" alt="…" />` | the screenshot pair `public/img/ride-{dark,light}.webp` in a window frame; the page shows the one matching its theme. `card` for dialogs (narrower, no title bar), `wide` for wide cards, `caption="…"` below. |
 | `<Z n="4" />` | a zone tag in the zone's colour; `n="free"` for free ride |
 | `<Zones />` | the logo's stepped zone blocks |
+| `<HomePage lang="en" />` | the whole home page. Text comes from `.vitepress/theme/home-i18n/{en,de,fr}.json` (same keys everywhere; `` `code` `` and `**bold**` are the only marks); layout and links live once in `components/HomePage.vue`. It contains `<WorkoutHero />`, the animated workout profile: five example workouts (two normal, three hard), each with a simulated heart-rate line that is revealed in step with the playhead (same 24 s loop in `home.css`), one picked at random in the browser on each load, bar height is % of FTP, zones by the app's limits. Nothing is stored for the pick. `<Shot :bar="false" />` drops the title bar |
 | `<kbd>Space</kbd>` | a key |
 | `::: tip` / `info` / `warning` / `danger` | callouts |
 | ` ```mermaid ` | a diagram, drawn in the docs' colours in both themes; click it (or press Enter) to open it full screen with zoom and pan |
@@ -73,4 +75,4 @@ Screenshots are scripted, never taken by hand. A missing view means a new shot i
 
 ## Publishing
 
-`pages.yml` builds this site and deploys it as of the latest release tag; the build fills the app version from `src-tauri/Cargo.toml` into the `<version>` placeholders of the download and install pages. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link or a leftover `<version>` placeholder fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.
+`pages.yml` builds this site and uploads it over SSH to the netcup webhosting behind zwotrainer.cc, as of the latest release tag (secrets `NETCUP_SSH_KEY`, `NETCUP_USER`, `NETCUP_KNOWN_HOSTS`; `public/.htaccess` provides HTTPS and the clean URLs). The new version is unpacked beside the live folder and swapped in at the end. The build fills the app version from `src-tauri/Cargo.toml` into the `<version>` placeholders of the download and install pages. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link or a leftover `<version>` placeholder fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.

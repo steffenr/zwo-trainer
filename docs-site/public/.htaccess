@@ -1,0 +1,8 @@
+# Served by netcup's Apache: HTTPS only, clean URLs (/download -> download.html), the site's own 404 page.
+RewriteEngine On
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.html -f
+RewriteRule ^(.*)$ $1.html [L]
+ErrorDocument 404 /404.html

@@ -6,7 +6,7 @@
 
 zwoTrainer rides Zwift `.zwo` workouts on a Bluetooth smart trainer in ERG mode and turns folders of workouts into training plans. Every ride is recorded as a FIT file and can be uploaded to Garmin Connect (and from there to Strava) and Intervals.icu. It runs on macOS, Windows and Linux. No subscription or account is required.
 
-**[Documentation](https://steffenr.github.io/zwo-trainer/)** · **[Download](https://steffenr.github.io/zwo-trainer/download)** · **[Latest release](https://github.com/steffenr/zwo-trainer/releases/latest)** · **[MIT License](LICENSE)**
+**[Documentation](https://zwotrainer.cc/)** · **[Download](https://zwotrainer.cc/download)** · **[Latest release](https://github.com/steffenr/zwo-trainer/releases/latest)** · **[MIT License](LICENSE)**
 
 - **Plans and workouts:** ride a folder as a plan, or create plans and single workouts offline.
 - **Workout images** show your power against the targets. Save a PNG offline. By default, zwoTrainer attaches it to the verified Garmin Connect activity. You can turn this off in Settings → Connections.
@@ -17,26 +17,26 @@ zwoTrainer rides Zwift `.zwo` workouts on a Bluetooth smart trainer in ERG mode 
 
 ## Get started
 
-1. [Download](https://steffenr.github.io/zwo-trainer/download) the installer for your system. The installers are unsigned, so the system asks once on first launch; the [install guide](https://steffenr.github.io/zwo-trainer/getting-started/install) shows what to click.
-2. Follow the [first ride](https://steffenr.github.io/zwo-trainer/getting-started/first-ride): point zwoTrainer at a folder of `.zwo` files, enter your FTP and connect your trainer. No hardware at hand? Every device dialog has **Use simulator**.
+1. [Download](https://zwotrainer.cc/download) the installer for your system. The installers are unsigned, so the system asks once on first launch; the [install guide](https://zwotrainer.cc/getting-started/install) shows what to click.
+2. Follow the [first ride](https://zwotrainer.cc/getting-started/first-ride): point zwoTrainer at a folder of `.zwo` files, enter your FTP and connect your trainer. No hardware at hand? Every device dialog has **Use simulator**.
 
 ## Documentation
 
-The full documentation is at **[steffenr.github.io/zwo-trainer](https://steffenr.github.io/zwo-trainer/)**; its source is in [`docs-site/`](docs-site/).
+The full documentation is at **[zwotrainer.cc](https://zwotrainer.cc/)**; its source is in [`docs-site/`](docs-site/).
 
 | | |
 |---|---|
-| [Guide](https://steffenr.github.io/zwo-trainer/guide/app-tour) | every screen, from plans and the builders to riding, history and settings |
-| [How it works](https://steffenr.github.io/zwo-trainer/how-it-works/erg) | ERG, zones, FTP tests, virtual shifting, recording, sync, updates |
-| [Devices & services](https://steffenr.github.io/zwo-trainer/connections/devices) | trainers, controllers, Garmin, Strava, Intervals.icu, COROS |
-| [Reference](https://steffenr.github.io/zwo-trainer/reference/keyboard) | keyboard shortcuts, the `.zwo` format, where your data lives |
-| [Help](https://steffenr.github.io/zwo-trainer/help/troubleshooting) | troubleshooting, FAQ, glossary |
+| [Guide](https://zwotrainer.cc/guide/app-tour) | every screen, from plans and the builders to riding, history and settings |
+| [How it works](https://zwotrainer.cc/how-it-works/erg) | ERG, zones, FTP tests, virtual shifting, recording, sync, updates |
+| [Devices & services](https://zwotrainer.cc/connections/devices) | trainers, controllers, Garmin, Strava, Intervals.icu, COROS |
+| [Reference](https://zwotrainer.cc/reference/keyboard) | keyboard shortcuts, the `.zwo` format, where your data lives |
+| [Help](https://zwotrainer.cc/help/troubleshooting) | troubleshooting, FAQ, glossary |
 
 ## Contributing
 
 Built with **Tauri 2**: a Rust core and a plain HTML/CSS/JS interface, with no Node and no bundler in the app.
 
-- [Build from source](https://steffenr.github.io/zwo-trainer/development/), plus architecture, testing and releasing.
+- [Build from source](https://zwotrainer.cc/development/), plus architecture, testing and releasing.
 - Start with [AGENTS.md](AGENTS.md) to find project rules, topic guides and checks for your change.
 - [DESIGN.md](DESIGN.md): the visual design system.
 

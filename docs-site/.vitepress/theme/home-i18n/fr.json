@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "title": "zwoTrainer : roule les entraînements .zwo de Zwift en mode ERG",
+    "description": "Roule les entraînements .zwo de Zwift sur un home trainer connecté via Bluetooth en mode ERG, crée des programmes et des séances hors ligne, et laisse un assistant IA t’aider. Gratuit, sans compte."
+  },
+  "langLabel": "Langue",
+  "hero": {
+    "h1": "Tes entraînements **.zwo**, sur ton home trainer connecté.",
+    "lead": "Indique à zwoTrainer un dossier contenant des entraînements Zwift et effectue-les en mode ERG sur n'importe quel home trainer connecté via Bluetooth. Crée des programmes et des entraînements dans l'application, ou laisse ton assistant IA s'en charger. Gratuit, fonctionne hors ligne, sans compte.",
+    "download": "Télécharger",
+    "seeRide": "Découvre-le en action"
+  },
+  "factsLabel": "En bref",
+  "facts": [
+    "**Gratuit** et open source (licence MIT)",
+    "**Pas de compte**, pas de télémétrie",
+    "**Hors ligne** sauf pour les téléchargements et la synchronisation",
+    "**macOS, Windows et Linux**"
+  ],
+  "profile": {
+    "meta": "{min} min · la hauteur de chaque bloc indique le % de ton FTP",
+    "aria": "Exemple : la fiche de l'entraînement {name} : {main}",
+    "warm": "Échauffement",
+    "cool": "Récupération",
+    "hr": "Fréquence cardiaque (simulée)",
+    "shuffle": "Afficher une autre séance d'entraînement",
+    "mains": {
+      "endurance": "40 min à un rythme constant à 70 % du FTP",
+      "sweet": "3 × 12 min à 90 % du FTP",
+      "threshold": "2 × 20 min à 100 % du FTP",
+      "vo2": "5 × 4 min à 120 % du FTP",
+      "sprint": "10 × 30 s à fond"
+    }
+  },
+  "ride": {
+    "h2": "Le home trainer maintient la puissance. Tu pédales.",
+    "lead": "Chaque segment de l'entraînement devient un objectif de puissance, mis à jour toutes les secondes. Les intervalles, les rampes et les temps de repos s'adaptent automatiquement, et l'écran est conçu pour être lu depuis la selle.",
+    "alt": "L'écran d'entraînement au milieu d'un intervalle « sweet spot » : jauge de puissance en temps réel, segment actuel et suivant, graphique de l'entraînement",
+    "items": [
+      {
+        "h": "ERG, rampes incluses",
+        "p": "Les objectifs suivent le fichier. Ajuste l’intensité de 1 % à l’aide du clavier ou d’une manette."
+      },
+      {
+        "h": "Des vitesses quand tu le souhaites",
+        "p": "Les segments « free-ride » et « all-out » désactivent l’ERG. Une transmission virtuelle à 24 vitesses convertit la cadence en watts."
+      },
+      {
+        "h": "Chaque entraînement est enregistré",
+        "p": "Un fichier FIT par séance, un tour par segment, prêt pour Garmin Connect ou Intervals.icu."
+      }
+    ],
+    "more1": "Comment réaliser une séance d’entraînement →",
+    "more2": "Comment fonctionne l’ERG →"
+  },
+  "build": {
+    "h2": "Crée ton propre entraînement",
+    "lead": "Pas d’entraînement aujourd’hui ? zwoTrainer dispose de deux outils de création qui fonctionnent hors ligne et enregistrent des fichiers standard `.zwo`, pour que tout ce que tu crées t’appartienne. Un assistant IA peut également t’aider.",
+    "plan": {
+      "h": "Crée un programme adapté à ta semaine",
+      "p": "Choisis un objectif et les jours où tu peux t’entraîner. Prévisualise quatre à seize semaines de charge avant d’enregistrer quoi que ce soit, échange des séances individuelles et planifie ton programme en partant de la date d’un événement.",
+      "link": "Créer un programme →",
+      "alt": "Graphique de charge hebdomadaire et semaine détaillée d’entraînements dans l’aperçu du programme"
+    },
+    "workout": {
+      "h": "Créer une séance d’entraînement sur mesure",
+      "p": "Choisis un type de séance ou laisse l’assistant en choisir un pour toi, définis la durée et l’intensité, puis compare trois suggestions. Fais glisser le graphique pour en modifier une, enregistre un fichier `.zwo` et lance-toi tout de suite.",
+      "link": "Créer une séance d'entraînement →",
+      "alt": "Choix du type, de la durée et de l’intensité au-dessus des trois séances suggérées"
+    },
+    "ai": {
+      "h": "Laisse ton assistant IA t’aider",
+      "p": "Un serveur MCP facultatif permet à un assistant tel que Claude d'accéder à ta bibliothèque, à tes programmes et à tes sorties. Si tu l'autorises, il peut également ajouter des séances d'entraînement, mettre en file d'attente la prochaine session, créer un programme ou en réorganiser un. Tout reste désactivé jusqu’à ce que tu le coches dans les Paramètres.",
+      "link": "Assistants IA (MCP) →",
+      "alt": "Cartes de programme sur la page d’accueil, dont une marquée « Générée par l’IA » à côté du programme actif, et le filtre de programmes",
+      "alt2": "Paramètres des assistants IA : trois cases permettant de lire les données d'entraînement, d'ajouter des séances et de modifier les programmes existants, ainsi qu'un bouton pour copier la configuration"
+    }
+  },
+  "around": {
+    "h2": "Au-delà de l’écran d’entraînement",
+    "lead": "Le reste de ton entraînement se trouve dans la même application.",
+    "folder": {
+      "h": "Un dossier devient un plan d’entraînement",
+      "p": "Trie tes fichiers `.zwo` par semaine et par jour, et zwoTrainer considère ce dossier comme un plan. Les séances terminées et sautées sont mémorisées, et la suivante t’attend sur l’écran d’accueil.",
+      "link": "Choisis ton dossier d’entraînements →",
+      "alt": "Écran d’accueil avec un plan actif, ta progression et la prochaine séance prête à démarrer"
+    },
+    "compact": {
+      "h": "Entraîne-toi tout en regardant une vidéo",
+      "p": "Réduis l’écran d’entraînement en une petite barre et garde-le au-dessus de YouTube ou de n’importe quel lecteur. La même séance se poursuit, avec le même contrôle ERG et le même enregistrement.",
+      "link": "Vue compacte →",
+      "alt": "Vue compacte : jauge de puissance en temps réel avec fréquence cardiaque et cadence, et le graphique de l’entraînement dans une petite fenêtre"
+    },
+    "ftp": {
+      "h": "Mesure ton FTP",
+      "p": "Les tests Ramp, Ramp Lite, 20 minutes, 8 minutes et Power Profile sont intégrés. Un test terminé affiche son résultat en un clic, et un test qui ne peut pas fournir de chiffre fiable l’indique clairement.",
+      "link1": "Tests FTP →",
+      "link2": "Comment un test devient un FTP →",
+      "alt": "Test FTP de 20 minutes avec moyenne glissante, FTP estimé et objectif de rythme"
+    }
+  },
+  "also": {
+    "h2": "Également inclus",
+    "items": [
+      {
+        "t": "Appareils",
+        "p": "Fonctionne avec les home trainers Bluetooth Smart, les capteurs de puissance, les ceintures de fréquence cardiaque et les contrôleurs Zwift ou OpenBikeControl. Appairés une seule fois, ils se reconnectent automatiquement.",
+        "link": "Appareils"
+      },
+      {
+        "t": "Cyclistes",
+        "p": "Chaque cycliste conserve son propre FTP, ses zones, son historique, ses appareils et sa langue. Les profils se synchronisent via iCloud Drive, Dropbox, Nextcloud ou tout autre dossier synchronisé.",
+        "link": "Cyclistes"
+      },
+      {
+        "t": "Importer vers d’autres services",
+        "p": "Les fichiers FIT sont transférés vers Garmin Connect ou Intervals.icu automatiquement ou d’un simple clic. Strava est pris en charge via Garmin, tandis que COROS nécessite une importation manuelle. Une image du profil de puissance peut être jointe.",
+        "link": "Garmin Connect"
+      },
+      {
+        "t": "Tu n’as pas encore de home trainer intelligent ?",
+        "p": "Chaque fenêtre de dialogue d’appareil dispose d’un simulateur, ce qui te permet de tester l’application dans son intégralité avant de coupler quoi que ce soit.",
+        "link": "Première séance d’entraînement"
+      }
+    ]
+  },
+  "fit": {
+    "h2": "Est-ce la bonne application ?",
+    "lead": "zwoTrainer utilise le format de fichier d’entraînement de Zwift, mais rien d’autre provenant de Zwift. Il est conçu pour un entraînement structuré et exclut volontairement le jeu.",
+    "getH": "Ce que tu obtiens",
+    "get": [
+      "Contrôle ERG sur les home trainers Bluetooth Smart",
+      "N'importe quel fichier `.zwo`, qu'il s'agisse de programmes ou d'entraînements individuels",
+      "Des outils de création de programmes et d'entraînements fonctionnant hors ligne",
+      "Un serveur MCP optionnel pour les assistants IA",
+      "Cinq tests FTP et une transmission virtuelle à 24 vitesses",
+      "Enregistrement des données FIT et importation vers Garmin Connect et Intervals.icu",
+      "Plusieurs profils de cycliste, trois langues, thèmes clair et foncé"
+    ],
+    "leaveH": "Ce qui est délibérément omis",
+    "leave": [
+      "Pas de monde virtuel, d’avatars ni de parcours",
+      "Pas de compte, d’abonnement ni de formule payante",
+      "Pas de télémétrie. Tes fichiers et tes données restent sur ton ordinateur",
+      "Il faut un home trainer compatible Bluetooth Smart ou le simulateur"
+    ],
+    "faq": "Plus d’infos dans la FAQ →"
+  },
+  "start": {
+    "h2": "Commence là où tu en es",
+    "items": [
+      {
+        "t": "J’ai un dossier de fichiers .zwo",
+        "p": "Indique-le à l’application. Les dossiers deviennent des plans d’entraînement ou des collections.",
+        "go": "Choisis ton dossier d’entraînements →"
+      },
+      {
+        "t": "Je veux d’abord tout voir",
+        "p": "Tous les écrans avec des captures d’écran, une section par écran.",
+        "go": "Toutes les fonctionnalités →"
+      },
+      {
+        "t": "Je veux juste rouler",
+        "p": "Installe l’application, définis ta valeur FTP, connecte ton home trainer et commence à pédaler.",
+        "go": "Ton premier entraînement →"
+      }
+    ]
+  },
+  "end": {
+    "h2": "C'est l'heure de rouler.",
+    "p": "Programmes d'installation pour macOS, Windows et Linux. L'application se met à jour automatiquement avec des versions signées.",
+    "download": "Télécharger",
+    "install": "Guide d'installation"
+  },
+  "support": {
+    "h2": "L'appli te plaît ? Offre-moi un thé",
+    "p": "zwoTrainer est gratuit, ne contient aucune publicité et ne nécessite pas de compte. Si tu l'utilises pour ton entraînement, une tasse de thé m'aide à continuer à le développer. Mettre une étoile au dépôt ou signaler un bug sur GitHub m'aide aussi.",
+    "coffee": "Offre-moi un thé",
+    "via": "Les pourboires passent par « Buy Me a Coffee ».",
+    "star": "Ajoute une étoile sur GitHub"
+  },
+  "docs": {
+    "label": "Documentation",
+    "note": "La documentation est en anglais."
+  },
+  "zoom": {
+    "open": "Agrandir la capture d'écran",
+    "close": "Fermer l'agrandissement"
+  }
+}
