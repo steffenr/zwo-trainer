@@ -162,7 +162,7 @@ function historyRow(h, i) {
       <div class="htitle"><b>${h.title}</b><small class="muted">${h.plan ? planById(h.plan)?.name || h.plan : tHtml('freeRide')}${h.completed === false && html` · ${tHtml('endedEarly')}`}</small>
         <span data-garmin-verification="${i}">${garminVerification(h, i)}</span></div>
       <div class="hstat">${fmtTime(h.doneDuration || 0)}</div>
-      <div class="hstat">${h.avgPower ? `${h.avgPower} W` : '–'}</div>
+      <div class="hstat">${h.avgPower != null ? `${h.avgPower} W` : '–'}</div>
       <div class="hstat">${h.avgHr ? `${h.avgHr} bpm` : '–'}</div>
       <div class="hact">${garmin}<span data-service-badges="${i}">${svcBadges(h)}</span>
         ${h.fitPath && html`<button class="btn ghost sm" data-act="h-fit" data-i="${i}" title="${tText('saveFitFile')}">FIT</button>`}

@@ -1,0 +1,12 @@
+[
+  { "name": "measured zeros count", "ftp": 250, "power": [[30, 200], [30, 0]], "expect": { "avgPower": 100, "np": 135, "intensity": 0.54, "tss": 0, "kj": 6 } },
+  { "name": "missing power is left out", "ftp": 250, "power": [[30, 200], [30, null]], "expect": { "avgPower": 200, "np": 200, "intensity": 0.8, "tss": 1, "kj": 6 } },
+  { "name": "negative power is a dropout", "ftp": 250, "power": [[30, 200], [30, -12]], "expect": { "avgPower": 200, "np": 200, "intensity": 0.8, "tss": 1, "kj": 6 } },
+  { "name": "TSS counts dropout seconds", "ftp": 250, "power": [[30, 250], [30, null]], "expect": { "avgPower": 250, "np": 250, "intensity": 1, "tss": 2, "kj": 8 } },
+  { "name": "IF halves round up", "ftp": 400, "power": [[36, 201]], "expect": { "avgPower": 201, "np": 201, "intensity": 0.503, "tss": 0, "kj": 7 } },
+  { "name": "all zero", "ftp": 250, "power": [[60, 0]], "expect": { "avgPower": 0, "np": 0, "intensity": 0, "tss": 0, "kj": 0 } },
+  { "name": "all missing", "ftp": 250, "power": [[60, null]], "expect": { "avgPower": null, "np": null, "intensity": null, "tss": null, "kj": null } },
+  { "name": "under 30 readings", "ftp": 250, "power": [[29, 200], [31, null]], "expect": { "avgPower": 200, "np": null, "intensity": null, "tss": null, "kj": 6 } },
+  { "name": "zero FTP", "ftp": 0, "power": [[60, 200]], "expect": { "avgPower": 200, "np": 200, "intensity": null, "tss": null, "kj": 12 } },
+  { "name": "missing FTP", "ftp": null, "power": [[60, 200]], "expect": { "avgPower": 200, "np": 200, "intensity": null, "tss": null, "kj": 12 } }
+]

@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tauriMock } from './mock.js';
+import { mockRideMetrics, tauriMock } from './mock.js';
 import { rider, backend, NOW, TIMEZONE } from './rider.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +63,7 @@ export async function newShotPage(browser, { base, fixture, theme, viewport = [1
   tweakRider?.(profile);
   await page.clock.install({ time: new Date(Date.parse(NOW) - 1000) });
   await page.clock.pauseAt(new Date(NOW));
+  await page.addInitScript(`window.__mockRideMetrics = ${mockRideMetrics}`);
   await page.addInitScript(tauriMock, { ...fixture, ...backend, profile, freePower: free, version: 'dev' });
   return { page, context, errors };
 }

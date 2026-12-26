@@ -597,13 +597,14 @@ class Ride {
     }
 
     if (this.running) {
+      // a late tick can run past the end; that time is not part of the ride
+      this.ridden += Math.min(dt, Math.max(0, this.w.duration - this.t));
       this.t += dt;
-      this.ridden += dt;
       // Fill every second since the last sample so recordings stay 1 Hz: a late tick (the webview
       // throttles timers in a hidden or minimised window, or dev fast-forward with ?speed) must not
       // leave gaps in the FIT file or make test efforts look short. seek() moves lastSec to the
       // second before the new position, so a jump never records fake seconds in between.
-      const fill = recordingFill({ t: this.t, lastSec: this.lastSec, sampleCount: this.samples.length, startedAt: this.startedAt.getTime(), speed: SPEED });
+      const fill = recordingFill({ ridden: this.ridden, lastSec: this.lastSec, sampleCount: this.samples.length, startedAt: this.startedAt.getTime(), speed: SPEED });
       if (fill) {
         this.lastSec = fill.sec;
         for (let ts = fill.from; ts <= fill.sec; ts++) {

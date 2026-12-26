@@ -49,7 +49,9 @@ sequenceDiagram
     R->>T: FTMS control point (clamped to power range, deduped)
     U->>U: render(): paint only changed values
   end
-  U->>R: finish → invoke save_activity (FIT ×2)
+  U->>R: finish → invoke ride_metrics (power figures)
+  R-->>U: {avgPower, np, intensity, tss, kj}
+  U->>R: invoke save_activity (FIT ×2)
   R-->>U: {path, garminPath, summary}
   U->>R: garmin_upload / service_upload
   R-->>U: FIT result and separate Garmin activity status
