@@ -22,6 +22,11 @@ export default withMermaid(
     description:
       'Documentation for zwoTrainer: ride Zwift .zwo workouts on a Bluetooth smart trainer in ERG mode, build plans and workouts offline, record FIT files.',
     lang: 'en',
+    // A page's `lang:` front matter (the German and French home pages, the German legal pages) goes into <html lang>.
+    transformHtml(code, _id, ctx) {
+      const lang = ctx.pageData.frontmatter?.lang
+      return typeof lang === 'string' ? code.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`) : code
+    },
     base: '/',
     cleanUrls: true,
     lastUpdated: true,

@@ -20,7 +20,7 @@ Yes. Everything except uploads, sync through your cloud app and the update check
 
 ### Which languages?
 
-English, German and French. The app follows your system language until you pick one under **Settings → App**. These docs are English.
+English, German and French. The app follows your system language until you pick one under **Settings → App**. The home page is also in [German](/de/) and [French](/fr/); the rest of these docs are English.
 
 ## Training
 

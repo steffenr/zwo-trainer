@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "title": "zwoTrainer: Zwift-.zwo-Trainings im ERG-Modus fahren",
+    "description": "Fahre Zwift-.zwo-Trainings auf einem Bluetooth-Smart-Trainer im ERG-Modus, erstelle Trainingspläne und -einheiten offline und lass dir von einem KI-Assistenten helfen. Kostenlos, kein Konto erforderlich."
+  },
+  "langLabel": "Sprache",
+  "hero": {
+    "h1": "Deine **.zwo**-Trainings auf deinem Smart-Trainer.",
+    "lead": "Zeige zwoTrainer einen Ordner mit Zwift-Trainings und fahre sie im ERG-Modus auf jedem Bluetooth-Smart-Trainer. Erstelle Pläne und Trainings in der App oder lass deinen KI-Assistenten das übernehmen. Kostenlos, funktioniert offline, kein Konto nötig.",
+    "download": "Herunterladen",
+    "seeRide": "In Aktion sehen"
+  },
+  "factsLabel": "Auf einen Blick",
+  "facts": [
+    "**Kostenlos** und Open Source (MIT)",
+    "**Kein Konto**, keine Telemetrie",
+    "**Offline**, außer bei Uploads und Synchronisierung",
+    "**macOS, Windows und Linux**"
+  ],
+  "profile": {
+    "meta": "{min} min · Die Höhe jedes Blocks zeigt den Anteil deiner FTP in Prozent",
+    "aria": "Beispielprofil des Trainings {name}: {main}",
+    "warm": "Aufwärmen",
+    "cool": "Ausfahren",
+    "hr": "Herzfrequenz (simuliert)",
+    "shuffle": "Ein weiteres Training anzeigen",
+    "mains": {
+      "endurance": "40 Min. gleichmäßig bei 70 % der FTP",
+      "sweet": "3 × 12 Min. bei 90 % der FTP",
+      "threshold": "2 × 20 Min. bei 100 % der FTP",
+      "vo2": "5 × 4 Min. bei 120 % der FTP",
+      "sprint": "10 × 30 s Vollgas"
+    }
+  },
+  "ride": {
+    "h2": "Der Trainer hält die Wattzahl. Du trittst in die Pedale.",
+    "lead": "Jedes Segment des Trainings wird zu einem Leistungsziel, das jede Sekunde aktualisiert wird. Intervalle, Rampen und Pausen wechseln von selbst und der Bildschirm lässt sich gut vom Sattel aus ablesen.",
+    "alt": "Der Trainingsbildschirm mitten in einem Sweet-Spot-Intervall: Live-Leistungsanzeige, aktuelles und nächstes Segment, Trainingsdiagramm",
+    "items": [
+      {
+        "h": "ERG, auch mit Rampen",
+        "p": "Die Zielwerte richten sich nach der Datei. Du kannst die Intensität über die Tastatur oder einen Controller um 1 % anpassen."
+      },
+      {
+        "h": "Gänge, wann immer du willst",
+        "p": "In Freeride- und All-out-Segmenten ist ERG aus. Ein virtueller 24-Gang-Antrieb wandelt deine Trittfrequenz in Watt um."
+      },
+      {
+        "h": "Jedes Training wird aufgezeichnet",
+        "p": "Eine FIT-Datei pro Training, eine Runde pro Segment, bereit für Garmin Connect oder Intervals.icu."
+      }
+    ],
+    "more1": "So fährst du ein Training →",
+    "more2": "So funktioniert ERG →"
+  },
+  "build": {
+    "h2": "Erstelle dein eigenes Training",
+    "lead": "Heute kein Training? zwoTrainer hat zwei Builder, die offline arbeiten und Standard-`.zwo`-Dateien speichern, alles gehört also dir. Auch ein KI-Assistent kann dir helfen.",
+    "plan": {
+      "h": "Ein Plan für deine Woche",
+      "p": "Such dir ein Ziel und die Tage aus, an denen du fahren kannst. Prüfe die Belastung für vier bis sechzehn Wochen in der Vorschau, bevor etwas gespeichert wird, tausche einzelne Trainings aus und plane rückwärts vom Veranstaltungstermin.",
+      "link": "Erstelle einen Plan →",
+      "alt": "Wöchentliches Belastungsdiagramm und eine erweiterte Trainingswoche in der Planvorschau"
+    },
+    "workout": {
+      "h": "Ein Training, das passt",
+      "p": "Such dir einen Typ aus oder lass dir einen vorschlagen, leg Zeit und Intensität fest und vergleiche drei Vorschläge. Zieh am Diagramm, um einen Vorschlag anzupassen, speichere eine `.zwo`-Datei und fahr das Training sofort.",
+      "link": "Ein Training erstellen →",
+      "alt": "Auswahl von Trainingstyp, Dauer und Intensität über den drei vorgeschlagenen Trainingseinheiten"
+    },
+    "ai": {
+      "h": "Lass dir von deinem KI-Assistenten helfen",
+      "p": "Ein optionaler MCP-Server erlaubt einem Assistenten wie Claude, deine Bibliothek, Pläne und Fahrten zu lesen. Nur wenn du es erlaubst, darf er auch Trainings hinzufügen, das nächste Training einreihen, einen Plan erstellen oder umgestalten. Alles bleibt ausgeschaltet, bis du es in den Einstellungen aktivierst.",
+      "link": "KI-Assistenten (MCP) →",
+      "alt": "Plan-Karten auf dem Startbildschirm, eine mit dem Vermerk „KI-generiert“ neben dem aktiven Plan sowie der Planfilter",
+      "alt2": "Einstellungen für KI-Assistenten: drei Felder zum Einlesen von Trainingsdaten, zum Hinzufügen von Trainingseinheiten und zum Ändern bestehender Pläne sowie eine Schaltfläche zum Kopieren der Einstellungen"
+    }
+  },
+  "around": {
+    "h2": "Mehr als nur der Trainingsbildschirm",
+    "lead": "Der Rest deines Trainings steckt in derselben App.",
+    "folder": {
+      "h": "Ein Ordner wird zum Trainingsplan",
+      "p": "Sortiere deine `.zwo`-Dateien einfach nach Woche und Tag, und zwoTrainer erkennt den Ordner als Plan. Abgeschlossene und übersprungene Einheiten werden gespeichert, die nächste wartet schon auf dem Startbildschirm.",
+      "link": "Wähle deinen Trainingsordner aus →",
+      "alt": "Startbildschirm mit aktivem Plan, Fortschritt und dem nächsten Training, bereit zum Start"
+    },
+    "compact": {
+      "h": "Trainiere, während du ein Video ansiehst",
+      "p": "Verkleinere den Trainingsbildschirm zu einer schmalen Leiste und platziere ihn über YouTube oder einem beliebigen Player. Das Training läuft unverändert weiter, mit ERG-Steuerung und Aufzeichnung wie zuvor.",
+      "link": "Kompaktansicht →",
+      "alt": "Kompaktansicht: Live-Leistungsanzeige mit Herzfrequenz und Trittfrequenz sowie dem Trainingsdiagramm in einem kleinen Fenster"
+    },
+    "ftp": {
+      "h": "Messe deine FTP",
+      "p": "Ramp-, Ramp-Lite-, 20-Minuten-, 8-Minuten- und Power-Profil-Tests sind eingebaut. Nach einem abgeschlossenen Test übernimmst du das Ergebnis mit einem Klick. Kann ein Test keinen verlässlichen Wert liefern, sagt er das ehrlich.",
+      "link1": "FTP-Tests →",
+      "link2": "Wie aus einem Test eine FTP wird →",
+      "alt": "20-Minuten-FTP-Test mit gleitendem Durchschnitt, geschätztem FTP und Ziel-Tempo"
+    }
+  },
+  "also": {
+    "h2": "Ebenfalls enthalten",
+    "items": [
+      {
+        "t": "Geräte",
+        "p": "Funktioniert mit Bluetooth-Smart-Trainern, Leistungsmessern, Herzfrequenzgurten und Zwift- oder OpenBikeControl-Controllern. Einmal gekoppelt, stellen sie die Verbindung automatisch wieder her.",
+        "link": "Geräte"
+      },
+      {
+        "t": "Fahrer",
+        "p": "Jeder Fahrer hat ein eigenes Profil mit FTP, Zonen, Verlauf, Geräten und Sprache. Profile lassen sich über iCloud Drive, Dropbox, Nextcloud oder jeden anderen synchronisierten Ordner abgleichen.",
+        "link": "Fahrer"
+      },
+      {
+        "t": "Auf andere Dienste hochladen",
+        "p": "FIT-Dateien gehen automatisch oder per Klick an Garmin Connect oder Intervals.icu. Zu Strava kommen sie über Garmin, und COROS braucht einen manuellen Import. Ein Bild des Leistungsprofils kann mitgesendet werden.",
+        "link": "Garmin Connect"
+      },
+      {
+        "t": "Noch kein Smart-Trainer?",
+        "p": "Jeder Gerätedialog hat einen Simulator, sodass du die gesamte App ausprobieren kannst, bevor du etwas koppelst.",
+        "link": "Erstes Training"
+      }
+    ]
+  },
+  "fit": {
+    "h2": "Ist es die richtige App?",
+    "lead": "zwoTrainer nutzt das Trainingsdateiformat von Zwift, aber sonst nichts von Zwift. Die App ist für strukturiertes Training gemacht und lässt das Spiel bewusst weg.",
+    "getH": "Was du bekommst",
+    "get": [
+      "ERG-Steuerung auf Bluetooth-Smart-Trainern",
+      "Jede `.zwo`-Datei, als Trainingspläne oder einzelne Trainingseinheiten",
+      "Planungs- und Trainingsgeneratoren, die offline laufen",
+      "Einen optionalen MCP-Server für KI-Assistenten",
+      "Fünf FTP-Tests und ein virtueller Antrieb mit 24 Gängen",
+      "FIT-Aufzeichnung und Uploads zu Garmin Connect und Intervals.icu",
+      "Mehrere Fahrerprofile, drei Sprachen, helle und dunkle Designs"
+    ],
+    "leaveH": "Was bewusst weggelassen wird",
+    "leave": [
+      "Keine virtuelle Welt, keine Avatare und keine Strecken",
+      "Kein Konto, kein Abonnement und keine kostenpflichtige Stufe",
+      "Keine Telemetrie. Deine Dateien und Daten bleiben auf deinem Computer",
+      "Es wird ein Bluetooth-Smart-Trainer oder der Simulator benötigt"
+    ],
+    "faq": "Mehr in den FAQ →"
+  },
+  "start": {
+    "h2": "Fang dort an, wo du gerade bist",
+    "items": [
+      {
+        "t": "Ich habe einen Ordner mit .zwo-Dateien",
+        "p": "Wähle den Ordner in der App aus. Aus Ordnern werden Trainingspläne oder Sammlungen.",
+        "go": "Wähle deinen Trainingsordner aus →"
+      },
+      {
+        "t": "Ich möchte mir erst einmal alles ansehen",
+        "p": "Alle Bildschirme mit Screenshots, jeweils ein Abschnitt pro Funktion.",
+        "go": "Alle Funktionen →"
+      },
+      {
+        "t": "Ich möchte einfach nur fahren",
+        "p": "Installiere die App, stelle deinen FTP-Wert ein, verbinde deinen Smart-Trainer und fang an zu treten.",
+        "go": "Dein erstes Training →"
+      }
+    ]
+  },
+  "end": {
+    "h2": "Zeit zum Fahren.",
+    "p": "Installationsprogramme für macOS, Windows und Linux. Die App aktualisiert sich selbst mit signierten Versionen.",
+    "download": "Herunterladen",
+    "install": "Installationsanleitung"
+  },
+  "support": {
+    "h2": "Gefällt dir die App? Dann spendier mir doch einen Tee",
+    "p": "zwoTrainer ist kostenlos, werbefrei und erfordert kein Konto. Wenn es Teil deines Trainings ist, hilft mir eine Tasse Tee dabei, weiter daran zu arbeiten. Es hilft auch, wenn du das Repository mit einem Stern markierst oder einen Fehler auf GitHub meldest.",
+    "coffee": "Lade mich auf einen Tee ein",
+    "via": "Spenden laufen über „Buy Me a Coffee“.",
+    "star": "Auf GitHub einen Stern geben"
+  },
+  "docs": {
+    "label": "Dokumentation",
+    "note": "Die Dokumentation ist auf Englisch."
+  },
+  "zoom": {
+    "open": "Screenshot vergrößern",
+    "close": "Vergrößerte Ansicht schließen"
+  }
+}

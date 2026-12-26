@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "title": "zwoTrainer: ride Zwift .zwo workouts in ERG mode",
+    "description": "Ride Zwift .zwo workouts on a Bluetooth smart trainer in ERG mode, build plans and workouts offline, let an AI assistant help. Free, no account."
+  },
+  "langLabel": "Language",
+  "hero": {
+    "h1": "Your **.zwo** workouts, on your smart trainer.",
+    "lead": "Point zwoTrainer at a folder of Zwift workouts and ride them in ERG mode on any Bluetooth smart trainer. Build plans and workouts in the app, or let your AI assistant do it. Free, works offline, no account.",
+    "download": "Download",
+    "seeRide": "See it in action"
+  },
+  "factsLabel": "At a glance",
+  "facts": [
+    "**Free** and open source (MIT)",
+    "**No account**, no telemetry",
+    "**Offline** except uploads and sync",
+    "**macOS, Windows and Linux**"
+  ],
+  "profile": {
+    "meta": "{min} min · each block's height shows the % of your FTP",
+    "aria": "Example: the profile of the workout {name}: {main}",
+    "warm": "Warm-up",
+    "cool": "Cool-down",
+    "hr": "Heart rate (simulated)",
+    "shuffle": "Show another workout",
+    "mains": {
+      "endurance": "40 min steady at 70 % FTP",
+      "sweet": "3 × 12 min at 90 % FTP",
+      "threshold": "2 × 20 min at 100 % FTP",
+      "vo2": "5 × 4 min at 120 % FTP",
+      "sprint": "10 × 30 s all-out"
+    }
+  },
+  "ride": {
+    "h2": "The trainer holds the watts. You pedal.",
+    "lead": "Every segment of the workout becomes a power target, updated every second. Intervals, ramps and rests change on their own, and the screen is built to be read from the saddle.",
+    "alt": "The workout screen in the middle of a sweet-spot interval: live power gauge, current and next segment, workout chart",
+    "items": [
+      {
+        "h": "ERG, ramps included",
+        "p": "Targets follow the file. Nudge the intensity by 1 % from the keyboard or a controller."
+      },
+      {
+        "h": "Gears when you want them",
+        "p": "Free-ride and all-out segments switch ERG off. A 24-speed virtual drivetrain turns cadence into watts."
+      },
+      {
+        "h": "Every workout is recorded",
+        "p": "One FIT file per workout, a lap per segment, ready for Garmin Connect or Intervals.icu."
+      }
+    ],
+    "more1": "How to ride a workout →",
+    "more2": "How ERG works →"
+  },
+  "build": {
+    "h2": "Build your own training",
+    "lead": "No workout for today? zwoTrainer has two builders that work offline and save standard `.zwo` files, so everything you build stays yours. An AI assistant can help too.",
+    "plan": {
+      "h": "Create a plan around your week",
+      "p": "Pick a goal and the days you can ride. Preview four to sixteen weeks of load before anything is saved, swap single workouts and plan back from an event date.",
+      "link": "Create a plan →",
+      "alt": "Weekly load chart and an expanded week of workouts in the plan preview"
+    },
+    "workout": {
+      "h": "Create a workout that fits",
+      "p": "Choose a type or let it pick for you, set time and intensity and compare three suggestions. Drag the chart to reshape one, save a `.zwo` and ride it right away.",
+      "link": "Create a workout →",
+      "alt": "Workout type, duration and intensity choices above three suggested workouts"
+    },
+    "ai": {
+      "h": "Let your AI assistant help",
+      "p": "An optional MCP server lets an assistant such as Claude read your library, plans and rides. Only if you allow it, it can also add workouts, queue the next session, create a plan or rearrange one. Everything stays off until you tick it in Settings.",
+      "link": "AI assistants (MCP) →",
+      "alt": "Plan cards on Home, one marked AI-generated next to the active plan, and the plan filter",
+      "alt2": "Settings for AI assistants: three boxes that allow reading training data, adding workouts and changing existing plans, and a button to copy the setup"
+    }
+  },
+  "around": {
+    "h2": "More than the workout screen",
+    "lead": "The rest of your training lives in the same app.",
+    "folder": {
+      "h": "A folder becomes a training plan",
+      "p": "Sort your `.zwo` files by week and day and zwoTrainer tracks the folder as a plan. Done and skipped sessions are remembered, and the next one is waiting on the home screen.",
+      "link": "Choose your workouts folder →",
+      "alt": "Home screen with an active plan, progress and the next workout ready to start"
+    },
+    "compact": {
+      "h": "Train while watching a video",
+      "p": "Shrink the workout screen into a small bar and keep it above YouTube or any player. The same workout keeps going, with the same ERG control and recording.",
+      "link": "Compact view →",
+      "alt": "Compact view: live power gauge with heart rate and cadence, and the workout graph in a small window"
+    },
+    "ftp": {
+      "h": "Measure your FTP",
+      "p": "Ramp, Ramp Lite, 20-minute, 8-minute and Power Profile tests are built in. A finished test offers its result with one click, and a test that cannot give an honest number says so.",
+      "link1": "FTP tests →",
+      "link2": "How a test becomes an FTP →",
+      "alt": "20-minute FTP test with running average, estimated FTP and pacing target"
+    }
+  },
+  "also": {
+    "h2": "Also included",
+    "items": [
+      {
+        "t": "Devices",
+        "p": "Works with Bluetooth smart trainers, power meters, heart-rate straps and Zwift or OpenBikeControl controllers. Paired once, reconnected by themselves.",
+        "link": "Devices"
+      },
+      {
+        "t": "Riders",
+        "p": "Each rider keeps their own FTP, zones, history, devices and language. Profiles sync through iCloud Drive, Dropbox, Nextcloud or any synced folder.",
+        "link": "Riders"
+      },
+      {
+        "t": "Upload to other services",
+        "p": "FIT files go to Garmin Connect or Intervals.icu automatically or on a click. Strava follows through Garmin, and COROS takes a manual import. A power-profile image can ride along.",
+        "link": "Garmin Connect"
+      },
+      {
+        "t": "No smart trainer yet?",
+        "p": "Every device dialog has a simulator, so you can try the whole app before you pair anything.",
+        "link": "First workout"
+      }
+    ]
+  },
+  "fit": {
+    "h2": "Is it the right app?",
+    "lead": "zwoTrainer uses Zwift's workout file format and nothing else from Zwift. It is built for structured training, and it leaves out the game on purpose.",
+    "getH": "What you get",
+    "get": [
+      "ERG control on Bluetooth smart trainers",
+      "Any `.zwo` file, as plans or single workouts",
+      "Plan and workout builders that run offline",
+      "An optional MCP server for AI assistants",
+      "Five FTP tests and a 24-speed virtual drivetrain",
+      "FIT recording and uploads to Garmin Connect and Intervals.icu",
+      "Several rider profiles, three languages, light and dark themes"
+    ],
+    "leaveH": "What it deliberately leaves out",
+    "leave": [
+      "No virtual world, avatars or courses",
+      "No account, subscription or paid tier",
+      "No telemetry. Your files and data stay on your computer",
+      "It needs a Bluetooth smart trainer, or the simulator"
+    ],
+    "faq": "More in the FAQ →"
+  },
+  "start": {
+    "h2": "Start where you are",
+    "items": [
+      {
+        "t": "I have a folder of .zwo files",
+        "p": "Point the app at it. Folders become training plans or collections.",
+        "go": "Choose your workouts folder →"
+      },
+      {
+        "t": "I want to see everything first",
+        "p": "Every screen with screenshots, one section each.",
+        "go": "All features →"
+      },
+      {
+        "t": "I just want to ride",
+        "p": "Install the app, set your FTP value, connect your smart trainer and start pedalling.",
+        "go": "Your first workout →"
+      }
+    ]
+  },
+  "end": {
+    "h2": "Time to ride.",
+    "p": "Installers for macOS, Windows and Linux. The app updates itself with signed releases.",
+    "download": "Download",
+    "install": "Install guide"
+  },
+  "support": {
+    "h2": "Like the app? Buy me a tea",
+    "p": "zwoTrainer is free, has no ads and needs no account. If it is part of your training, a cup of tea helps me keep working on it. Starring the repository or reporting a bug on GitHub helps too.",
+    "coffee": "Buy me a tea",
+    "via": "Tips go through Buy Me a Coffee.",
+    "star": "Star on GitHub"
+  },
+  "docs": {
+    "label": "Documentation",
+    "note": "The documentation is in English."
+  },
+  "zoom": {
+    "open": "Enlarge screenshot",
+    "close": "Close the enlarged view"
+  }
+}
