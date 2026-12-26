@@ -17,7 +17,7 @@ Steffen Rühlmann, Uhlenkamp 8a, 27777 Ganderkesee, Germany, email: info@zwotrai
 
 ## This website
 
-The website is hosted on GitHub Pages, a service of GitHub (GitHub, Inc., USA, and GitHub B.V., Netherlands). When you open a page, GitHub processes your IP address and stores it for security purposes. GitHub doesn't state a fixed retention period. I have no access to these logs. The legal basis is Art. 6(1)(f) GDPR: my interest in providing the website securely and reliably. Data may be transferred to the USA. GitHub is certified under the EU-US Data Privacy Framework and uses standard contractual clauses. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for more.
+The website is hosted by netcup GmbH in Germany. When you open a page, the web server processes your IP address, the time and the requested page and keeps them in a server log for a limited time so that the site runs securely. I don't use these logs for analysis. The legal basis is Art. 6(1)(f) GDPR: my interest in providing the website securely and reliably. netcup processes the data on my behalf under a data processing agreement (Art. 28 GDPR).
 
 The website sets no cookies and loads nothing from other providers. If you choose light or dark mode, your browser remembers it. This is necessary for the function you asked for (§ 25(2) no. 2 TDDDG).
 

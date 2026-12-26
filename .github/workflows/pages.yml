@@ -1,8 +1,8 @@
 name: Deploy site
 
-# Publishes the site (VitePress, docs-site/: home, features, download and the docs) to GitHub Pages,
-# always as of the latest release, so the site never describes features that aren't released yet
-# (changes on develop wait for it).
+# Publishes the site (VitePress, docs-site/: home, features, download and the docs) to zwotrainer.cc
+# (netcup webhosting), always as of the latest release, so the site never describes features that
+# aren't released yet (changes on develop wait for it).
 #  - called by "Build zwoTrainer" (build-app.yml) as its last job, after the release is
 #    published -> deploy the site of that tag, so the download page names the new version once its
 #    installers are online
@@ -14,8 +14,10 @@ name: Deploy site
 # what CodeQL's "untrusted checkout" flags. Called from the tag build, the checkout is the
 # release's own tag.
 #
-# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"; the
-# github-pages environment admits the branch develop (manual runs) and tags v* (release builds).
+# Secrets (Settings -> Secrets and variables -> Actions): NETCUP_SSH_KEY (private deploy key),
+# NETCUP_USER (SSH user), NETCUP_KNOWN_HOSTS (the `ssh-ed25519 AAAA...` host key of NETCUP_HOST).
+# The site is uploaded to WEB_ROOT next to the live folder and swapped in at the end, so a failed
+# run never leaves the site empty. docs-site/public/.htaccess (clean URLs, HTTPS) ships with it.
 
 on:
   workflow_call:
@@ -24,6 +26,13 @@ on:
         description: 'Tag to deploy'
         required: true
         type: string
+    secrets:
+      NETCUP_SSH_KEY:
+        required: true
+      NETCUP_USER:
+        required: true
+      NETCUP_KNOWN_HOSTS:
+        required: true
   workflow_dispatch:
     inputs:
       ref:
@@ -33,19 +42,17 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   deploy:
     name: deploy site
     runs-on: ubuntu-latest
     concurrency:
-      group: pages
+      group: site-deploy
       cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      NETCUP_HOST: ae9cc.netcup.net
+      WEB_ROOT: /httpdocs/zwotrainer-cc # the folder zwotrainer.cc points to in the netcup panel
     steps:
       # the given tag/branch, else the latest release's tag
       - name: Pick the release to deploy
@@ -81,12 +88,25 @@ jobs:
           fi
           echo "path=${OUT}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/configure-pages@v6
+      - name: Write SSH key and known_hosts
+        shell: bash
+        env:
+          KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          HOSTKEY: ${{ secrets.NETCUP_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s %s\n' "$NETCUP_HOST" "$HOSTKEY" > ~/.ssh/known_hosts
 
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: ${{ steps.build.outputs.path }}
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+      - name: Upload and swap in
+        shell: bash
+        env:
+          NETCUP_USER: ${{ secrets.NETCUP_USER }}
+          OUT: ${{ steps.build.outputs.path }}
+        run: |
+          R="${WEB_ROOT%/}"
+          tar -C "$OUT" -czf - . | ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes \
+            "$NETCUP_USER@$NETCUP_HOST" \
+            "rm -rf $R.new && mkdir -p $R.new && tar -xzf - -C $R.new \
+             && rm -rf $R.old && { [ ! -d $R ] || mv $R $R.old; } && mv $R.new $R && rm -rf $R.old"

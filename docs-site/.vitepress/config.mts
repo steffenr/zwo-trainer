@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
-// This is the whole GitHub Pages site, published at https://zwotrainer.cc/ (pages.yml builds it).
+// This is the whole website, published at https://zwotrainer.cc/ on netcup webhosting (pages.yml builds and uploads it).
 // Screenshots (public/img/<name>-{dark,light}.webp) are written by scripts/shots/run.mjs; the fonts are vendored
 // in .vitepress/theme/fonts/, so the site loads nothing from another host.
 

@@ -11,7 +11,7 @@ cd docs-site
 npm ci                # once
 npm run dev           # http://localhost:5173/
 npm run build         # fails on dead links
-npm run preview       # serve the built site, as GitHub Pages does (port 4173)
+npm run preview       # serve the built site (port 4173)
 ```
 
 Screenshots live in `docs-site/public/img/` (written by the screenshot script, see [Screenshots](/development/screenshots)) and the fonts in `.vitepress/theme/fonts/`. Nothing is loaded from another host.
@@ -75,4 +75,4 @@ Screenshots are scripted, never taken by hand. A missing view means a new shot i
 
 ## Publishing
 
-`pages.yml` builds this site and deploys it as of the latest release tag; the build fills the app version from `src-tauri/Cargo.toml` into the `<version>` placeholders of the download and install pages. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link or a leftover `<version>` placeholder fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.
+`pages.yml` builds this site and uploads it over SSH to the netcup webhosting behind zwotrainer.cc, as of the latest release tag (secrets `NETCUP_SSH_KEY`, `NETCUP_USER`, `NETCUP_KNOWN_HOSTS`; `public/.htaccess` provides HTTPS and the clean URLs). The new version is unpacked beside the live folder and swapped in at the end. The build fills the app version from `src-tauri/Cargo.toml` into the `<version>` placeholders of the download and install pages. What changed on `develop` goes live with the release that ships it. CI (`ci.yml`) builds the site on every push and pull request, so a dead link or a leftover `<version>` placeholder fails the pull request, and the Release workflow, which runs CI first, never tags a version whose site does not build.

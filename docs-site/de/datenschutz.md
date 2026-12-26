@@ -18,7 +18,7 @@ Steffen Rühlmann, Uhlenkamp 8a, 27777 Ganderkesee, Deutschland, E-Mail: info@zw
 
 ## Diese Website
 
-Die Website liegt bei GitHub Pages, einem Dienst von GitHub (GitHub, Inc., USA, und GitHub B.V., Niederlande). Beim Aufruf verarbeitet GitHub deine IP-Adresse und speichert sie aus Sicherheitsgründen. Eine feste Speicherdauer nennt GitHub nicht. Ich habe keinen Zugriff auf diese Protokolle. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO: mein Interesse, die Website sicher und zuverlässig bereitzustellen. Dabei können Daten in die USA gelangen. GitHub ist nach dem EU-US Data Privacy Framework zertifiziert und nutzt Standardvertragsklauseln. Mehr dazu in der [Datenschutzerklärung von GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Die Website wird von der netcup GmbH in Deutschland gehostet. Wenn du eine Seite aufrufst, verarbeitet der Webserver deine IP-Adresse, den Zeitpunkt und die aufgerufene Seite und speichert diese Angaben für einen begrenzten Zeitraum in einem Serverprotokoll, um den sicheren Betrieb der Website zu gewährleisten. Ich verwende diese Protokolle nicht zu Analysezwecken. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO: mein Interesse an der sicheren und zuverlässigen Bereitstellung der Website. netcup verarbeitet die Daten in meinem Auftrag im Rahmen eines Auftragsverarbeitungsvertrags (Art. 28 DSGVO).
 
 Die Website setzt keine Cookies und lädt keine Inhalte von anderen Anbietern. Stellst du helle oder dunkle Darstellung ein, merkt sich das dein Browser. Das ist für die gewünschte Funktion nötig (§ 25 Abs. 2 Nr. 2 TDDDG).
 
