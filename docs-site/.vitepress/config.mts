@@ -53,6 +53,11 @@ export default withMermaid(
               { text: 'Development', link: '/development/' },
               { text: 'Thanks', link: '/about/thanks' },
             ] },
+            { text: 'Legal', items: [
+              { text: 'Legal notice (Impressum)', link: '/legal-notice' },
+              { text: 'Privacy', link: '/privacy' },
+              { text: 'Terms of use', link: '/terms' },
+            ] },
           ],
         },
       ],
