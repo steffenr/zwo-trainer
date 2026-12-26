@@ -264,6 +264,15 @@ pub(crate) fn rel_string(p: &Path) -> String {
 
 // ---------------------------------------------------------------- scanning
 
+/// What one walk over the workouts folder collects.
+struct Walk<'a> {
+    plans: Vec<Plan>,
+    singles: Vec<WorkoutInfo>,
+    /// Folders already walked (resolved), so a symlink back up the tree can't loop.
+    seen: HashSet<PathBuf>,
+    on_workout: &'a mut dyn FnMut(),
+}
+
 impl Cache {
     pub fn invalidate(&self, path: &Path) {
         self.0.lock().expect("cache lock is never poisoned").remove(path);
@@ -301,7 +310,13 @@ impl Cache {
         Ok(info)
     }
 
+    #[cfg(test)]
     pub fn scan(&self, root: &Path) -> Library {
+        self.scan_reporting(root, &mut || {})
+    }
+
+    /// `scan` that calls `on_workout` for every workout file it has read, for the start screen.
+    pub fn scan_reporting(&self, root: &Path, on_workout: &mut dyn FnMut()) -> Library {
         // An update that crashed can leave the original workout only as a hidden recovery file.
         if let Some(folder) = builder::local_folder(root) {
             for path in builder::sweep_recovery(&root.join(folder)) {
@@ -310,29 +325,24 @@ impl Cache {
                 }
             }
         }
-        self.read(root)
+        self.walk_root(root, on_workout)
     }
 
     /// `scan` without restoring recovery files: another process may need them for a save in progress.
     pub fn read(&self, root: &Path) -> Library {
-        let mut plans = vec![];
-        let mut singles = vec![];
-        self.walk(root, Path::new(""), false, &mut plans, &mut singles, &mut HashSet::new());
+        self.walk_root(root, &mut || {})
+    }
+
+    fn walk_root(&self, root: &Path, on_workout: &mut dyn FnMut()) -> Library {
+        let mut found = Walk { plans: vec![], singles: vec![], seen: HashSet::new(), on_workout };
+        self.walk(root, Path::new(""), false, &mut found);
+        let Walk { mut plans, singles, .. } = found;
         plans.sort_by(|a: &Plan, b| natural_cmp(&a.id, &b.id));
         Library { root: root.display().to_string(), exists: root.is_dir(), plans, singles }
     }
 
-    /// `seen`: folders already walked (resolved), so a symlink back up the tree can't loop.
-    fn walk(
-        &self,
-        abs: &Path,
-        rel: &Path,
-        custom: bool,
-        plans: &mut Vec<Plan>,
-        singles: &mut Vec<WorkoutInfo>,
-        seen: &mut HashSet<PathBuf>,
-    ) {
-        if !seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf())) {
+    fn walk(&self, abs: &Path, rel: &Path, custom: bool, found: &mut Walk) {
+        if !found.seen.insert(abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf())) {
             return;
         }
         let Ok(rd) = std::fs::read_dir(abs) else { return };
@@ -378,10 +388,11 @@ impl Cache {
                 }
                 Err(e) => eprintln!("skip {r}: {e}"),
             }
+            (found.on_workout)();
         }
         let at_root = rel_s.is_empty();
         if at_root {
-            singles.extend(workouts);
+            found.singles.extend(workouts);
         } else if !workouts.is_empty() {
             let weeks: BTreeSet<u32> = workouts.iter().filter_map(|w| w.week).collect();
             let parent = rel.parent().map(rel_string).filter(|p| !p.is_empty());
@@ -391,7 +402,7 @@ impl Cache {
                 .and_then(|f| read_capped(&abs.join(f), MAX_DESCRIPTION))
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty());
-            plans.push(Plan {
+            found.plans.push(Plan {
                 name: pretty_folder(&folder_name),
                 id: rel_s,
                 parent,
@@ -409,7 +420,7 @@ impl Cache {
         for d in dirs {
             let custom = at_root
                 && (d == builder::FOLDER || (!exact && d.eq_ignore_ascii_case(builder::FOLDER) && abs.join(builder::FOLDER).is_dir()));
-            self.walk(&abs.join(&d), &rel.join(&d), custom, plans, singles, seen);
+            self.walk(&abs.join(&d), &rel.join(&d), custom, found);
         }
     }
 }
@@ -537,6 +548,21 @@ mod tests {
             std::fs::write(dir.join(FOLDER_META), text).unwrap();
             assert_eq!(folder_source(&dir), want, "{text}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_reports_each_workout_it_reads() {
+        let dir = std::env::temp_dir().join(format!("zt-progress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Plan")).unwrap();
+        let zwo = r#"<workout_file><name>W</name><workout><SteadyState Duration="600" Power="0.6"/></workout></workout_file>"#;
+        for f in ["a.zwo", "Plan/b.zwo", "Plan/c.zwo"] {
+            std::fs::write(dir.join(f), zwo).unwrap();
+        }
+        let mut seen = 0;
+        let lib = Cache::default().scan_reporting(&dir, &mut || seen += 1);
+        assert_eq!((seen, lib.singles.len(), lib.plans[0].count), (3, 1, 2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

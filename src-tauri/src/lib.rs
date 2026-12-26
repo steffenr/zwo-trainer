@@ -212,15 +212,22 @@ fn switch_profile(app: State<'_, App>, id: String) -> Res<Value> {
 /// Scanning reads up to thousands of files: on a blocking thread, never on an async worker
 /// (Bluetooth events and other commands run there). Every scan also makes sure the scanned folder
 /// is watched (watch.rs), so a newly picked folder or rider is followed and outside changes emit
-/// `library-changed`.
+/// `library-changed`. Every 100th file emits `library-progress` with the count, for the start screen.
 #[tauri::command]
 async fn scan_library(handle: tauri::AppHandle, app: State<'_, App>) -> Res<library::Library> {
     let (root, cache, watch) = (app.store.zwo_dir(), app.cache.clone(), app.watch.clone());
     tokio::task::spawn_blocking(move || {
+        let changed = handle.clone();
         watch.ensure(&root, move || {
-            let _ = handle.emit("library-changed", ());
+            let _ = changed.emit("library-changed", ());
         });
-        cache.scan(&root)
+        let mut read = 0_u32;
+        cache.scan_reporting(&root, &mut || {
+            read += 1;
+            if read.is_multiple_of(100) {
+                let _ = handle.emit("library-progress", read);
+            }
+        })
     })
     .await
     .map_err(|e| e.to_string())
