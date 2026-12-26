@@ -96,6 +96,10 @@ The profile takes about a third of the card. Show targets in zone colours with t
 
 Place duration, average power, NP, TSS, IF and energy in two rows of three, with large values above localized labels and hairlines between cells. Redistribute cells when values are missing. Without targets or power, center the duration in place of the chart. Use system fonts and allow room between cells for different number widths. Keep rider identity, start time, FTP, weight and other statistics off the card.
 
+## Start screen
+
+While the app loads, `#view` shows the app icon's zone tiles filling up, a title, the current step and the workout count ([boot.js](ui/js/boot.js), [boot.css](ui/css/views/boot.css)). It is the one place zone colours appear outside training data, because it is the logo. It fades in only after a short delay, so a fast start does not flash it.
+
 ## Typography
 
 | Role | Font | Size / weight |

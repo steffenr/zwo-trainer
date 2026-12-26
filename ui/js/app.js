@@ -34,11 +34,12 @@ import { renderProfileChip, whoIsRiding, profileMenu } from './riders.js';
 import { autoConnect, onButton, onSensor, setBattery, setDev, devicesTitle, devicesMenu } from './devices.js';
 import { refreshServices } from './connections.js';
 import { openSettings } from './views/settings.js';
-import { setSyncCfg, syncOn, scheduleSync, runSync } from './sync.js';
+import { syncCfg, setSyncCfg, syncOn, syncLabel, scheduleSync, runSync } from './sync.js';
 import { cancelAutomaticPhotos } from './garmin-choice.js';
 import { watchPhotos } from './garmin-photo.js';
 import { initUpdates } from './updates.js';
 import { detachDraft } from './builder/drafts.js';
+import { bootScreen } from './boot.js';
 
 // Imported back by actions, riders, devices, connections, views/library, views/tests, views/settings,
 // ride/ride, ride/summary and sync (see the note on import cycles above).
@@ -86,14 +87,20 @@ async function boot() {
   translateDom();
   checkEngine();
   if (!window.__TAURI__) throw new Error(t('needsDesktop'));
+  const loading = bootScreen();
   const a = await api.appState();
   applyAppState(a);
   bindChrome();
+  if (syncOn()) loading.sync(syncLabel(syncCfg.provider));
   if (syncOn()) await Promise.race([runSync(true), new Promise((r) => setTimeout(r, 4000))]);
   await bindNative(trainer, hrm, onSensor, ctrls, onButton, setBattery);
   window.addEventListener('hashchange', route);
   if (profiles.length > 1 && !params.get('profile')) await whoIsRiding();
+  loading.library();
+  const stopProgress = await listen('library-progress', loading.progress).catch(() => null);
   await loadLibrary();
+  stopProgress?.();
+  if (library.exists) loading.remember(allWorkouts().length);
   await listen('library-changed', onLibraryChanged).catch(() => {});
   refreshServices();
   autoConnect();

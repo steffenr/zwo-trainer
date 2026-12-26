@@ -2,6 +2,10 @@
 
 zwoTrainer has three screens you switch between and a ride screen that takes over while you ride. The top bar looks the same everywhere, so the controls are always where you left them.
 
+## Starting up
+
+If loading takes a moment, the logo fills up while zwoTrainer reads your rider profile, syncs (if you use [sync](/guide/riders)) and loads your workouts, with the number of workouts read so far.
+
 ## The top bar
 
 **Left:** the logo and the **Plans / Workouts / FTP Tests** switch.

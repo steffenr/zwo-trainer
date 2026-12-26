@@ -37,5 +37,6 @@
 @import url("views/settings.css") layer(views);
 @import url("views/ride.css") layer(views);
 @import url("views/compact.css") layer(views);
+@import url("views/boot.css") layer(views);
 
 @import url("utilities.css") layer(utilities);

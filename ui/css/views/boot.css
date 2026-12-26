@@ -1,0 +1,12 @@
+/* Start screen (boot.js): the logo's tiles light up while the app loads. It appears after a short
+   delay, so a fast start does not flash it. */
+.boot {
+  min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; text-align: center; animation: mo-fade .2s .15s both;
+
+  & h1 { font-size: 19px; }
+  & p { margin: 0; color: var(--muted); font-size: var(--fs-md); font-variant-numeric: tabular-nums; min-height: 21px; }
+  & p + p { margin-top: -14px; }
+  & rect { opacity: .14; transition: opacity .2s; }
+  & rect.on { opacity: 1; }
+}
