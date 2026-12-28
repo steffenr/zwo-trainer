@@ -96,5 +96,5 @@ index 052c61f..d2c498a 100644
    'svcHint.coros': 'Training Hub → Activity List → Import Data, puis choisissez le ZIP en surbrillance.',
 +  'svcHint.strava': 'Sur la page d’import de Strava, choisissez le fichier FIT en surbrillance. Laissez désactivé si Garmin transmet déjà vos sorties à Strava.',
    shifterTitle: 'Manette · vitesses virtuelles',
-   shifterIntro: 'Zwift Ride, Zwift Click (v1/v2), Zwift Play ou une manette OpenBikeControl. Les changements de vitesse pilotent les vitesses virtuelles dans les segments libres et l’intensité dans les segments ERG ; les autres boutons contrôlent la séance.',
+   shifterIntro: 'Zwift Ride, Zwift Click (v1/v2), Zwift Play ou une manette OpenBikeControl. Les changements de vitesse pilotent les vitesses virtuelles dans les segments libres et l’intensité dans les segments ERG ; les autres boutons contrôlent la séance.',
    buttonTest: 'test des boutons',
