@@ -1,0 +1,738 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index c1e3848..45642eb 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -19,6 +19,7 @@ mod ride_window;
+ mod services;
+ mod shifter;
+ mod state;
++mod strava;
+ mod sync;
+ mod updater;
+ mod watch;
+@@ -39,6 +40,8 @@ struct App {
+     ble: Arc<ble::Ble>,
+     shifters: Arc<shifter::Controllers>,
+     awake: Mutex<Option<std::process::Child>>,
++    /// Strava accepts only the newest refresh token, so its uploads take turns.
++    strava: tokio::sync::Mutex<()>,
+ }
+ 
+ type Res<T> = Result<T, String>;
+@@ -620,7 +623,7 @@ async fn pick_garmin_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
+ #[tauri::command]
+ #[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
+ fn open_url(handle: tauri::AppHandle, url: String) -> Res<()> {
+-    const ALLOWED: &[&str] = &["https://connect.garmin.com/", "https://intervals.icu/", "https://t.coros.com/"];
++    const ALLOWED: &[&str] = &["https://connect.garmin.com/", "https://intervals.icu/", "https://t.coros.com/", "https://www.strava.com/"];
+     if !ALLOWED.iter().any(|p| url.starts_with(p)) {
+         return Err("URL not allowed".into());
+     }
+@@ -684,13 +687,32 @@ fn services_status(app: State<'_, App>) -> Vec<Value> {
+     services::status(|k| app.store.secret(&profile, k))
+ }
+ 
+-/// Connect Intervals.icu with the rider's personal API key.
++/// Connect Intervals.icu with the rider's personal API key, or Strava with the rider's own API
++/// application (client ID and secret, then a login in the browser).
+ #[tauri::command]
+-async fn service_connect(app: State<'_, App>, id: String, api_key: Option<String>) -> Res<Vec<Value>> {
++async fn service_connect(
++    handle: tauri::AppHandle,
++    app: State<'_, App>,
++    id: String,
++    api_key: Option<String>,
++    client_id: Option<String>,
++    client_secret: Option<String>,
++) -> Res<Vec<Value>> {
+     let s = services::get(&id)?;
+     let profile = app.store.active_id();
+     let rec = match s.kind {
+         services::Kind::ApiKey => services::intervals_connect(api_key.as_deref().unwrap_or("")).await?,
++        services::Kind::OAuth => {
++            let (cid, secret) = (client_id.unwrap_or_default(), client_secret.unwrap_or_default());
++            let (cid, secret) = (cid.trim(), secret.trim());
++            if secret.is_empty() {
++                return Err("Enter the Client Secret".into());
++            }
++            let login = strava::Login::start()?;
++            handle.opener().open_url(login.authorize_url(strava::SITE, cid)?, None::<&str>).map_err(|e| e.to_string())?;
++            let code = tokio::task::spawn_blocking(move || login.wait()).await.map_err(|e| e.to_string())??;
++            strava_client().exchange(cid, secret, &code).await?
++        }
+         services::Kind::Manual => return Err(format!("{} has no account connection — use the manual import", s.name)),
+     };
+     app.store.set_secret(&profile, &services::secret_key(&id), rec)?;
+@@ -698,10 +720,16 @@ async fn service_connect(app: State<'_, App>, id: String, api_key: Option<String
+ }
+ 
+ #[tauri::command]
+-#[expect(clippy::needless_pass_by_value, reason = "Tauri commands receive owned arguments")]
+-fn service_disconnect(app: State<'_, App>, id: String) -> Res<Vec<Value>> {
+-    services::get(&id)?;
+-    app.store.set_secret(&app.store.active_id(), &services::secret_key(&id), json!({}))?;
++async fn service_disconnect(app: State<'_, App>, id: String) -> Res<Vec<Value>> {
++    let s = services::get(&id)?;
++    let profile = app.store.active_id();
++    let key = services::secret_key(&id);
++    let rec = app.store.secret(&profile, &key);
++    app.store.set_secret(&profile, &key, json!({}))?;
++    if s.kind == services::Kind::OAuth && rec["refreshToken"].is_string() {
++        // Best effort: the login is gone from this machine either way.
++        let _ = strava_client().revoke(&rec).await;
++    }
+     Ok(services_status(app))
+ }
+ 
+@@ -710,11 +738,64 @@ fn service_disconnect(app: State<'_, App>, id: String) -> Res<Vec<Value>> {
+ async fn service_upload(app: State<'_, App>, id: String, path: String, name: String, description: String) -> Res<Value> {
+     let s = services::get(&id)?;
+     let profile = app.store.active_id();
+-    let rec = app.store.secret(&profile, &services::secret_key(&id));
+     let file = ride_file(&app, &path)?;
++    if s.kind == services::Kind::OAuth {
++        let _turn = app.strava.lock().await;
++        return strava_upload(&strava_client(), &app.store, &profile, &file, &name, &description).await;
++    }
++    let rec = app.store.secret(&profile, &services::secret_key(&id));
+     services::upload(s, &rec, &file, &name, &description).await
+ }
+ 
++const fn strava_client() -> strava::Client<'static> {
++    strava::Client { site: strava::SITE, poll: std::time::Duration::from_millis(1500) }
++}
++
++/// Renew the login when it is about to expire and store it before anything uses it: Strava has
++/// already invalidated the old refresh token. Fails if the rider disconnected meanwhile.
++async fn strava_renew(c: &strava::Client<'_>, store: &state::Store, profile: &str, rec: &Value) -> Result<Value, strava::Fail> {
++    let new = c.refresh(rec).await?;
++    store.update_secrets(|s| {
++        let current = &mut s["profiles"][profile]["svc:strava"];
++        if current["refreshToken"] != rec["refreshToken"] {
++            return Err("Strava was disconnected".into());
++        }
++        *current = new.clone();
++        Ok(())
++    })?;
++    Ok(new)
++}
++
++async fn strava_upload(
++    c: &strava::Client<'_>,
++    store: &state::Store,
++    profile: &str,
++    file: &Path,
++    name: &str,
++    description: &str,
++) -> Res<Value> {
++    let mut rec = store.secret(profile, "svc:strava");
++    if !rec["refreshToken"].is_string() {
++        return Err("Strava is not connected".into());
++    }
++    if strava::expiring(&rec, state::unix_now()) {
++        rec = strava_renew(c, store, profile, &rec).await?;
++    }
++    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
++    let external_id = format!("zwotrainer-{}", file.file_stem().and_then(|s| s.to_str()).unwrap_or("ride"));
++    let ride = || strava::Ride { bytes: bytes.clone(), name, description, external_id: &external_id };
++    let token = rec["accessToken"].as_str().unwrap_or("").to_string();
++    match c.upload(&token, ride()).await {
++        Err(strava::Fail::Unauthorized) => {
++            let renewed = strava_renew(c, store, profile, &rec).await?;
++            // Strava returns the same token while it has more than an hour left: no point in a retry.
++            let fresh = renewed["accessToken"].as_str().filter(|t| *t != token).ok_or(strava::Fail::Unauthorized)?;
++            Ok(c.upload(fresh, ride()).await?)
++        }
++        other => Ok(other?),
++    }
++}
++
+ /// Manual route: put the FIT (COROS: a ZIP) into the export folder, show it in Finder and open
+ /// the platform's upload page for drag & drop.
+ #[tauri::command]
+@@ -1102,6 +1183,7 @@ pub fn run() {
+                 shifters: shifter::Controllers::new(app.handle().clone(), ble.clone()),
+                 ble,
+                 awake: Mutex::new(None),
++                strava: tokio::sync::Mutex::new(()),
+             });
+             app.manage(updater::Pending::default());
+             app.manage(ride_window::Pending::default());
+@@ -1268,6 +1350,54 @@ mod tests {
+         std::fs::remove_dir_all(root).unwrap();
+     }
+ 
++    #[tokio::test]
++    async fn strava_stores_the_rotated_token_before_uploading() {
++        let root = std::env::temp_dir().join(format!("zt-strava-{}", uuid::Uuid::new_v4()));
++        let store = state::Store::new(&root);
++        let id = store.active_id();
++        let file = root.join("ride.fit");
++        std::fs::write(&file, b"FIT").unwrap();
++        let old = json!({"clientId":"1","clientSecret":"s","accessToken":"a1","refreshToken":"r1","expiresAt":1});
++        store.set_secret(&id, "svc:strava", old).unwrap();
++        // The renewal works, the upload itself fails: the new refresh token must survive that.
++        let tokens = json!({"access_token":"a2","refresh_token":"r2","expires_at":state::unix_now() + 21_600});
++        let (site, seen) = strava::tests::serve(vec![(200, tokens), (500, json!({}))]);
++        let c = strava::Client { site: &site, poll: std::time::Duration::ZERO };
++        assert!(strava_upload(&c, &store, &id, &file, "n", "d").await.is_err());
++        assert_eq!(store.secret(&id, "svc:strava")["refreshToken"], "r2");
++        assert!(seen.lock().unwrap()[1].contains("Bearer a2"));
++        std::fs::remove_dir_all(root).unwrap();
++    }
++
++    #[tokio::test]
++    async fn strava_retries_a_refused_token_only_with_a_new_one() {
++        let root = std::env::temp_dir().join(format!("zt-strava-{}", uuid::Uuid::new_v4()));
++        let store = state::Store::new(&root);
++        let id = store.active_id();
++        let file = root.join("ride.fit");
++        std::fs::write(&file, b"FIT").unwrap();
++        let at = state::unix_now() + 9000;
++        for (token, ok) in [("a2", true), ("a1", false)] {
++            store
++                .set_secret(
++                    &id,
++                    "svc:strava",
++                    json!({"clientId":"1","clientSecret":"s","accessToken":"a1","refreshToken":"r1","expiresAt":at}),
++                )
++                .unwrap();
++            let tokens = json!({"access_token":token,"refresh_token":"r2","expires_at":at});
++            let (site, seen) = strava::tests::serve(vec![(401, json!({})), (200, tokens), (201, json!({"id":1,"activity_id":7}))]);
++            let c = strava::Client { site: &site, poll: std::time::Duration::ZERO };
++            let r = strava_upload(&c, &store, &id, &file, "n", "d").await;
++            assert_eq!(r.is_ok(), ok, "{r:?}");
++            assert_eq!(seen.lock().unwrap().len(), if ok { 3 } else { 2 });
++        }
++        store.set_secret(&id, "svc:strava", json!({})).unwrap();
++        let c = strava::Client { site: "http://127.0.0.1:1", poll: std::time::Duration::ZERO };
++        assert!(strava_upload(&c, &store, &id, &file, "n", "d").await.unwrap_err().contains("not connected"));
++        std::fs::remove_dir_all(root).unwrap();
++    }
++
+     #[test]
+     fn concurrent_garmin_refreshes_share_the_first_saved_token() {
+         let root = std::env::temp_dir().join(format!("zt-token-{}", uuid::Uuid::new_v4()));
+diff --git a/src-tauri/src/services.rs b/src-tauri/src/services.rs
+index 1adba4e..43e7dc3 100644
+--- a/src-tauri/src/services.rs
++++ b/src-tauri/src/services.rs
+@@ -19,6 +19,8 @@ const UA: &str = concat!("zwoTrainer/", env!("CARGO_PKG_VERSION"));
+ pub enum Kind {
+     ApiKey,
+     Manual,
++    /// Browser login with the rider's own API application, manual import without one
++    OAuth,
+ }
+ 
+ pub struct Service {
+@@ -52,7 +54,7 @@ pub const SERVICES: &[Service] = &[
+     Service {
+         id: "strava",
+         name: "Strava",
+-        kind: Kind::Manual,
++        kind: Kind::OAuth,
+         manual_url: Some("https://www.strava.com/upload/select"),
+         manual_zip: false,
+         hint: "On Strava's upload page, choose the highlighted FIT file.",
+@@ -156,7 +158,7 @@ async fn intervals_upload(rec: &Value, path: &Path, name: &str, description: &st
+ pub async fn upload(s: &Service, rec: &Value, path: &Path, name: &str, description: &str) -> Result<Value, String> {
+     match s.kind {
+         Kind::ApiKey => intervals_upload(rec, path, name, description).await,
+-        Kind::Manual => Err(format!("{} uses the manual import", s.name)),
++        Kind::Manual | Kind::OAuth => Err(format!("{} has no API-key upload", s.name)),
+     }
+ }
+ 
+@@ -242,10 +244,14 @@ pub fn status(secret: impl Fn(&str) -> Value) -> Vec<Value> {
+         .iter()
+         .map(|s| {
+             let rec = secret(&secret_key(s.id));
+-            let connected = s.kind == Kind::ApiKey && rec["apiKey"].is_string();
++            let connected = match s.kind {
++                Kind::ApiKey => rec["apiKey"].is_string(),
++                Kind::OAuth => rec["refreshToken"].is_string(),
++                Kind::Manual => false,
++            };
+             json!({
+                 "id": s.id, "name": s.name,
+-                "kind": match s.kind { Kind::ApiKey => "apikey", Kind::Manual => "manual" },
++                "kind": match s.kind { Kind::ApiKey => "apikey", Kind::Manual => "manual", Kind::OAuth => "oauth" },
+                 "connected": connected, "account": rec["account"],
+                 "manualUrl": s.manual_url, "manualZip": s.manual_zip, "hint": s.hint,
+             })
+@@ -274,11 +280,22 @@ mod tests {
+         assert_eq!(get("intervals").unwrap().kind, Kind::ApiKey);
+         assert!(get("coros").unwrap().manual_zip);
+         let strava = get("strava").unwrap();
+-        assert_eq!((strava.kind, strava.manual_zip), (Kind::Manual, false));
++        assert_eq!((strava.kind, strava.manual_zip), (Kind::OAuth, false));
+         assert!(get("wahoo").is_err());
+         assert_eq!(intervals_auth("abc"), "Basic QVBJX0tFWTphYmM=");
+     }
+ 
++    #[test]
++    fn strava_status_never_carries_secrets() {
++        let rec = json!({"clientId":"12","clientSecret":"s3cret","accessToken":"acc","refreshToken":"ref","expiresAt":1});
++        let all = status(|k| if k == "svc:strava" { rec.clone() } else { Value::Null });
++        let strava = all.iter().find(|s| s["id"] == "strava").unwrap();
++        assert_eq!((strava["connected"].as_bool(), strava["kind"].as_str()), (Some(true), Some("oauth")));
++        let text = json!(all).to_string();
++        assert!(!["s3cret", "\"acc\"", "\"ref\""].iter().any(|x| text.contains(x)));
++        assert!(status(|_| Value::Null).iter().all(|s| s["connected"] == false));
++    }
++
+     #[test]
+     fn manual_prepare() {
+         let dir = std::env::temp_dir().join(format!("zt-svc-{}", std::process::id()));
+diff --git a/src-tauri/src/strava.rs b/src-tauri/src/strava.rs
+new file mode 100644
+index 0000000..3bcd561
+--- /dev/null
++++ b/src-tauri/src/strava.rs
+@@ -0,0 +1,445 @@
++//! Direct Strava upload through an API application the rider registered (prototype).
++//!
++//! Strava needs the client secret for every token request, so zwoTrainer cannot ship an app of
++//! its own. The rider's client ID, secret and tokens stay in the owner-only secrets file.
++
++use base64::Engine;
++use serde_json::{json, Value};
++use std::io::{Read, Write};
++use std::net::{TcpListener, TcpStream};
++use std::time::{Duration, Instant};
++
++pub const SITE: &str = "https://www.strava.com";
++const SCOPE: &str = "activity:write";
++/// Strava hands out a new access token only in the last hour of the old one.
++const RENEW_EARLY: i64 = 300;
++const LOGIN_TIME: Duration = Duration::from_secs(300);
++const POLLS: u32 = 45;
++
++pub struct Client<'a> {
++    pub site: &'a str,
++    pub poll: Duration,
++}
++
++pub struct Ride<'a> {
++    pub bytes: Vec<u8>,
++    pub name: &'a str,
++    pub description: &'a str,
++    pub external_id: &'a str,
++}
++
++#[derive(Debug, PartialEq)]
++pub enum Fail {
++    /// The token was refused: renew it once, then ask the rider to connect again.
++    Unauthorized,
++    Other(String),
++}
++
++impl From<String> for Fail {
++    fn from(e: String) -> Self {
++        Fail::Other(e)
++    }
++}
++
++impl From<Fail> for String {
++    fn from(e: Fail) -> Self {
++        match e {
++            Fail::Unauthorized => "Strava no longer accepts this connection. Connect again.".into(),
++            Fail::Other(e) => e,
++        }
++    }
++}
++
++fn http() -> reqwest::Client {
++    reqwest::Client::builder().timeout(Duration::from_secs(60)).build().expect("valid client configuration")
++}
++
++/// Without reqwest's own text: it repeats the URL.
++fn net(e: &reqwest::Error) -> String {
++    let why = if e.is_timeout() {
++        "the request timed out"
++    } else if e.is_connect() {
++        "no connection"
++    } else {
++        "the request failed"
++    };
++    format!("Strava could not be reached: {why}")
++}
++
++/// `{"errors":[{"resource":"Application","field":"Status","code":"Inactive"}]}`: the app's owner has
++/// no Strava subscription. Signing in again would not help.
++fn inactive(body: &Value) -> bool {
++    body["errors"].as_array().is_some_and(|a| a.iter().any(|e| e["resource"] == "Application" && e["code"] == "Inactive"))
++}
++
++async fn answer(r: reqwest::Response) -> Result<Value, Fail> {
++    let status = r.status().as_u16();
++    let v: Value = serde_json::from_str(&r.text().await.unwrap_or_default()).unwrap_or(Value::Null);
++    match status {
++        200..=299 => Ok(v),
++        401 => Err(Fail::Unauthorized),
++        403 if inactive(&v) => Err(Fail::Other("Your Strava API app is inactive. Its owner needs a Strava subscription.".into())),
++        429 => Err(Fail::Other("Strava is limiting requests. Try again in 15 minutes.".into())),
++        _ => {
++            let why = v["error"].as_str().or(v["status"].as_str()).or(v["message"].as_str()).unwrap_or("request refused");
++            Err(Fail::Other(format!("Strava: {} ({status})", why.chars().take(160).collect::<String>())))
++        }
++    }
++}
++
++/// The existing activity named by "… duplicate of activity 123" or its HTML form.
++fn duplicate_of(error: &str) -> Option<String> {
++    let rest = &error[error.find("duplicate of")?..];
++    let digits: String = rest.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
++    (!digits.is_empty()).then_some(digits)
++}
++
++fn id_of(v: &Value, key: &str) -> Option<String> {
++    v[format!("{key}_str")].as_str().map(str::to_string).or_else(|| v[key].as_u64().map(|n| n.to_string()))
++}
++
++pub fn expiring(rec: &Value, now: i64) -> bool {
++    rec["expiresAt"].as_i64().is_none_or(|at| at - now < RENEW_EARLY)
++}
++
++impl Client<'_> {
++    fn url(&self, path: &str) -> String {
++        format!("{}{path}", self.site)
++    }
++
++    async fn token(&self, form: &[(&str, &str)]) -> Result<Value, Fail> {
++        answer(http().post(self.url("/oauth/token")).form(form).send().await.map_err(|e| net(&e))?).await
++    }
++
++    /// Trade the login code for tokens → the secret record.
++    pub async fn exchange(&self, id: &str, secret: &str, code: &str) -> Result<Value, Fail> {
++        let v = self.token(&[("client_id", id), ("client_secret", secret), ("code", code), ("grant_type", "authorization_code")]).await?;
++        merge(&json!({ "clientId": id, "clientSecret": secret }), &v)
++    }
++
++    /// Renew the tokens. The caller must store the result before using it: Strava invalidates the
++    /// previous refresh token at once.
++    pub async fn refresh(&self, rec: &Value) -> Result<Value, Fail> {
++        let get = |k: &str| rec[k].as_str().ok_or(Fail::Unauthorized);
++        let form = [
++            ("client_id", get("clientId")?),
++            ("client_secret", get("clientSecret")?),
++            ("grant_type", "refresh_token"),
++            ("refresh_token", get("refreshToken")?),
++        ];
++        merge(rec, &self.token(&form).await?)
++    }
++
++    /// Send the FIT and wait for the activity → { id, url, duplicate }, or { uploadId, pending } when
++    /// Strava needs longer. Never send the file again for a pending upload.
++    pub async fn upload(&self, token: &str, ride: Ride<'_>) -> Result<Value, Fail> {
++        let part = reqwest::multipart::Part::bytes(ride.bytes).file_name(format!("{}.fit", ride.external_id));
++        let form = reqwest::multipart::Form::new()
++            .text("data_type", "fit")
++            .text("name", ride.name.to_string())
++            .text("description", ride.description.to_string())
++            .text("trainer", "1")
++            .text("external_id", ride.external_id.to_string())
++            .part("file", part);
++        let r = http().post(self.url("/api/v3/uploads")).bearer_auth(token).multipart(form).send().await.map_err(|e| net(&e))?;
++        let first = answer(r).await?;
++        if let Some(done) = self.outcome(&first)? {
++            return Ok(done);
++        }
++        let upload = id_of(&first, "id").ok_or_else(|| Fail::Other("Strava returned no upload ID".into()))?;
++        self.wait(token, &upload).await
++    }
++
++    pub async fn wait(&self, token: &str, upload: &str) -> Result<Value, Fail> {
++        for _ in 0..POLLS {
++            tokio::time::sleep(self.poll).await;
++            // A failed status request says nothing about the upload itself, so keep asking.
++            let Ok(r) = http().get(self.url(&format!("/api/v3/uploads/{upload}"))).bearer_auth(token).send().await else { continue };
++            if r.status().is_server_error() {
++                continue;
++            }
++            if let Some(done) = self.outcome(&answer(r).await?)? {
++                return Ok(done);
++            }
++        }
++        Ok(json!({ "uploadId": upload, "pending": true }))
++    }
++
++    fn outcome(&self, v: &Value) -> Result<Option<Value>, Fail> {
++        let link = |id: String, duplicate: bool| json!({ "id": id, "url": self.url(&format!("/activities/{id}")), "duplicate": duplicate });
++        if let Some(id) = id_of(v, "activity_id") {
++            return Ok(Some(link(id, false)));
++        }
++        match v["error"].as_str().filter(|e| !e.is_empty()) {
++            None => Ok(None),
++            Some(e) => {
++                duplicate_of(e).map(|id| Some(link(id, true))).ok_or_else(|| Fail::Other(format!("Strava could not use the ride: {e}")))
++            }
++        }
++    }
++
++    /// Withdraw access. Revoking the refresh token revokes the access token too.
++    pub async fn revoke(&self, rec: &Value) -> Result<(), Fail> {
++        let get = |k: &str| rec[k].as_str().unwrap_or("");
++        let basic = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", get("clientId"), get("clientSecret")));
++        let r = http()
++            .post(self.url("/oauth/revoke"))
++            .header("Authorization", format!("Basic {basic}"))
++            .form(&[("token", get("refreshToken"))]);
++        answer(r.send().await.map_err(|e| net(&e))?).await.map(|_| ())
++    }
++}
++
++fn merge(rec: &Value, v: &Value) -> Result<Value, Fail> {
++    let (Some(access), Some(refresh), Some(at)) = (v["access_token"].as_str(), v["refresh_token"].as_str(), v["expires_at"].as_i64())
++    else {
++        return Err(Fail::Other("Strava sent no usable tokens".into()));
++    };
++    let mut out = rec.clone();
++    out["accessToken"] = json!(access);
++    out["refreshToken"] = json!(refresh);
++    out["expiresAt"] = json!(at);
++    Ok(out)
++}
++
++/// One login: a listener on a free loopback port that accepts only its own `state`.
++pub struct Login {
++    listener: TcpListener,
++    state: String,
++}
++
++impl Login {
++    pub fn start() -> Result<Self, String> {
++        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
++        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
++        Ok(Login { listener, state: uuid::Uuid::new_v4().to_string() })
++    }
++
++    pub fn authorize_url(&self, site: &str, client_id: &str) -> Result<String, String> {
++        let port = self.listener.local_addr().map_err(|e| e.to_string())?.port();
++        let id: u64 = client_id.trim().parse().map_err(|_| "The Client ID is a number")?;
++        Ok(format!(
++            "{site}/oauth/authorize?client_id={id}&response_type=code&redirect_uri=http://127.0.0.1:{port}/strava&approval_prompt=auto&scope={SCOPE}&state={}",
++            self.state
++        ))
++    }
++
++    /// Wait for the browser to come back (blocking: run it in `spawn_blocking`) → the code.
++    pub fn wait(self) -> Result<String, String> {
++        self.wait_for(LOGIN_TIME)
++    }
++
++    fn wait_for(self, time: Duration) -> Result<String, String> {
++        let end = Instant::now() + time;
++        while Instant::now() < end {
++            let Ok((mut stream, _)) = self.listener.accept() else {
++                std::thread::sleep(Duration::from_millis(100));
++                continue;
++            };
++            let Some(result) = read_target(&mut stream).and_then(|t| self.callback(&t)) else {
++                respond(&mut stream, "404 Not Found", "Not found");
++                continue;
++            };
++            respond(
++                &mut stream,
++                "200 OK",
++                if result.is_ok() { "Return to zwoTrainer." } else { "Strava was not connected. Return to zwoTrainer." },
++            );
++            return result;
++        }
++        Err("The Strava login timed out".into())
++    }
++
++    /// `None`: not this login's callback (a favicon, another page, a wrong state), so keep waiting.
++    fn callback(&self, target: &str) -> Option<Result<String, String>> {
++        let query = target.strip_prefix("/strava?")?;
++        let get = |key: &str| {
++            let raw = query.split('&').find_map(|p| p.strip_prefix(key)?.strip_prefix('='))?;
++            percent_encoding::percent_decode_str(raw).decode_utf8().ok().map(|s| s.replace('+', " "))
++        };
++        if get("state")? != self.state {
++            return None;
++        }
++        if get("error").is_some() {
++            return Some(Err("Strava access was declined".into()));
++        }
++        if !get("scope").unwrap_or_default().split([',', ' ']).any(|s| s == SCOPE) {
++            return Some(Err("Strava did not allow uploads. Connect again and keep that box ticked.".into()));
++        }
++        Some(get("code").filter(|c| !c.is_empty()).ok_or_else(|| "Strava sent no login code".into()))
++    }
++}
++
++fn read_target(stream: &mut TcpStream) -> Option<String> {
++    stream.set_nonblocking(false).ok()?;
++    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
++    let mut buf = Vec::new();
++    let mut chunk = [0; 1024];
++    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
++        match stream.read(&mut chunk) {
++            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
++            _ => break,
++        }
++    }
++    let text = String::from_utf8_lossy(&buf);
++    let mut parts = text.lines().next()?.split(' ');
++    (parts.next()? == "GET").then(|| parts.next().map(str::to_string))?
++}
++
++fn respond(stream: &mut TcpStream, status: &str, text: &str) {
++    let _ = write!(
++        stream,
++        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{text}",
++        text.len()
++    );
++}
++
++#[cfg(test)]
++pub(crate) mod tests {
++    use super::*;
++    use std::sync::{Arc, Mutex};
++
++    /// A stand-in for Strava: answers in order and records what it was sent.
++    pub(crate) fn serve(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<String>>>) {
++        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
++        let site = format!("http://{}", l.local_addr().unwrap());
++        let seen = Arc::new(Mutex::new(Vec::new()));
++        let log = seen.clone();
++        std::thread::spawn(move || {
++            for (status, body) in answers {
++                let (mut s, _) = l.accept().unwrap();
++                let (mut buf, mut chunk) = (Vec::new(), [0; 4096]);
++                loop {
++                    let text = String::from_utf8_lossy(&buf).to_string();
++                    if let Some(head) = text.find("\r\n\r\n") {
++                        let len = text[..head]
++                            .lines()
++                            .find_map(|h| h.to_lowercase().strip_prefix("content-length: ").and_then(|n| n.parse::<usize>().ok()))
++                            .unwrap_or(0);
++                        if buf.len() >= head + 4 + len {
++                            break;
++                        }
++                    }
++                    let n = s.read(&mut chunk).unwrap();
++                    if n == 0 {
++                        break;
++                    }
++                    buf.extend_from_slice(&chunk[..n]);
++                }
++                log.lock().unwrap().push(String::from_utf8_lossy(&buf).to_string());
++                let b = body.to_string();
++                let _ = write!(s, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
++            }
++        });
++        (site, seen)
++    }
++
++    fn client(site: &str) -> Client<'_> {
++        Client { site, poll: Duration::ZERO }
++    }
++    fn ride() -> Ride<'static> {
++        Ride { bytes: b"FITDATA".to_vec(), name: "Sweet Spot", description: "W1 D2", external_id: "zwotrainer-ride-1" }
++    }
++    fn busy() -> Value {
++        json!({"id":5,"id_str":"5","error":null,"status":"Your activity is still being processed.","activity_id":null})
++    }
++
++    #[tokio::test]
++    async fn uploads_and_waits_for_the_activity() {
++        // An activity ID beyond JavaScript's safe integers stays exact.
++        let (site, seen) = serve(vec![
++            (201, busy()),
++            (200, busy()),
++            (502, json!({})),
++            (200, json!({"id":5,"error":null,"activity_id":9_007_199_254_740_993_u64})),
++        ]);
++        let r = client(&site).upload("tok", ride()).await.unwrap();
++        assert_eq!(r["id"], "9007199254740993");
++        assert_eq!(r["url"], format!("{site}/activities/9007199254740993"));
++        let seen = seen.lock().unwrap();
++        assert_eq!(seen.iter().filter(|r| r.starts_with("POST")).count(), 1, "the file goes out once");
++        for want in ["name=\"trainer\"", "name=\"external_id\"\r\n\r\nzwotrainer-ride-1", "FITDATA", "Sweet Spot"] {
++            assert!(seen[0].contains(want), "{want}");
++        }
++        assert!(seen.iter().all(|r| r.to_lowercase().contains("authorization: bearer tok") && !r.contains("access_token")));
++    }
++
++    #[tokio::test]
++    async fn slow_processing_returns_the_upload_to_check_later() {
++        let mut answers = vec![(201, busy())];
++        answers.extend((0..POLLS).map(|_| (200, busy())));
++        let (site, _) = serve(answers);
++        assert_eq!(client(&site).upload("tok", ride()).await.unwrap(), json!({"uploadId":"5","pending":true}));
++    }
++
++    #[tokio::test]
++    async fn a_duplicate_links_the_existing_activity() {
++        for text in
++            ["ride.fit duplicate of activity 21234316", "ride.fit duplicate of <a href='/activities/21234316' target='_blank'>Ride 7</a>"]
++        {
++            let (site, _) = serve(vec![(201, busy()), (200, json!({"id":5,"error":text,"activity_id":null}))]);
++            let r = client(&site).upload("tok", ride()).await.unwrap();
++            assert_eq!((r["id"].as_str(), r["duplicate"].as_bool()), (Some("21234316"), Some(true)));
++        }
++        let (site, _) = serve(vec![(201, json!({"id":5,"error":"The file is malformed.","activity_id":null}))]);
++        assert!(String::from(client(&site).upload("tok", ride()).await.unwrap_err()).contains("malformed"));
++    }
++
++    #[tokio::test]
++    async fn refusals_say_what_to_do() {
++        let off = json!({"message":"Forbidden","errors":[{"resource":"Application","field":"Status","code":"Inactive"}]});
++        for (status, body, want) in
++            [(401, json!({}), "Connect again"), (403, off, "subscription"), (429, json!({}), "15 minutes"), (500, json!({}), "(500)")]
++        {
++            let (site, _) = serve(vec![(status, body)]);
++            let e = String::from(client(&site).upload("tok", ride()).await.unwrap_err());
++            assert!(e.contains(want), "{status}: {e}");
++        }
++    }
++
++    #[tokio::test]
++    async fn tokens_are_exchanged_renewed_and_revoked() {
++        let tok = |a: &str, r: &str| (200, json!({"access_token":a,"refresh_token":r,"expires_at":5000}));
++        let (site, seen) = serve(vec![tok("a1", "r1"), tok("a2", "r2"), (200, Value::Null)]);
++        let c = client(&site);
++        let rec = c.exchange("12", "sec", "code").await.unwrap();
++        assert!(!expiring(&rec, 4000) && expiring(&rec, 4800) && expiring(&json!({}), 0));
++        let rec = c.refresh(&rec).await.unwrap();
++        assert_eq!(rec, json!({"clientId":"12","clientSecret":"sec","accessToken":"a2","refreshToken":"r2","expiresAt":5000}));
++        c.revoke(&rec).await.unwrap();
++        let seen = seen.lock().unwrap();
++        assert!(seen[1].contains("refresh_token=r1"));
++        assert!(seen[2].starts_with("POST /oauth/revoke") && seen[2].contains("Basic MTI6c2Vj") && seen[2].contains("token=r2"));
++    }
++
++    fn visit(port: u16, target: &str) -> String {
++        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
++        write!(s, "GET {target} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
++        let mut out = String::new();
++        s.read_to_string(&mut out).unwrap();
++        out
++    }
++
++    #[test]
++    fn login_takes_only_its_own_callback() {
++        let login = Login::start().unwrap();
++        let (port, state) = (login.listener.local_addr().unwrap().port(), login.state.clone());
++        assert!(login.authorize_url(SITE, "abc").is_err());
++        assert!(login.authorize_url(SITE, "12").unwrap().contains(&format!("127.0.0.1:{port}/strava&")));
++        let t = std::thread::spawn(move || login.wait_for(Duration::from_secs(5)));
++        assert!(visit(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
++        assert!(visit(port, "/strava?state=wrong&code=evil&scope=activity:write").starts_with("HTTP/1.1 404"));
++        assert!(visit(port, &format!("/strava?state={state}&code=good&scope=read,activity%3Awrite")).starts_with("HTTP/1.1 200"));
++        assert_eq!(t.join().unwrap().unwrap(), "good");
++    }
++
++    #[test]
++    fn login_reports_refusal_missing_scope_and_timeout() {
++        for (query, want) in [("error=access_denied", "declined"), ("code=x&scope=read", "did not allow uploads")] {
++            let login = Login::start().unwrap();
++            let target = format!("/strava?state={}&{query}", login.state);
++            assert!(login.callback(&target).unwrap().unwrap_err().contains(want));
++        }
++        assert!(Login::start().unwrap().wait_for(Duration::ZERO).unwrap_err().contains("timed out"));
++    }
++}

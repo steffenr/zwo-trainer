@@ -1,0 +1,100 @@
+diff --git a/scripts/shots/rider.mjs b/scripts/shots/rider.mjs
+index 92d9151..a4de9ae 100644
+--- a/scripts/shots/rider.mjs
++++ b/scripts/shots/rider.mjs
+@@ -68,5 +68,6 @@ export const backend = {
+   services: [
+     { id: 'intervals', name: 'Intervals.icu', kind: 'apikey', connected: true, account: 'Lena Berg', manualUrl: null, manualZip: false, hint: 'Paste your personal API key from intervals.icu → Settings → Developer Settings.' },
+     { id: 'coros', name: 'COROS', kind: 'manual', connected: false, account: null, manualUrl: 'https://t.coros.com', manualZip: true, hint: 'Training Hub → Activity List → Import Data, then choose the highlighted ZIP.' },
++    { id: 'strava', name: 'Strava', kind: 'manual', connected: false, account: null, manualUrl: 'https://www.strava.com/upload/select', manualZip: false, hint: 'On Strava\'s upload page, choose the highlighted FIT file.' },
+   ],
+ };
+diff --git a/src-tauri/src/services.rs b/src-tauri/src/services.rs
+index 643e86f..1adba4e 100644
+--- a/src-tauri/src/services.rs
++++ b/src-tauri/src/services.rs
+@@ -3,6 +3,7 @@
+ //! - **Intervals.icu** — automatic upload with the rider's personal API key (official API).
+ //! - **COROS** — manual Training Hub import: the ride is saved as a ZIP (the only format the
+ //!   importer accepts), shown in Finder and the Training Hub is opened.
++//! - **Strava** — manual import: the FIT is shown in Finder and Strava's upload page is opened.
+ //!
+ //! (Wahoo, TrainingPeaks and Suunto only accept uploads from approved partner apps, so they
+ //! are intentionally not part of zwoTrainer.)
+@@ -48,6 +49,14 @@ pub const SERVICES: &[Service] = &[
+         manual_zip: true,
+         hint: "Training Hub → Activity List → Import Data, then choose the highlighted ZIP.",
+     },
++    Service {
++        id: "strava",
++        name: "Strava",
++        kind: Kind::Manual,
++        manual_url: Some("https://www.strava.com/upload/select"),
++        manual_zip: false,
++        hint: "On Strava's upload page, choose the highlighted FIT file.",
++    },
+ ];
+ 
+ pub fn get(id: &str) -> Result<&'static Service, String> {
+@@ -261,9 +270,11 @@ mod tests {
+ 
+     #[test]
+     fn services() {
+-        assert_eq!(SERVICES.len(), 2);
++        assert_eq!(SERVICES.len(), 3);
+         assert_eq!(get("intervals").unwrap().kind, Kind::ApiKey);
+         assert!(get("coros").unwrap().manual_zip);
++        let strava = get("strava").unwrap();
++        assert_eq!((strava.kind, strava.manual_zip), (Kind::Manual, false));
+         assert!(get("wahoo").is_err());
+         assert_eq!(intervals_auth("abc"), "Basic QVBJX0tFWTphYmM=");
+     }
+diff --git a/ui/js/connections.js b/ui/js/connections.js
+index 1c71ce9..b87da96 100644
+--- a/ui/js/connections.js
++++ b/ui/js/connections.js
+@@ -24,7 +24,7 @@ export {
+ // ------------------------------------------------------------------ other platforms (Intervals.icu automatic, COROS manual import)
+ let svcCache = [];
+ const setSvcCache = (c) => { svcCache = c; };
+-const SVC_LOGO = { intervals: 'i', coros: 'C' };
++const SVC_LOGO = { intervals: 'i', coros: 'C', strava: 'S' };
+ /** Reload the connection state of Intervals.icu / COROS for the Connections tab. */
+ async function refreshServices() { svcCache = await invoke('services_status').catch(() => []); return svcCache; }
+ /** Upload mode per platform: 'off' | 'manual' | 'auto' (auto only for connected platforms). */
+diff --git a/ui/js/i18n/de.js b/ui/js/i18n/de.js
+index 15a5820..69e4d3e 100644
+--- a/ui/js/i18n/de.js
++++ b/ui/js/i18n/de.js
+@@ -640,6 +640,7 @@ export const de = {
+   plansIn: { one: '{n} Plan in {dir}', other: '{n} Pläne in {dir}' },
+   'svcHint.intervals': 'Füge deinen persönlichen API-Schlüssel ein: intervals.icu → Settings → Developer Settings.',
+   'svcHint.coros': 'Training Hub → Activity List → Import Data, dann die markierte ZIP-Datei wählen.',
++  'svcHint.strava': 'Auf der Upload-Seite von Strava die markierte FIT-Datei wählen. Ausgeschaltet lassen, wenn Garmin deine Fahrten schon an Strava weitergibt.',
+   shifterTitle: 'Controller · virtuelles Schalten',
+   shifterIntro: 'Zwift Ride, Zwift Click (v1/v2), Zwift Play oder ein OpenBikeControl-Controller. Geschaltet werden die virtuellen Gänge beim freien Fahren und die Intensität in ERG-Abschnitten; die übrigen Tasten steuern das Workout.',
+   buttonTest: 'Tastentest',
+diff --git a/ui/js/i18n/en.js b/ui/js/i18n/en.js
+index db691f5..c344bf5 100644
+--- a/ui/js/i18n/en.js
++++ b/ui/js/i18n/en.js
+@@ -641,6 +641,7 @@ export const en = {
+   plansIn: { one: '{n} plan in {dir}', other: '{n} plans in {dir}' },
+   'svcHint.intervals': 'Paste your personal API key from intervals.icu → Settings → Developer Settings.',
+   'svcHint.coros': 'Training Hub → Activity List → Import Data, then choose the highlighted ZIP.',
++  'svcHint.strava': 'On Strava’s upload page, choose the highlighted FIT file. Leave this off if Garmin already passes your rides on to Strava.',
+   shifterTitle: 'Shifter · virtual shifting',
+   shifterIntro: 'Zwift Ride, Zwift Click (v1/v2), Zwift Play or an OpenBikeControl controller. Shifting drives the virtual gears in free-ride segments and the intensity in ERG segments; the other buttons control the workout.',
+   buttonTest: 'button test',
+diff --git a/ui/js/i18n/fr.js b/ui/js/i18n/fr.js
+index 052c61f..d2c498a 100644
+--- a/ui/js/i18n/fr.js
++++ b/ui/js/i18n/fr.js
+@@ -640,6 +640,7 @@ export const fr = {
+   plansIn: { one: '{n} plan dans {dir}', other: '{n} plans dans {dir}' },
+   'svcHint.intervals': 'Collez votre clé API personnelle depuis intervals.icu → Settings → Developer Settings.',
+   'svcHint.coros': 'Training Hub → Activity List → Import Data, puis choisissez le ZIP en surbrillance.',
++  'svcHint.strava': 'Sur la page d’import de Strava, choisissez le fichier FIT en surbrillance. Laissez désactivé si Garmin transmet déjà vos sorties à Strava.',
+   shifterTitle: 'Manette · vitesses virtuelles',
+   shifterIntro: 'Zwift Ride, Zwift Click (v1/v2), Zwift Play ou une manette OpenBikeControl. Les changements de vitesse pilotent les vitesses virtuelles dans les segments libres et l’intensité dans les segments ERG ; les autres boutons contrôlent la séance.',
+   buttonTest: 'test des boutons',
