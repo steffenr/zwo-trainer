@@ -1,6 +1,6 @@
 [package]
 name = "zwotrainer"
-version = "1.11.3"
+version = "1.11.4"
 description = "Lightweight indoor trainer for Zwift .zwo workouts and folder-based plans"
 authors = ["SteffenR"]
 license = "MIT"
