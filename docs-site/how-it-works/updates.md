@@ -18,6 +18,8 @@ A small card in the bottom-right corner offers:
 - **Later**: hide it for this version until the next launch,
 - **What's new**: the release notes.
 
+While zwoTrainer checks again, **Install & restart** is briefly disabled. If a newer version is available, the card shows it before you can start the download.
+
 If installing fails, the card stays so you can try again. As a fallback, download the newest installer from the [releases page](https://github.com/steffenr/zwo-trainer/releases/latest) and install it over the old version; your data is kept.
 
 ## How an update is trusted
