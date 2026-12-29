@@ -16,7 +16,7 @@ let updPrefs = { auto: true, available: false }; // available: this build carrie
 const setUpdPrefs = (p) => { updPrefs = p; };
 let updFound = null;     // { version, current, notes } from the last check
 let updLater = null;     // version postponed with "Later" (until the next launch)
-let updBusy = false;
+let updBusy = null;      // 'checking' or 'installing': both use the same pending update in Rust
 
 /** In-app updates: read the preferences, then check 8 s after start and every 6 h (never while riding). */
 async function initUpdates() {
@@ -35,22 +35,29 @@ function autoCheckUpdate() {
 /** One check. quiet: no toast for "up to date" or errors (automatic checks). */
 async function checkUpdate(quiet = false) {
   if (updBusy) return null;
-  updBusy = true;
+  updBusy = 'checking';
+  // Rust replaces Pending before this window receives the new version.
+  const install = $('#update-card [data-u="install"]');
+  if (install) install.disabled = true;
   try {
     updFound = await invoke('update_check');
-    if (!updFound) { if (!quiet) toast(t('updUpToDate')); return null; }
-    if (ride) { if (!quiet) toast(t('updAfterRide', { v: updFound.version })); }
-    else if (!quiet || updLater !== updFound.version) showUpdateCard();
+    if (!updFound || ride || (quiet && updLater === updFound.version)) {
+      hideUpdateCard();
+      if (!quiet) toast(updFound ? t('updAfterRide', { v: updFound.version }) : t('updUpToDate'));
+    } else showUpdateCard();
     return updFound;
   } catch (e) {
     if (!quiet) toast(String(e));
     return null;
-  } finally { updBusy = false; }
+  } finally {
+    updBusy = null;
+    if (install) install.disabled = false;
+  }
 }
 
 /** Show the "update available" card for an update found earlier (not while riding; Later hides it for this version). */
 function showUpdateCard() {
-  if (!updFound || ride) return;
+  if (!updFound || ride || updBusy === 'installing') return;
   const u = updFound;
   let card = $('#update-card');
   if (!card) { card = document.createElement('div'); card.id = 'update-card'; card.className = 'update-card'; card.setAttribute('role', 'status'); document.body.append(card); }
@@ -62,7 +69,7 @@ function showUpdateCard() {
     const a = e.target.closest('[data-u]')?.dataset.u;
     if (a === 'notes') invoke('open_link', { url: `${RELEASES}/tag/v${u.version}` }).catch((err) => toast(String(err)));
     if (a === 'later') { updLater = u.version; hideUpdateCard(); }
-    if (a === 'install') installUpdate();
+    if (a === 'install' && u === updFound) installUpdate();
   };
 }
 
@@ -74,14 +81,16 @@ function hideUpdateCard() {
 /** Download, verify and install the pending update, showing progress in the card; the app restarts afterwards. */
 async function installUpdate() {
   const card = $('#update-card');
-  if (ride || !card) return;
+  if (updBusy || ride || !card || card.hidden) return;
   const ask = OS === 'linux' && html` ${tHtml('updPassword')}`;
   mount(card, html`<div class="uc-head"><span class="uc-ico">${IC.download}</span><div><b id="uc-status">${tHtml('updDownloading', { v: updFound.version })}</b><small class="muted">${tHtml('updRestarts')}${ask}</small></div></div>
     <div class="pbar uc-bar"><i class="d" id="uc-bar" style="width:0%"></i></div>`);
   card.onclick = null;
+  updBusy = 'installing';
   try {
     await invoke('update_install'); // restarts the app (Windows: the installer quits it)
   } catch (e) {
+    updBusy = null;
     toast(String(e));
     showUpdateCard();
   }

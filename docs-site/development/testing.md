@@ -40,6 +40,7 @@ node --test scripts/*.test.mjs
 | `battery.test.mjs` · `avatar.test.mjs` · `sound.test.mjs` | device badges, avatar contrast and countdown timing |
 | `workout-row.test.mjs` · `history-page.test.mjs` | workout rows and history pagination |
 | `cargo-manifest.test.mjs` | `cargo tauri dev` starts the app, not the MCP server |
+| `updates.test.mjs` | update card and download version when checks and clicks overlap |
 | `updater-manifest.test.mjs` · `check-knowledge.test.mjs` | release signatures and knowledge navigation |
 
 ## Static checks
