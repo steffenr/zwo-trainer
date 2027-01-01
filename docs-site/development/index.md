@@ -6,7 +6,7 @@ Start with [AGENTS.md](https://github.com/steffenr/zwo-trainer/blob/develop/AGEN
 
 ## Prerequisites
 
-Rust **1.90+** (`rustup`) and:
+Rust **1.97+** (`rustup`) and:
 
 - **macOS 13+:** Xcode command-line tools (`xcode-select --install`).
 - **Windows 10/11:** Microsoft C++ Build Tools and WebView2 (preinstalled on Windows 11).
