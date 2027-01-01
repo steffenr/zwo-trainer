@@ -45,7 +45,7 @@ Switch automatic checks off, or check by hand, under **Settings → App → Upda
 
 ## Build it yourself
 
-Rust 1.90 and the Tauri CLI are enough; see [Build from source](/development/).
+Rust 1.97 and the Tauri CLI are enough; see [Build from source](/development/).
 
 ## Next
 

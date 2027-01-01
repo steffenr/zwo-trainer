@@ -7,7 +7,7 @@ license = "MIT"
 homepage = "https://zwotrainer.cc/"
 repository = "https://github.com/steffenr/zwo-trainer"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.97"
 # `cargo tauri dev` calls a bare `cargo run`, which can't choose between two binaries.
 default-run = "zwotrainer"
 
